@@ -992,7 +992,7 @@ export function WMSOperationsPage() {
                   required
                   value={dockForm.supplier}
                   onChange={(e) => setDockForm({ ...dockForm, supplier: e.target.value })}
-                  placeholder="e.g. Citrus Valley Farms Co."
+                  placeholder="e.g. Regional Meat Supplier Co."
                   style={{
                     width: "100%",
                     padding: "9px 12px",
@@ -1015,7 +1015,7 @@ export function WMSOperationsPage() {
                   required
                   value={dockForm.item}
                   onChange={(e) => setDockForm({ ...dockForm, item: e.target.value })}
-                  placeholder="e.g. Valencia Orange Concentrate"
+                  placeholder="e.g. Beef Trim Tote"
                   style={{
                     width: "100%",
                     padding: "9px 12px",

@@ -907,7 +907,7 @@ export class MasterDataService {
       type: l.line_type || l.type || "",
       lineType: l.line_type || l.type || "",
       nominalSpeedBpm: l.nominal_speed_bpm || 0,
-      ratedSpeed: l.rated_speed || (l.nominal_speed_bpm ? `${(l.nominal_speed_bpm * 60).toLocaleString()} BPH` : "—"),
+      ratedSpeed: l.rated_speed || (l.nominal_speed_bpm ? `${(l.nominal_speed_bpm * 60).toLocaleString()} units/hr` : "—"),
       ratedSpeedBPH: l.rated_speed_bph || (l.nominal_speed_bpm ? l.nominal_speed_bpm * 60 : 0),
       status: l.status || "Active",
       healthScore: l.health_score ?? null,
@@ -927,7 +927,7 @@ export class MasterDataService {
     let ratedSpeedBPH = 0;
     let nominalSpeedBpm = 0;
     if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null && String(input.ratedSpeedBPH).trim() !== "") {
-      ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (BPH)");
+      ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (units/hr)");
       nominalSpeedBpm = Math.round(ratedSpeedBPH / 60);
     } else if (input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== "") {
       ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeed, "Rated speed");
@@ -983,7 +983,7 @@ export class MasterDataService {
       lineType,
       type: lineType,
       nominalSpeedBpm,
-      ratedSpeed: nominalSpeedBpm ? `${(nominalSpeedBpm * 60).toLocaleString()} BPH` : "—",
+      ratedSpeed: nominalSpeedBpm ? `${(nominalSpeedBpm * 60).toLocaleString()} units/hr` : "—",
       ratedSpeedBPH: nominalSpeedBpm * 60,
       status,
       plantId: plantId || "",
@@ -1011,7 +1011,7 @@ export class MasterDataService {
 
     let nominalSpeedBpm: number | null = null;
     if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null && String(input.ratedSpeedBPH).trim() !== "") {
-      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (BPH)") / 60);
+      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (units/hr)") / 60);
     } else if (input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== "") {
       nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeed, "Rated speed") / 60);
     } else if (input.nominalSpeedBpm !== undefined && input.nominalSpeedBpm !== null && String(input.nominalSpeedBpm).trim() !== "") {
@@ -1206,7 +1206,7 @@ export class MasterDataService {
         code: w.code,
         name: w.name,
         category: w.category || "PACKAGING",
-        capacity: w.capacity || (w.capacity_per_hour ? `${w.capacity_per_hour} Units/Hr` : "38,000 BPH"),
+        capacity: w.capacity || (w.capacity_per_hour ? `${w.capacity_per_hour} Units/Hr` : null),
         lineId: w.line_id || "LIN-01",
         lineName: w.line_name || "Line 1",
         plantId: w.plant_id ? String(w.plant_id) : "PLT-01",
@@ -1225,7 +1225,7 @@ export class MasterDataService {
       const code = input.code ? String(input.code).trim().toUpperCase() : `WC-${Date.now().toString().slice(-4)}`;
       const name = String(input.name || "Work Center").trim();
       const category = input.category || "PACKAGING";
-      const capacity = input.capacity || "38,000 BPH";
+      const capacity = input.capacity ? String(input.capacity).trim() : null;
       const lineId = input.lineId || "LIN-01";
       const lineName = input.lineName || "Line 1";
       const status = input.status || "Active";
@@ -1877,7 +1877,7 @@ export class MasterDataService {
           description: r.description || "",
           plantId: r.plant_id || "PLT-01",
           allergenRisk: r.allergen_risk || "None",
-          standardMargin: r.standard_margin || "55.0%",
+          standardMargin: r.standard_margin || null,
           status: r.status || "Active",
           effectiveFrom: r.effective_from || "",
           effectiveTo: r.effective_to || "",
@@ -1902,7 +1902,7 @@ export class MasterDataService {
       if (p) plantId = p.id;
     }
     const allergenRisk = input.allergenRisk || "None";
-    const standardMargin = input.standardMargin || "55.0%";
+    const standardMargin = input.standardMargin ? String(input.standardMargin).trim() : null;
     const status = input.status || "Active";
     const effectiveFrom = input.effectiveFrom || new Date().toISOString().substring(0, 10);
     const effectiveTo = input.effectiveTo || "2030-12-31";
@@ -2316,73 +2316,75 @@ export class MasterDataService {
   // 11. LINE TARGETS
   // ==========================================
   async listLineTargets(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          target_id AS "targetId",
-          plant_id AS "plantId",
-          line_id AS "lineId",
-          line_name AS "lineName",
-          sku_id AS "skuId",
-          sku_code AS "skuCode",
-          sku_name AS "skuName",
-          shift,
-          target_quantity AS "targetQuantity",
-          target_hb AS "targetHB",
-          std_run_rate AS "stdRunRate",
-          planned_oee AS "plannedOEE",
-          planned_oee AS "oeeTargetPct",
-          planned_units_per_hour AS "plannedUnitsPerHour",
-          planned_yield_pct AS "plannedYieldPct",
-          changeover_time_min AS "changeoverTimeMin",
-          status,
-          effective_date AS "effectiveDate",
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.line_targets
-        ORDER BY created_at ASC
-      `);
-      if (res.rows && res.rows.length > 0) {
-        return res.rows.map((r: any) => ({
-          id: r.id,
-          targetId: r.targetId || r.id,
-          plantId: r.plantId || null,
-          lineId: r.lineId || null,
-          lineName: r.lineName || null,
-          skuId: r.skuId || null,
-          skuCode: r.skuCode || null,
-          skuName: r.skuName || null,
-          shift: r.shift || null,
-          targetQuantity: r.targetQuantity !== null && r.targetQuantity !== undefined ? Number(r.targetQuantity) : null,
-          targetHB: r.targetHB || null,
-          stdRunRate: r.stdRunRate !== null && r.stdRunRate !== undefined ? Number(r.stdRunRate) : null,
-          plannedOEE: r.plannedOEE !== null && r.plannedOEE !== undefined ? Number(r.plannedOEE) : (r.oeeTargetPct !== null && r.oeeTargetPct !== undefined ? Number(r.oeeTargetPct) : null),
-          oeeTargetPct: r.oeeTargetPct !== null && r.oeeTargetPct !== undefined ? Number(r.oeeTargetPct) : (r.plannedOEE !== null && r.plannedOEE !== undefined ? Number(r.plannedOEE) : null),
-          plannedUnitsPerHour: r.plannedUnitsPerHour !== null && r.plannedUnitsPerHour !== undefined ? Number(r.plannedUnitsPerHour) : null,
-          plannedYieldPct: r.plannedYieldPct !== null && r.plannedYieldPct !== undefined ? Number(r.plannedYieldPct) : null,
-          changeoverTimeMin: r.changeoverTimeMin !== null && r.changeoverTimeMin !== undefined ? Number(r.changeoverTimeMin) : null,
-          status: r.status || "Active",
-          effectiveDate: r.effectiveDate || null,
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listLineTargets error:", err.message);
-    }
-    return inMemoryLineTargets;
+    if (!isUuidValue(tenantId)) return [];
+    const res = await db.execute(sql`
+      SELECT
+        id,
+        tenant_id AS "tenantId",
+        target_id AS "targetId",
+        plant_id AS "plantId",
+        line_id AS "lineId",
+        line_name AS "lineName",
+        sku_id AS "skuId",
+        sku_code AS "skuCode",
+        sku_name AS "skuName",
+        shift,
+        target_quantity AS "targetQuantity",
+        target_hb AS "targetHB",
+        std_run_rate AS "stdRunRate",
+        planned_oee AS "plannedOEE",
+        planned_oee AS "oeeTargetPct",
+        planned_units_per_hour AS "plannedUnitsPerHour",
+        planned_yield_pct AS "plannedYieldPct",
+        changeover_time_min AS "changeoverTimeMin",
+        status,
+        effective_date AS "effectiveDate",
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"
+      FROM public.line_targets
+      WHERE tenant_id = ${tenantId}::uuid
+      ORDER BY created_at ASC
+    `);
+    return (res.rows || []).map((r: any) => ({
+      id: r.id,
+      tenantId: r.tenantId || tenantId,
+      targetId: r.targetId || r.id,
+      plantId: r.plantId || null,
+      lineId: r.lineId || null,
+      lineName: r.lineName || null,
+      skuId: r.skuId || null,
+      skuCode: r.skuCode || null,
+      skuName: r.skuName || null,
+      shift: r.shift || null,
+      targetQuantity: r.targetQuantity !== null && r.targetQuantity !== undefined ? Number(r.targetQuantity) : null,
+      targetHB: r.targetHB || null,
+      stdRunRate: r.stdRunRate !== null && r.stdRunRate !== undefined ? Number(r.stdRunRate) : null,
+      plannedOEE: r.plannedOEE !== null && r.plannedOEE !== undefined ? Number(r.plannedOEE) : (r.oeeTargetPct !== null && r.oeeTargetPct !== undefined ? Number(r.oeeTargetPct) : null),
+      oeeTargetPct: r.oeeTargetPct !== null && r.oeeTargetPct !== undefined ? Number(r.oeeTargetPct) : (r.plannedOEE !== null && r.plannedOEE !== undefined ? Number(r.plannedOEE) : null),
+      plannedUnitsPerHour: r.plannedUnitsPerHour !== null && r.plannedUnitsPerHour !== undefined ? Number(r.plannedUnitsPerHour) : null,
+      plannedYieldPct: r.plannedYieldPct !== null && r.plannedYieldPct !== undefined ? Number(r.plannedYieldPct) : null,
+      changeoverTimeMin: r.changeoverTimeMin !== null && r.changeoverTimeMin !== undefined ? Number(r.changeoverTimeMin) : null,
+      status: r.status || "Active",
+      effectiveDate: r.effectiveDate || null,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
   }
 
   async createLineTarget(tenantId: string | undefined, input: any) {
+    const resolvedTenantId = requireTenantId(tenantId);
     const skuCodeVal = String(input.skuCode || "").trim();
     const skuNameVal = String(input.skuName || "").trim();
     if (!skuCodeVal) throw new ValidationError("SKU code is required.");
     if (!skuNameVal) throw new ValidationError("SKU name is required.");
 
     const targetIdVal = input.targetId || `TGT-${Date.now().toString().slice(-6)}`;
-    const plantIdVal = input.plantId || null;
-    const lineIdVal = input.lineId || null;
+    const plantIdVal = input.plantId ? await this.assertTenantPlant(resolvedTenantId, input.plantId) : null;
+    let lineIdVal: string | null = input.lineId || null;
+    if (lineIdVal) {
+      const resolvedLine = await this.findTenantLineId(resolvedTenantId, String(lineIdVal));
+      lineIdVal = resolvedLine.id;
+    }
     const lineNameVal = input.lineName || null;
     const skuIdVal = input.skuId || null;
     const shiftVal = input.shift || null;
@@ -2410,48 +2412,45 @@ export class MasterDataService {
     const stat = input.status || "Active";
     const effDate = input.effectiveDate || new Date().toISOString().substring(0, 10);
 
-    let dbId: string | undefined;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.line_targets (
-          target_id, plant_id, line_id, line_name, sku_id, sku_code, sku_name, shift,
-          target_quantity, target_hb, std_run_rate, planned_oee, planned_units_per_hour,
-          planned_yield_pct, changeover_time_min, status, effective_date, created_at, updated_at
-        ) VALUES (
-          ${targetIdVal}, ${plantIdVal}, ${lineIdVal}, ${lineNameVal}, ${skuIdVal}, ${skuCodeVal}, ${skuNameVal}, ${shiftVal},
-          ${targetQty}, ${targetHBVal}, ${runRate}, ${oee}, ${unitsPerHour},
-          ${yieldPct}, ${coTime}, ${stat}, ${effDate}, NOW(), NOW()
-        )
-        ON CONFLICT (target_id) DO UPDATE SET
-          plant_id = EXCLUDED.plant_id,
-          line_id = EXCLUDED.line_id,
-          line_name = EXCLUDED.line_name,
-          sku_id = EXCLUDED.sku_id,
-          sku_code = EXCLUDED.sku_code,
-          sku_name = EXCLUDED.sku_name,
-          shift = EXCLUDED.shift,
-          target_quantity = EXCLUDED.target_quantity,
-          target_hb = EXCLUDED.target_hb,
-          std_run_rate = EXCLUDED.std_run_rate,
-          planned_oee = EXCLUDED.planned_oee,
-          planned_units_per_hour = EXCLUDED.planned_units_per_hour,
-          planned_yield_pct = EXCLUDED.planned_yield_pct,
-          changeover_time_min = EXCLUDED.changeover_time_min,
-          status = EXCLUDED.status,
-          effective_date = EXCLUDED.effective_date,
-          updated_at = NOW()
-        RETURNING id, target_id
-      `);
-      if (res.rows && res.rows.length > 0) {
-        dbId = (res.rows[0] as any).id;
-      }
-    } catch (err: any) {
-      console.warn("DB createLineTarget error:", err.message);
-      throw new Error(`Database error saving line target: ${err.message}`);
+    const res = await db.execute(sql`
+      INSERT INTO public.line_targets (
+        tenant_id, target_id, plant_id, line_id, line_name, sku_id, sku_code, sku_name, shift,
+        target_quantity, target_hb, std_run_rate, planned_oee, planned_units_per_hour,
+        planned_yield_pct, changeover_time_min, status, effective_date, created_at, updated_at
+      ) VALUES (
+        ${resolvedTenantId}::uuid, ${targetIdVal}, ${plantIdVal}, ${lineIdVal}, ${lineNameVal}, ${skuIdVal}, ${skuCodeVal}, ${skuNameVal}, ${shiftVal},
+        ${targetQty}, ${targetHBVal}, ${runRate}, ${oee}, ${unitsPerHour},
+        ${yieldPct}, ${coTime}, ${stat}, ${effDate}, NOW(), NOW()
+      )
+      ON CONFLICT (target_id) DO UPDATE SET
+        plant_id = EXCLUDED.plant_id,
+        line_id = EXCLUDED.line_id,
+        line_name = EXCLUDED.line_name,
+        sku_id = EXCLUDED.sku_id,
+        sku_code = EXCLUDED.sku_code,
+        sku_name = EXCLUDED.sku_name,
+        shift = EXCLUDED.shift,
+        target_quantity = EXCLUDED.target_quantity,
+        target_hb = EXCLUDED.target_hb,
+        std_run_rate = EXCLUDED.std_run_rate,
+        planned_oee = EXCLUDED.planned_oee,
+        planned_units_per_hour = EXCLUDED.planned_units_per_hour,
+        planned_yield_pct = EXCLUDED.planned_yield_pct,
+        changeover_time_min = EXCLUDED.changeover_time_min,
+        status = EXCLUDED.status,
+        effective_date = EXCLUDED.effective_date,
+        updated_at = NOW()
+      WHERE public.line_targets.tenant_id = EXCLUDED.tenant_id
+      RETURNING id, target_id
+    `);
+    if (!res.rows || res.rows.length === 0) {
+      throw new ConflictError(`Line target "${targetIdVal}" already exists in another organization.`);
     }
+    const dbId = (res.rows[0] as any).id;
 
-    const newTarget: any = {
+    return {
       id: dbId || targetIdVal,
+      tenantId: resolvedTenantId,
       targetId: targetIdVal,
       plantId: plantIdVal,
       lineId: lineIdVal,
@@ -2471,88 +2470,85 @@ export class MasterDataService {
       status: stat,
       effectiveDate: effDate,
     };
-    inMemoryLineTargets.unshift(newTarget);
-    return newTarget;
   }
 
   async updateLineTarget(tenantId: string | undefined, id: string, input: any) {
-    try {
-      const plantIdVal = input.plantId;
-      const lineIdVal = input.lineId;
-      const lineNameVal = input.lineName;
-      const skuIdVal = input.skuId;
-      const skuCodeVal = input.skuCode;
-      const skuNameVal = input.skuName;
-      const shiftVal = input.shift;
-      const targetQty = input.targetQuantity !== undefined && input.targetQuantity !== null && String(input.targetQuantity).trim() !== ""
-        ? Number(input.targetQuantity)
-        : null;
-      if (targetQty !== null && (!Number.isFinite(targetQty) || targetQty < 0)) {
-        throw new ValidationError("Target quantity must be a non-negative number.");
-      }
-      const targetHBVal = input.targetHB;
-      const runRate = input.stdRunRate !== undefined && input.stdRunRate !== null && String(input.stdRunRate).trim() !== ""
-        ? parsePositiveSpeed(input.stdRunRate, "Standard run rate")
-        : null;
-      if (input.targetRate !== undefined && input.targetRate !== null && String(input.targetRate).trim() !== "") {
-        parsePositiveSpeed(input.targetRate, "Target rate");
-      }
-      const oee = input.oeeTargetPct !== undefined ? Number(input.oeeTargetPct) : (input.plannedOEE !== undefined ? Number(input.plannedOEE) : null);
-      const unitsPerHour = input.plannedUnitsPerHour !== undefined && input.plannedUnitsPerHour !== null && String(input.plannedUnitsPerHour).trim() !== ""
-        ? parsePositiveSpeed(input.plannedUnitsPerHour, "Planned units per hour")
-        : null;
-      const yieldPct = input.plannedYieldPct !== undefined ? Number(input.plannedYieldPct) : null;
-      const coTime = input.changeoverTimeMin !== undefined ? Number(input.changeoverTimeMin) : null;
-      const stat = input.status;
-      const effDate = input.effectiveDate;
-
-      await db.execute(sql`
-        UPDATE public.line_targets
-        SET
-          plant_id = COALESCE(${plantIdVal}, plant_id),
-          line_id = COALESCE(${lineIdVal}, line_id),
-          line_name = COALESCE(${lineNameVal}, line_name),
-          sku_id = COALESCE(${skuIdVal}, sku_id),
-          sku_code = COALESCE(${skuCodeVal}, sku_code),
-          sku_name = COALESCE(${skuNameVal}, sku_name),
-          shift = COALESCE(${shiftVal}, shift),
-          target_quantity = COALESCE(${targetQty}, target_quantity),
-          target_hb = COALESCE(${targetHBVal}, target_hb),
-          std_run_rate = COALESCE(${runRate}, std_run_rate),
-          planned_oee = COALESCE(${oee}, planned_oee),
-          planned_units_per_hour = COALESCE(${unitsPerHour}, planned_units_per_hour),
-          planned_yield_pct = COALESCE(${yieldPct}, planned_yield_pct),
-          changeover_time_min = COALESCE(${coTime}, changeover_time_min),
-          status = COALESCE(${stat}, status),
-          effective_date = COALESCE(${effDate}, effective_date),
-          updated_at = NOW()
-        WHERE id::text = ${id} OR target_id = ${id} OR lower(target_id) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB updateLineTarget error:", err.message);
+    const resolvedTenantId = requireTenantId(tenantId);
+    const plantIdVal = input.plantId ? await this.assertTenantPlant(resolvedTenantId, input.plantId) : null;
+    let lineIdVal: string | null = input.lineId || null;
+    if (lineIdVal) {
+      const resolvedLine = await this.findTenantLineId(resolvedTenantId, String(lineIdVal));
+      lineIdVal = resolvedLine.id;
     }
-
-    const idx = inMemoryLineTargets.findIndex((t) => t.id === id || t.targetId === id);
-    if (idx !== -1) {
-      inMemoryLineTargets[idx] = { ...inMemoryLineTargets[idx], ...input };
-      return inMemoryLineTargets[idx];
+    const lineNameVal = input.lineName ?? null;
+    const skuIdVal = input.skuId ?? null;
+    const skuCodeVal = input.skuCode ?? null;
+    const skuNameVal = input.skuName ?? null;
+    const shiftVal = input.shift ?? null;
+    const targetQty = input.targetQuantity !== undefined && input.targetQuantity !== null && String(input.targetQuantity).trim() !== ""
+      ? Number(input.targetQuantity)
+      : null;
+    if (targetQty !== null && (!Number.isFinite(targetQty) || targetQty < 0)) {
+      throw new ValidationError("Target quantity must be a non-negative number.");
     }
-    return { id, ...input };
+    const targetHBVal = input.targetHB ?? null;
+    const runRate = input.stdRunRate !== undefined && input.stdRunRate !== null && String(input.stdRunRate).trim() !== ""
+      ? parsePositiveSpeed(input.stdRunRate, "Standard run rate")
+      : null;
+    if (input.targetRate !== undefined && input.targetRate !== null && String(input.targetRate).trim() !== "") {
+      parsePositiveSpeed(input.targetRate, "Target rate");
+    }
+    const oee = input.oeeTargetPct !== undefined ? Number(input.oeeTargetPct) : (input.plannedOEE !== undefined ? Number(input.plannedOEE) : null);
+    const unitsPerHour = input.plannedUnitsPerHour !== undefined && input.plannedUnitsPerHour !== null && String(input.plannedUnitsPerHour).trim() !== ""
+      ? parsePositiveSpeed(input.plannedUnitsPerHour, "Planned units per hour")
+      : null;
+    const yieldPct = input.plannedYieldPct !== undefined ? Number(input.plannedYieldPct) : null;
+    const coTime = input.changeoverTimeMin !== undefined ? Number(input.changeoverTimeMin) : null;
+    const stat = input.status ?? null;
+    const effDate = input.effectiveDate ?? null;
+
+    const res = await db.execute(sql`
+      UPDATE public.line_targets
+      SET
+        plant_id = COALESCE(${plantIdVal}, plant_id),
+        line_id = COALESCE(${lineIdVal}, line_id),
+        line_name = COALESCE(${lineNameVal}, line_name),
+        sku_id = COALESCE(${skuIdVal}, sku_id),
+        sku_code = COALESCE(${skuCodeVal}, sku_code),
+        sku_name = COALESCE(${skuNameVal}, sku_name),
+        shift = COALESCE(${shiftVal}, shift),
+        target_quantity = COALESCE(${targetQty}, target_quantity),
+        target_hb = COALESCE(${targetHBVal}, target_hb),
+        std_run_rate = COALESCE(${runRate}, std_run_rate),
+        planned_oee = COALESCE(${oee}, planned_oee),
+        planned_units_per_hour = COALESCE(${unitsPerHour}, planned_units_per_hour),
+        planned_yield_pct = COALESCE(${yieldPct}, planned_yield_pct),
+        changeover_time_min = COALESCE(${coTime}, changeover_time_min),
+        status = COALESCE(${stat}, status),
+        effective_date = COALESCE(${effDate}, effective_date),
+        updated_at = NOW()
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR target_id = ${id} OR lower(target_id) = lower(${id}))
+      RETURNING *
+    `);
+    if (!res.rows || res.rows.length === 0) {
+      throw new NotFoundError("Line Target", `Line target "${id}" not found in your organization.`);
+    }
+    return res.rows[0];
   }
 
   async deleteLineTarget(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`DELETE FROM public.line_targets WHERE id::text = ${id} OR target_id = ${id} OR lower(target_id) = lower(${id})`);
-    } catch (err: any) {
-      console.warn("DB deleteLineTarget error:", err.message);
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.line_targets
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR target_id = ${id} OR lower(target_id) = lower(${id}))
+      RETURNING id
+    `);
+    if (!res.rows || res.rows.length === 0) {
+      throw new NotFoundError("Line Target", `Line target "${id}" not found in your organization.`);
     }
-
-    const idx = inMemoryLineTargets.findIndex((t) => t.id === id || t.targetId === id);
-    if (idx !== -1) {
-      const deleted = inMemoryLineTargets.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "Line Target deleted" };
+    return { id: String((res.rows[0] as any).id), message: "Line Target deleted" };
   }
 
   // ==========================================
@@ -3897,7 +3893,7 @@ export class MasterDataService {
           assetCode: r.assetCode,
           dbId: r.id,
           name: r.name,
-          type: r.type || r.modelNumber || "Packaging & Bottling",
+          type: r.type || r.modelNumber || "Processing & Packaging",
           department: r.department || "Packaging",
           plant: plantName,
           plantId: r.plantId ? String(r.plantId) : "",
@@ -4007,7 +4003,7 @@ export class MasterDataService {
     const mtbfHours = String(input.mtbf || input.mtbfHours || "400.0");
     const mttrHours = String(input.mttr || input.mttrHours || "1.5");
     const manufacturer = input.manufacturer ? String(input.manufacturer).trim() : null;
-    const modelNumber = String(input.model || input.modelNumber || input.type || "Packaging & Bottling").trim();
+    const modelNumber = String(input.model || input.modelNumber || input.type || "Processing & Packaging").trim();
     const location = input.location ? String(input.location).trim() : null;
     const serialNumber = input.serialNumber ? String(input.serialNumber).trim() : `SN-${assetCode}`;
     const nameplatePower = input.nameplatePower ? String(input.nameplatePower).trim() : null;
@@ -4164,7 +4160,7 @@ export class MasterDataService {
       name: updated.name,
       type: updated.modelNumber || updated.name,
       department: input.department || "Packaging",
-      line: input.line || "Line 1 (Aseptic Bottling)",
+      line: input.line || null,
       location: updated.location || "Bay 4A",
       status: input.status || (updated.status ? updated.status.charAt(0).toUpperCase() + updated.status.slice(1).toLowerCase() : "Operational"),
       health: updated.healthPercent,
@@ -4270,7 +4266,7 @@ export class MasterDataService {
       let code = input.employeeCode || input.employeeId;
       const isAutoFormat = !code || code.startsWith("EMP-00") || code.startsWith("EMP-");
       if (isAutoFormat) {
-        const existingRes = await db.execute(sql`SELECT employee_code FROM public.staff`);
+        const existingRes = await db.execute(sql`SELECT employee_code FROM public.staff WHERE tenant_id = ${resolvedTenantId}::uuid`);
         const rows = ((existingRes as any)?.rows || (Array.isArray(existingRes) ? existingRes : []));
         let maxNum = 0;
         for (const r of rows) {

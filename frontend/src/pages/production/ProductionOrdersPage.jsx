@@ -1261,7 +1261,7 @@ export function ProductionOrdersPage() {
                           {o.plantName || "Main Plant"}
                         </div>
                         <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                          {o.companyName || "Enterprise Co."}
+                          {o.companyName || "—"}
                         </span>
                       </td>
                       <td>
@@ -3265,7 +3265,7 @@ export function ProductionOrdersPage() {
                 <div>
                   <span style={{ color: "var(--text-muted)", fontSize: "11px", display: "block" }}>Company & Plant</span>
                   <strong style={{ color: "var(--text-primary)" }}>{selectedOrderDetails.plantName || "Main Plant"}</strong>
-                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{selectedOrderDetails.companyName || "Enterprise Co."}</div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{selectedOrderDetails.companyName || "—"}</div>
                 </div>
                 <div>
                   <span style={{ color: "var(--text-muted)", fontSize: "11px", display: "block" }}>Production Line</span>

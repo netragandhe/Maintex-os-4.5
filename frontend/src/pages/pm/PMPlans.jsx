@@ -49,7 +49,7 @@ export function PMPlans() {
 
   const [formData, setFormData] = useState({
     name: "",
-    targetAssetType: "Packaging & Bottling",
+    targetAssetType: "Packaging",
     linkedAssetId: "FM-001",
     leadTechnician: currentUserName,
     frequency: "Weekly / Monthly",
@@ -97,7 +97,7 @@ export function PMPlans() {
     setIsAddModalOpen(false);
     setFormData({
       name: "",
-      targetAssetType: "Packaging & Bottling",
+      targetAssetType: "Packaging",
       linkedAssetId: "FM-001",
       leadTechnician: currentUserName,
       frequency: "Weekly / Monthly",

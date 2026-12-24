@@ -1251,11 +1251,11 @@ export function MachineCapabilityPage() {
                   <div style={{ border: "1px solid var(--border-subtle)", borderRadius: "8px", padding: "14px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Speed / Throughput:</span>
-                      <strong>38,400 Bottles / Hour (96.2% Rated Speed)</strong>
+                      <strong>38,400 Units / Hour (96.2% Rated Speed)</strong>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Running Product:</span>
-                      <strong>SKU-5001 (500ml Sparkling Citrus Soda)</strong>
+                      <strong>SKU-5001 (Ground Beef Pack 500g)</strong>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Shift Availability:</span>

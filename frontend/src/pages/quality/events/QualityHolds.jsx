@@ -332,7 +332,7 @@ export function QualityHolds() {
               Quarantine Hold Register ({filteredHolds.length})
             </h3>
             <p style={{ margin: "2px 0 0 0", fontSize: "12px", color: "#6B5B4E" }}>
-              Enforced physical and digital lockouts across bottling lines and pallet racking
+              Enforced physical and digital lockouts across packaging lines and pallet racking
             </p>
           </div>
         </div>

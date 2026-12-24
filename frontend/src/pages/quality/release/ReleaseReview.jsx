@@ -496,11 +496,11 @@ export function ReleaseReview() {
           </div>
 
           <div style={{ padding: "16px", borderRadius: "12px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>
-            <span style={{ fontSize: "11px", color: "#6B5B4E", display: "block", fontWeight: 700, textTransform: "uppercase" }}>Refractometer Brix</span>
+            <span style={{ fontSize: "11px", color: "#6B5B4E", display: "block", fontWeight: 700, textTransform: "uppercase" }}>Product Specification Reading</span>
             <strong style={{ fontSize: "16px", fontWeight: 800, color: "#8B6914", marginTop: "6px", display: "block" }}>
               {batchInfo.brix}
             </strong>
-            <span style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px", display: "block" }}>Target range 11.6 - 12.2 °Bx</span>
+            <span style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px", display: "block" }}>Target per product specification</span>
           </div>
 
           <div style={{ padding: "16px", borderRadius: "12px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>

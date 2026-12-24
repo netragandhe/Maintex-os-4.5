@@ -40,7 +40,7 @@ export function BreakdownAnalysis() {
   const departmentLossData = [
     { label: "Processing (Line 2)", value: 48 },
     { label: "Packaging (Line 1)", value: 32 },
-    { label: "Canning (Line 3)", value: 16 },
+    { label: "Packaging (Line 3)", value: 16 },
     { label: "Utilities Backbone", value: 4 }
   ];
 

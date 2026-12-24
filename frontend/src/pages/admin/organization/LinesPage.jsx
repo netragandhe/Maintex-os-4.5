@@ -191,7 +191,7 @@ export function LinesPage() {
     plantId: plants[0]?.id || "",
     departmentId: "",
     ratedSpeed: "",
-    type: "Bottling"
+    type: "Processing"
   });
 
   const validateRatedSpeed = (val) => {
@@ -229,7 +229,7 @@ export function LinesPage() {
       const created = await addLine(newLine);
       addToast(`Line "${created?.name || newLine.name}" registered in database!`, "success");
       setIsModalOpen(false);
-      setNewLine({ lineCode: "", name: "", plantId: plants[0]?.id || "", departmentId: "", ratedSpeed: "", type: "Bottling" });
+      setNewLine({ lineCode: "", name: "", plantId: plants[0]?.id || "", departmentId: "", ratedSpeed: "", type: "Processing" });
       await fetchLines();
       if (quickCreateCtx) {
         completeQuickCreateAndReturn(navigate, {
@@ -548,7 +548,7 @@ export function LinesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Aseptic PET Line 6"
+                    placeholder="e.g. High-Care Processing Line 6"
                     value={newLine.name}
                     onChange={(e) => setNewLine({ ...newLine, name: e.target.value })}
                     className="form-input"
@@ -631,7 +631,7 @@ export function LinesPage() {
                 <label className="form-label">Packaging Format / Cell Type</label>
                 <input
                   type="text"
-                  placeholder="e.g. Bottling, Canning, Aseptic"
+                  placeholder="e.g. Processing, Packaging"
                   value={newLine.type}
                   onChange={(e) => setNewLine({ ...newLine, type: e.target.value })}
                   className="form-input"
@@ -729,7 +729,7 @@ export function LinesPage() {
                   <input
                     type="text"
                     value={editingLine.type || editingLine.lineType || ""}
-                    placeholder="e.g. Bottling, Canning"
+                    placeholder="e.g. Processing, Packaging"
                     onChange={(e) => setEditingLine({ ...editingLine, type: e.target.value, lineType: e.target.value })}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}

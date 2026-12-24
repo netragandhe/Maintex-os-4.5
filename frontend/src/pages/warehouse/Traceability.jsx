@@ -1384,7 +1384,7 @@ export function Traceability() {
                 <option value="Kilograms">Kilograms</option>
                 <option value="Gallons">Gallons</option>
                 <option value="Cases">Cases</option>
-                <option value="Cans">Cans</option>
+                <option value="Cans">Units</option>
                 <option value="Units">Units</option>
               </select>
             </div>
@@ -1627,7 +1627,7 @@ export function Traceability() {
                 <option value="Kilograms">Kilograms</option>
                 <option value="Gallons">Gallons</option>
                 <option value="Cases">Cases</option>
-                <option value="Cans">Cans</option>
+                <option value="Cans">Units</option>
                 <option value="Units">Units</option>
               </select>
             </div>

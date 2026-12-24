@@ -433,8 +433,8 @@ export function BatchReview() {
                   <span style={{ fontSize: "13px", fontWeight: 700, color: "#8B6914" }}>83.5°C (PASSED)</span>
                 </div>
                 <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #E8DDCF" }}>
-                  <span style={{ fontSize: "11px", color: "#6B5B4E", display: "block" }}>Refractometer Brix</span>
-                  <span style={{ fontSize: "13px", fontWeight: 700, color: "#8B6914" }}>11.85 °Bx (IN SPEC)</span>
+                  <span style={{ fontSize: "11px", color: "#6B5B4E", display: "block" }}>Product Specification Reading</span>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "#8B6914" }}>Within product specification</span>
                 </div>
                 <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #E8DDCF" }}>
                   <span style={{ fontSize: "11px", color: "#6B5B4E", display: "block" }}>Allergen Line Flush</span>

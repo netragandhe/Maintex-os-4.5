@@ -349,7 +349,7 @@ export function Reports() {
                 </label>
                 <input
                   type="text"
-                  placeholder="E.g. Aseptic Pasteurizer Thermal Deviation Log"
+                  placeholder="E.g. Cooking Temperature Deviation Log"
                   value={newReportName}
                   onChange={(e) => setNewReportName(e.target.value)}
                   style={{

@@ -20,9 +20,9 @@ export function FinishedGoodsPage() {
   const { addToast } = useApp();
 
   const [finishedInventory, setFinishedInventory] = useState([
-    { id: "FG-901", product: "500ml Sparkling Citrus Soda (24-pk)", pallets: 42, totalCases: 2520, bayLocation: "Bay 12 — Staging North", carrier: "Vanguard Freight Lines", departureTime: "16:00", status: "Staged" },
-    { id: "FG-902", product: "1L Tonic Water Natural (12-pk)", pallets: 28, totalCases: 1680, bayLocation: "Bay 14 — Cold Dock", carrier: "NorthStar Transport", departureTime: "18:30", status: "Staged" },
-    { id: "FG-903", product: "330ml Organic Ginger Beer Can (24-pk)", pallets: 35, totalCases: 2100, bayLocation: "Bay 15 — Outbound", carrier: "Horizon Express Freight", departureTime: "19:00", status: "Loaded" }
+    { id: "FG-901", product: "Ground Beef Pack 500g (24-pk)", pallets: 42, totalCases: 2520, bayLocation: "Bay 12 — Staging North", carrier: "Vanguard Freight Lines", departureTime: "16:00", status: "Staged" },
+    { id: "FG-902", product: "Seasoned Beef Blend 1kg (12-pk)", pallets: 28, totalCases: 1680, bayLocation: "Bay 14 — Cold Dock", carrier: "NorthStar Transport", departureTime: "18:30", status: "Staged" },
+    { id: "FG-903", product: "Pork Sausage Pack 330g (24-pk)", pallets: 35, totalCases: 2100, bayLocation: "Bay 15 — Outbound", carrier: "Horizon Express Freight", departureTime: "19:00", status: "Loaded" }
   ]);
 
   const handleDispatch = (id) => {

@@ -101,7 +101,7 @@ export function KPIAnalyticsPage() {
         <StatCard
           title="Unit Conversion Cost"
           value="$0.082"
-          unit="/ Bottle"
+          unit="/ Unit"
           trend={{ value: "Target: $0.085", isPositive: true, text: "" }}
           icon={DollarSign}
           colorVariant="emerald"

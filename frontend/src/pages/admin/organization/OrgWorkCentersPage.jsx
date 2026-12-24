@@ -577,7 +577,7 @@ export function OrgWorkCentersPage() {
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Parent Production Line</div>
                   <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-secondary)", marginTop: "4px", display: "flex", alignItems: "center", gap: "4px" }}>
                     <Layers size={13} color="#C89547" />
-                    <span>{viewingWC.lineName || lines.find((l) => l.lineId === viewingWC.lineId || l.id === viewingWC.lineId)?.name || "Line 1 — Aseptic Bottling"}</span>
+                    <span>{viewingWC.lineName || lines.find((l) => l.lineId === viewingWC.lineId || l.id === viewingWC.lineId)?.name || "Line 1 - Processing Line"}</span>
                   </div>
                 </div>
                 <div>

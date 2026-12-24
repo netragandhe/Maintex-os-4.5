@@ -130,7 +130,7 @@ export function IncomingDeliveries() {
                     </div>
                     <div style={{ fontSize: "13px", color: "#64748b", marginTop: "5px" }}>
                       Line: <strong style={{ color: "#0f172a" }}>{order.line?.name || "PET line"}</strong>
-                      &nbsp;|&nbsp; Target Output: <strong style={{ color: "#0f172a" }}>{Number(order.targetQuantity).toLocaleString()} {order.sku?.uom || "Bottles"}</strong>
+                      &nbsp;|&nbsp; Target Output: <strong style={{ color: "#0f172a" }}>{Number(order.targetQuantity).toLocaleString()} {order.sku?.uom || "Units"}</strong>
                       &nbsp;|&nbsp; Status: <span style={{ color: "#d97706", fontWeight: 700 }}>{order.status}</span>
                     </div>
                   </div>

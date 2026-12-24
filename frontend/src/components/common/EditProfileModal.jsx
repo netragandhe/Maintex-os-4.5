@@ -68,7 +68,7 @@ export function EditProfileModal({ isOpen, onClose, profileData, onSave, certifi
         </div>
         <div>
           <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary)", display: "block", marginBottom: "6px" }}>Qualifications & Certifications (Comma Separated)</label>
-          <input className="input-field" placeholder="e.g. OSHA 30-Hour Safety, Aseptic Filler Calibration" value={formData.certificationsText || ""} onChange={e => handleChange("certificationsText", e.target.value)} />
+          <input className="input-field" placeholder="e.g. OSHA 30-Hour Safety, Food Safety & LOTO Training" value={formData.certificationsText || ""} onChange={e => handleChange("certificationsText", e.target.value)} />
         </div>
       </div>
     </Modal>

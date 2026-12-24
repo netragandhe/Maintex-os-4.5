@@ -25,7 +25,7 @@ export function HBManagementPage() {
   const [hourlyLogs, setHourlyLogs] = useState([
     { id: "HB-01", hour: "06:00 - 07:00", target: 4000, actual: 4050, delta: +50, cumDelta: +50, reason: "Smooth startup", action: "None" },
     { id: "HB-02", hour: "07:00 - 08:00", target: 4000, actual: 4020, delta: +20, cumDelta: +70, reason: "Optimal pacing", action: "None" },
-    { id: "HB-03", hour: "08:00 - 09:00", target: 4000, actual: 3650, delta: -350, cumDelta: -280, reason: "Starwheel infeed bottle jam", action: "Sensor re-calibrated & speed restored" },
+    { id: "HB-03", hour: "08:00 - 09:00", target: 4000, actual: 3650, delta: -350, cumDelta: -280, reason: "Tray infeed jam", action: "Sensor re-calibrated & speed restored" },
     { id: "HB-04", hour: "09:00 - 10:00", target: 4000, actual: 4180, delta: +180, cumDelta: -100, reason: "Recovery run rate", action: "Operating at 105% nominal speed" },
     { id: "HB-05", hour: "10:00 - 11:00", target: 4000, actual: 4100, delta: +100, cumDelta: 0, reason: "Balanced flow", action: "None" },
     { id: "HB-06", hour: "11:00 - 12:00", target: 4000, actual: 3980, delta: -20, cumDelta: -20, reason: "Operator meal transition", action: "Cross-trained coverage active" }
@@ -141,7 +141,7 @@ export function HBManagementPage() {
         <StatCard
           title="Line Run Rate"
           value="4,150 / hr"
-          unit="Bottles/hr"
+          unit="Units/hr"
           trend={{ value: "+3.7% above nominal pitch", isPositive: true, text: "" }}
           icon={Gauge}
           colorVariant="emerald"
@@ -152,7 +152,7 @@ export function HBManagementPage() {
       <Card style={{ padding: "18px", minWidth: 0, width: "100%", boxSizing: "border-box" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "8px" }}>
           <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)" }}>
-            Short-Interval Hourly Pitch Log (Line 1 Aseptic)
+            Short-Interval Hourly Pitch Log (Line 1 Processing)
           </h3>
           <Badge variant="emerald">{hourlyLogs.length} RECORDED PITCHES</Badge>
         </div>

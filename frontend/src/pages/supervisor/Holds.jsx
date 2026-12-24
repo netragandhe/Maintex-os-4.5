@@ -422,7 +422,7 @@ export function Holds() {
             <textarea
               value={noteText}
               onChange={(e) => setNoteText(e.target.value)}
-              placeholder="Record root cause investigation, Brix re-test results, or thermal validation..."
+              placeholder="Record root cause investigation, specification re-test results, or thermal validation..."
               className="input-field"
               rows={4}
               required
@@ -513,7 +513,7 @@ export function Holds() {
               style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid var(--border-subtle)", background: "var(--bg-surface)" }}
             >
               <option value="Thermal Re-Pasteurization Loop">Thermal Re-Pasteurization Loop (Target &gt; 84°C)</option>
-              <option value="Brix & Concentration Re-Blending">Brix & Concentration Re-Blending (Sugar/Syrup balance)</option>
+              <option value="Brix & Concentration Re-Blending">Rework / Re-process</option>
               <option value="Filtration & Clarification Cycle">Filtration & Clarification Cycle (Micro-particulate screen)</option>
               <option value="Re-Packaging / Foil Seal Correction">Re-Packaging / Foil Seal Correction</option>
             </select>

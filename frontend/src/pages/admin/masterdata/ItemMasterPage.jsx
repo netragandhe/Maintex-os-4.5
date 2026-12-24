@@ -639,7 +639,8 @@ export function ItemMasterPage() {
               maxWidth: "600px",
               boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
               border: "1px solid var(--border-subtle)",
-              overflow: "hidden"
+              maxHeight: "90vh",
+              overflowY: "auto"
             }}
           >
             <div style={{ padding: "18px 22px", borderBottom: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
@@ -903,7 +904,8 @@ export function ItemMasterPage() {
               maxWidth: "600px",
               boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
               border: "1px solid var(--border-subtle)",
-              overflow: "hidden"
+              maxHeight: "90vh",
+              overflowY: "auto"
             }}
           >
             <div style={{ padding: "18px 22px", borderBottom: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>

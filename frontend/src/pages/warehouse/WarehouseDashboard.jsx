@@ -218,7 +218,7 @@ export function WarehouseDashboard() {
           setStagePkgForm(prev => ({
             ...prev,
             lotNumber: flow.packagingMaterials[0].lotNumber,
-            uom: flow.packagingMaterials[0].uom || "Cans"
+            uom: flow.packagingMaterials[0].uom || "Units"
           }));
         }
 
@@ -917,7 +917,7 @@ export function WarehouseDashboard() {
         isOpen={isStagePkgModalOpen}
         onClose={() => setIsStagePkgModalOpen(false)}
         title="Stage Packaging Material to Line"
-        subtitle="Transfers cans, bottles, trays, or caps to packaging line. Prevents negative stock."
+        subtitle="Transfers trays, cartons, labels, or lids to packaging lines. Prevents negative stock."
       >
         <form onSubmit={handleExecuteStagePkg} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div>

@@ -29,7 +29,7 @@ export function ForecastOverrides() {
   const [justification, setJustification] = useState("");
 
   const [newRecord, setNewRecord] = useState({
-    period: "2026-W39 (Sep 22 - Sep 28)",
+    period: "",
     skuId: "",
     skuCode: "",
     productName: "",
@@ -457,7 +457,7 @@ export function ForecastOverrides() {
                       </td>
 
                       <td style={{ padding: "12px 14px" }}>
-                        <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{f.productName || "Master Product SKU"}</div>
+                        <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{f.productName || "—"}</div>
                         <div style={{ fontSize: "11px", color: "#8C5B23", fontFamily: "var(--font-mono)", fontWeight: 700, marginTop: "2px" }}>
                           {f.productCode || f.skuCode || f.skuId}
                         </div>
@@ -465,7 +465,7 @@ export function ForecastOverrides() {
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                         <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--text-secondary)" }}>
-                          {base.toLocaleString()} {f.uom || "Bottles"}
+                          {base.toLocaleString()} {f.uom || "Units"}
                         </span>
                       </td>
 
@@ -478,13 +478,13 @@ export function ForecastOverrides() {
                             color: over > 0 ? "#8B6914" : over < 0 ? "#DC2626" : "var(--text-muted)"
                           }}
                         >
-                          {over > 0 ? `+${over.toLocaleString()}` : over.toLocaleString()} {f.uom || "Bottles"}
+                          {over > 0 ? `+${over.toLocaleString()}` : over.toLocaleString()} {f.uom || "Units"}
                         </span>
                       </td>
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                         <span style={{ fontSize: "13px", fontWeight: 800, fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>
-                          {final.toLocaleString()} {f.uom || "Bottles"}
+                          {final.toLocaleString()} {f.uom || "Units"}
                         </span>
                       </td>
 
@@ -647,7 +647,7 @@ export function ForecastOverrides() {
                   <input
                     type="text"
                     disabled
-                    value={`${Number(selectedForecast.baselineForecast || selectedForecast.baselineQty || selectedForecast.baselineDemand || 0).toLocaleString()} ${selectedForecast.uom || "Bottles"}`}
+                    value={`${Number(selectedForecast.baselineForecast || selectedForecast.baselineQty || selectedForecast.baselineDemand || 0).toLocaleString()} ${selectedForecast.uom || "Units"}`}
                     className="form-input"
                     style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", backgroundColor: "#F5EFE6" }}
                   />

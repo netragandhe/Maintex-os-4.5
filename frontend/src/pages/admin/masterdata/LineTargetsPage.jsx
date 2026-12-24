@@ -73,7 +73,7 @@ export function LineTargetsPage() {
     skuId: finishedSkus[0]?.skuId || finishedSkus[0]?.id || "",
     shift: "Morning Shift (06:00 - 14:00)",
     targetQuantity: 300000,
-    targetHB: "37,500 Bottles/Hour",
+    targetHB: "37,500 Units/Hour",
     stdRunRate: 42000,
     oeeTargetPct: 88.5
   });
@@ -141,7 +141,7 @@ export function LineTargetsPage() {
         ...newTarget,
         lineName: selLine ? selLine.name : "Line 1",
         skuCode: selSku ? (selSku.skuCode || selSku.code || "SKU-5001") : "SKU-5001",
-        skuName: selSku ? (selSku.name || selSku.skuName || "Beverage") : "Beverage",
+        skuName: selSku ? (selSku.name || selSku.skuName || "Product") : "Product",
         targetQuantity: Number(newTarget.targetQuantity) || 250000,
         stdRunRate: Number(newTarget.stdRunRate) || 40000,
         oeeTargetPct: Number(newTarget.oeeTargetPct) || 88.0
@@ -155,7 +155,7 @@ export function LineTargetsPage() {
         skuId: finishedSkus[0]?.skuId || finishedSkus[0]?.id || "SKU-001",
         shift: "Morning Shift (06:00 - 14:00)",
         targetQuantity: 300000,
-        targetHB: "37,500 Bottles/Hour",
+        targetHB: "37,500 Units/Hour",
         stdRunRate: 42000,
         oeeTargetPct: 88.5
       });
@@ -557,7 +557,7 @@ export function LineTargetsPage() {
                   <label className="form-label">Target H/B Rate</label>
                   <input
                     type="text"
-                    placeholder="e.g. 37,500 Bottles/Hour"
+                    placeholder="e.g. 37,500 Units/Hour"
                     value={newTarget.targetHB}
                     onChange={(e) => setNewTarget({ ...newTarget, targetHB: e.target.value })}
                     className="form-input"

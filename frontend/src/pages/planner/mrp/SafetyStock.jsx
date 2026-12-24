@@ -321,8 +321,8 @@ export function SafetyStock() {
                   className="form-input"
                   style={{ backgroundColor: "#FFFFFF" }}
                 >
-                  <option value="99.5">99.5% (High Reliability Aseptic Line)</option>
-                  <option value="99.0">99.0% (Standard Beverage Pack)</option>
+                  <option value="99.5">99.5% (High-Reliability Line)</option>
+                  <option value="99.0">99.0% (Standard Pack)</option>
                   <option value="95.0">95.0% (Non-Critical Packaging)</option>
                 </select>
               </div>

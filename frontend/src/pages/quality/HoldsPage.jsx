@@ -238,9 +238,9 @@ export function HoldsPage() {
                   value={newHold.product}
                   onChange={(e) => setNewHold({ ...newHold, product: e.target.value })}
                 >
-                  <option value="Sparkling Citrus Soda 500ml">Sparkling Citrus Soda 500ml</option>
-                  <option value="Tonic Water Natural 1L">Tonic Water Natural 1L</option>
-                  <option value="Organic Ginger Beer 330ml">Organic Ginger Beer 330ml Can</option>
+                  <option value="Ground Beef Pack 500g">Ground Beef Pack 500g</option>
+                  <option value="Seasoned Beef Blend 1kg">Seasoned Beef Blend 1kg</option>
+                  <option value="Pork Sausage Pack 330g">Pork Sausage Pack 330g</option>
                 </select>
               </div>
 

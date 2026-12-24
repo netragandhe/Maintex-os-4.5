@@ -813,7 +813,7 @@ export function ShipmentOrders() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Sparkling Tea 330ml Can"
+                  placeholder="e.g. Pork Sausage Pack 330g"
                   className="form-input"
                   value={newShipment.finishedGoods}
                   onChange={(e) => setNewShipment({ ...newShipment, finishedGoods: e.target.value })}
@@ -839,7 +839,7 @@ export function ShipmentOrders() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. 24 Pallets (36,000 cans)"
+                    placeholder="e.g. 24 Pallets (36,000 units)"
                     className="form-input"
                     value={newShipment.quantity}
                     onChange={(e) => setNewShipment({ ...newShipment, quantity: e.target.value })}

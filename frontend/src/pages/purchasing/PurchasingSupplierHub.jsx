@@ -1401,7 +1401,7 @@ export function PurchasingSupplierHub() {
                     <option value="Packaging Containers">Packaging Containers</option>
                     <option value="Specialty Flavors & Extracts">Specialty Flavors & Extracts</option>
                     <option value="Sweeteners & Sugars">Sweeteners & Sugars</option>
-                    <option value="Packaging Cans">Packaging Cans</option>
+                    <option value="Packaging Cans">Packaging Trays</option>
                     <option value="Sanitation Chemicals">Sanitation Chemicals</option>
                     <option value="Spare Parts & Tooling">Spare Parts & Tooling</option>
                   </select>
@@ -1413,7 +1413,7 @@ export function PurchasingSupplierHub() {
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="e.g. 500ml PET Bottles, 28mm Caps, Secondary Films"
+                  placeholder="e.g. Food-grade trays, lids, and flexible packaging films"
                   value={newSupplier.materialsSupplied}
                   onChange={(e) => setNewSupplier({ ...newSupplier, materialsSupplied: e.target.value })}
                   style={{ backgroundColor: "var(--bg-card)" }}

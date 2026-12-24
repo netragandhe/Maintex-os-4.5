@@ -3323,7 +3323,10 @@ export class MaintenanceService {
     let dataObjects: any[] = [];
 
     if (target === "assets") {
-      const { rows: assetList } = await pool.query(`SELECT id, asset_code, name, model_number, manufacturer, critical_level, status, health_percent, mtbf_hours, mttr_hours FROM public.assets ORDER BY asset_code ASC`);
+      const { rows: assetList } = await pool.query(
+        `SELECT id, asset_code, name, model_number, manufacturer, critical_level, status, health_percent, mtbf_hours, mttr_hours FROM public.assets WHERE tenant_id = $1::uuid ORDER BY asset_code ASC`,
+        [tId]
+      );
       headers = ["Asset Code", "Name", "Model", "Manufacturer", "Criticality", "Health (%)", "Status", "MTBF (hrs)", "MTTR (hrs)"];
       rows = assetList.map((a: any) => [
         a.asset_code || "-",
@@ -3338,7 +3341,10 @@ export class MaintenanceService {
       ]);
       dataObjects = assetList;
     } else if (target === "pm_schedules") {
-      const { rows: pmList } = await pool.query(`SELECT id, schedule_code, title, frequency, interval_days, status, next_due_date FROM public.pm_schedules ORDER BY schedule_code ASC`);
+      const { rows: pmList } = await pool.query(
+        `SELECT id, schedule_code, title, frequency, interval_days, status, next_due_date FROM public.pm_schedules WHERE tenant_id = $1::uuid ORDER BY schedule_code ASC`,
+        [tId]
+      );
       headers = ["PM Code", "Title", "Frequency", "Interval Days", "Status", "Next Due Date"];
       rows = pmList.map((p: any) => [
         p.schedule_code || "-",
@@ -3350,7 +3356,10 @@ export class MaintenanceService {
       ]);
       dataObjects = pmList;
     } else if (target === "breakdowns" || target === "work_orders") {
-      const { rows: woList } = await pool.query(`SELECT id, wo_number, title, type, priority, status, actual_hours, created_at FROM public.work_orders ORDER BY created_at DESC`);
+      const { rows: woList } = await pool.query(
+        `SELECT id, wo_number, title, type, priority, status, actual_hours, created_at FROM public.work_orders WHERE tenant_id = $1::uuid ORDER BY created_at DESC`,
+        [tId]
+      );
       headers = ["WO Number", "Title", "Type", "Priority", "Status", "Actual Hours", "Created At"];
       rows = woList.map((w: any) => [
         w.wo_number || "-",
@@ -3363,7 +3372,10 @@ export class MaintenanceService {
       ]);
       dataObjects = woList;
     } else if (target === "spare_parts") {
-      const { rows: spList } = await pool.query(`SELECT id, part_number, name, category, current_stock, min_stock_level, unit_cost, bin_location, supplier_name FROM public.spare_parts ORDER BY part_number ASC`);
+      const { rows: spList } = await pool.query(
+        `SELECT id, part_number, name, category, current_stock, min_stock_level, unit_cost, bin_location, supplier_name FROM public.spare_parts WHERE tenant_id = $1::uuid ORDER BY part_number ASC`,
+        [tId]
+      );
       headers = ["Part Number", "Name", "Category", "Current Stock", "Min Stock", "Unit Cost ($)", "Bin Location", "Supplier"];
       rows = spList.map((s: any) => [
         s.part_number || "-",
@@ -3377,7 +3389,10 @@ export class MaintenanceService {
       ]);
       dataObjects = spList;
     } else if (target === "calibrations") {
-      const { rows: calList } = await pool.query(`SELECT id, instrument_name, certificate_number, accuracy_error, calibration_date, next_due_date, status FROM public.calibrations ORDER BY calibration_date DESC`);
+      const { rows: calList } = await pool.query(
+        `SELECT id, instrument_name, certificate_number, accuracy_error, calibration_date, next_due_date, status FROM public.calibrations WHERE tenant_id = $1::uuid ORDER BY calibration_date DESC`,
+        [tId]
+      );
       headers = ["Instrument Name", "Certificate #", "Accuracy Error", "Calibration Date", "Next Due Date", "Status"];
       rows = calList.map((c: any) => [
         c.instrument_name || "-",
@@ -3389,7 +3404,10 @@ export class MaintenanceService {
       ]);
       dataObjects = calList;
     } else {
-      const { rows: assetList } = await pool.query(`SELECT id, asset_code, name, critical_level, status FROM public.assets ORDER BY asset_code ASC`);
+      const { rows: assetList } = await pool.query(
+        `SELECT id, asset_code, name, critical_level, status FROM public.assets WHERE tenant_id = $1::uuid ORDER BY asset_code ASC`,
+        [tId]
+      );
       headers = ["Asset Code", "Name", "Criticality", "Status"];
       rows = assetList.map((a: any) => [a.asset_code, a.name, a.critical_level, a.status]);
       dataObjects = assetList;

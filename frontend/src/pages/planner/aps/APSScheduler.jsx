@@ -775,7 +775,7 @@ export function APSScheduler() {
                     const sId = s.skuId || s.id || `sku-${idx}`;
                     const sCode = s.skuCode || s.code || s.sku_code || sId;
                     const sName = s.name || s.productName || s.skuName || "Product";
-                    const sUom = s.uom || "Bottles";
+                    const sUom = s.uom || "Units";
                     return (
                       <option key={sId} value={sId} style={{ color: "#1E1E1E", backgroundColor: "#FFFFFF" }}>
                         {sCode} — {sName} ({sUom})
@@ -813,7 +813,7 @@ export function APSScheduler() {
                   <div>
                     <span style={{ color: "var(--text-muted)" }}>UOM:</span>
                     <div style={{ fontWeight: 800, color: "var(--text-primary)", marginTop: "2px" }}>
-                      {resolvedNewSku.uom || "Bottles"}
+                      {resolvedNewSku.uom || "Units"}
                     </div>
                   </div>
                 </div>

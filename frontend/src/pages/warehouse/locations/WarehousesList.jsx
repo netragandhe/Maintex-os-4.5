@@ -851,7 +851,7 @@ export function WarehousesList() {
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="e.g. Valencia Organic Orange Concentrate 65° Brix"
+                  placeholder="e.g. Beef Trim Tote 65kg"
                   value={newLocation.material}
                   onChange={(e) => setNewLocation({ ...newLocation, material: e.target.value })}
                   style={{ backgroundColor: "#FFFFFF" }}

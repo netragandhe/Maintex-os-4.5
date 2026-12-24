@@ -91,37 +91,31 @@ export class AdminService {
     }
 
     return {
-      systemHealth: 99.98,
+      systemHealth: null,
       status: "OPERATIONAL",
       uptimeSeconds: process.uptime(),
       dbLatencyMs,
       metrics: {
-        totalUsers: tenantId ? userList.length : (userList.length || inMemoryUsers.length),
-        activeUsers: tenantId ? activeUsersCount : (activeUsersCount || 5),
-        rolesCount: tenantId ? roleList.length : (roleList.length || inMemoryRoles.length),
-        sitesCount: tenantId ? plantList.length : (plantList.length || 2),
-        linesCount: tenantId ? lineList.length : (lineList.length || 6),
-        skusCount: tenantId ? skuList.length : (skuList.length || 5),
-        syncedTablesCount: tenantId ? (plantList.length > 0 ? 17 : 0) : 17,
-        liveConnectors: tenantId ? (plantList.length > 0 ? 4 : 0) : 4,
-        totalConnectors: tenantId ? (plantList.length > 0 ? 4 : 0) : 4,
-        qualityIndex: tenantId ? (plantList.length > 0 ? 96.2 : 0) : 96.2,
+        totalUsers: userList.length,
+        activeUsers: activeUsersCount,
+        rolesCount: roleList.length,
+        sitesCount: plantList.length,
+        linesCount: lineList.length,
+        skusCount: skuList.length,
+        syncedTablesCount: null,
+        liveConnectors: null,
+        totalConnectors: null,
+        qualityIndex: null,
       },
       latencyTrend: [
-        { label: "00:00", value: 18 },
-        { label: "04:00", value: 19 },
-        { label: "08:00", value: 26 },
-        { label: "12:00", value: 24 },
-        { label: "16:00", value: 28 },
-        { label: "20:00", value: 21 },
-        { label: "Now", value: Math.max(15, Math.min(dbLatencyMs, 45)) },
+        { label: "Now", value: dbLatencyMs },
       ],
       governanceTiles: [
         { id: "invites", label: "User Invites", sub: "Onboarding portal", path: "/users/invitations", count: tenantInvitesCount },
-        { id: "permissions", label: "Permission Matrix", sub: "Granular RBAC", path: "/roles/permissions", count: tenantId ? roleList.length : (roleList.length || inMemoryRoles.length) },
+        { id: "permissions", label: "Permission Matrix", sub: "Granular RBAC", path: "/roles/permissions", count: roleList.length },
         { id: "remediation", label: "Data Remediation", sub: "Fix broken records", path: "/data-health/remediation", count: 0 },
         { id: "migration", label: "Data Migration", sub: "CSV bulk upload", path: "/migration", count: 0 },
-        { id: "security", label: "Security & 2FA", sub: "SAML SSO policies", path: "/security", status: "Hardened" },
+        { id: "security", label: "Security & 2FA", sub: "SAML SSO policies", path: "/security", status: "Configured" },
         { id: "audit", label: "Audit Trail", sub: "Compliance records", path: "/audit-logs", count: tenantAuditCount },
       ],
     };
@@ -139,6 +133,40 @@ export class AdminService {
     const totalPlantsCount = Number(plantCountRes?.count || 0);
     const totalSkusCount = Number(skuCountRes?.count || 0);
 
+    // Check real integration config tables (if present) for this tenant
+    let erpStatus = "Not configured";
+    let erpName = "ERP Connector";
+    try {
+      const erpRes = await db.execute(sql`
+        SELECT system_type, status FROM public.erp_connector_config
+        WHERE tenant_id = ${tenantId}::uuid
+        LIMIT 1
+      `);
+      if (erpRes.rows && erpRes.rows.length > 0) {
+        const row = erpRes.rows[0] as any;
+        erpName = row.system_type || "ERP Connector";
+        erpStatus = row.status || "Configured";
+      }
+    } catch {
+      erpStatus = "Not configured";
+    }
+
+    let iotStatus = "Not configured";
+    let iotCount = 0;
+    try {
+      const iotRes = await db.execute(sql`
+        SELECT status FROM public.iot_gateways
+        WHERE tenant_id = ${tenantId}::uuid
+      `);
+      iotCount = iotRes.rows?.length || 0;
+      if (iotCount > 0) {
+        const connectedCount = iotRes.rows.filter((r: any) => String(r.status || "").toLowerCase() === "connected").length;
+        iotStatus = connectedCount > 0 ? `CONNECTED (${connectedCount}/${iotCount})` : `CONFIGURED (${iotCount})`;
+      }
+    } catch {
+      iotStatus = "Not configured";
+    }
+
     const memoryUsage = process.memoryUsage();
     const uptimeSec = Math.round(process.uptime());
 
@@ -146,16 +174,16 @@ export class AdminService {
       success: true,
       timestamp: new Date().toISOString(),
       auditId: `AUD-${Date.now().toString(36).toUpperCase()}`,
-      overallHealth: "99.98% - NOMINAL",
+      overallHealth: `DB CONNECTED (${dbPingMs}ms)`,
       status: "PASS",
       checks: {
         database: {
-          service: "PostgreSQL 18 Engine",
+          service: "PostgreSQL",
           status: "CONNECTED",
           latencyMs: dbPingMs,
-          poolActive: pool.totalCount || 10,
-          idleConnections: pool.idleCount || 8,
-          waitingQueries: pool.waitingCount || 0,
+          poolActive: pool.totalCount,
+          idleConnections: pool.idleCount,
+          waitingQueries: pool.waitingCount,
         },
         system: {
           uptimeSeconds: uptimeSec,
@@ -163,20 +191,19 @@ export class AdminService {
           heapUsedMb: Math.round(memoryUsage.heapUsed / 1024 / 1024),
         },
         microservices: {
-          erpConnector: { name: "SAP S/4HANA OData v4", status: "CONNECTED", pingMs: 38 },
-          iotEdge: { name: "OPC-UA / MQTT Broker Gateway", status: "CONNECTED", pingMs: 12 },
-          authService: { name: "JWT & 21 CFR Part 11 Digital Signatures", status: "ACTIVE", compliance: "Pass" },
+          erpConnector: { name: erpName, status: erpStatus, pingMs: null },
+          iotEdge: { name: "IoT Edge Gateways", status: iotStatus, count: iotCount, pingMs: null },
+          authService: { name: "JWT & Digital Signatures", status: "ACTIVE" },
           cmmsEngine: { name: "Asset Reliability & Work Order Engine", status: "ACTIVE" },
         },
         integrity: {
           totalUsers: totalUsersCount,
           totalPlants: totalPlantsCount,
           totalSKUs: totalSkusCount,
-          orphanRecords: 0,
-          schemaVersion: "0000_snapshot",
+          orphanRecords: null,
         },
       },
-      message: `System Health Audit Complete: All microservices, PostgreSQL database (${dbPingMs}ms), ERP connectors & IoT edge gateways are nominal (99.98% Uptime).`,
+      message: `System Health Audit Complete: PostgreSQL ping ${dbPingMs}ms, uptime ${uptimeSec}s, ERP: ${erpStatus}, IoT: ${iotStatus}.`,
     };
   }
 
@@ -1415,7 +1442,7 @@ export class AdminService {
     const PERMISSION_ACTIONS = ["view", "create", "edit", "delete", "approve"];
 
     try {
-      // 1. Ensure Tenant lookup (no auto-seeding of dummy plants or beverage tenant)
+      // 1. Ensure Tenant lookup (no auto-seeding of dummy plants or placeholder tenant)
       const [anyTenant] = await db.select({ id: tenants.id }).from(tenants).limit(1);
       if (!anyTenant) return;
 
@@ -2833,13 +2860,13 @@ export class AdminService {
       id: reportId,
       tenantId: tenantId || null,
       title: data.title || "Custom Governance & Infrastructure Report",
-      uptime: data.uptime || "99.98%",
-      dbStorage: data.dbStorage || "31 MB",
-      apiLatency: data.apiLatency || "22 ms",
-      licensesUsed: Number(data.licensesUsed || 13),
-      licensesTotal: Number(data.licensesTotal || 100),
-      tier: data.tier || "ENTERPRISE TIER ACTIVE",
-      edgeHealth: data.edgeHealth || "99.99% HEALTH",
+      uptime: data.uptime ?? null,
+      dbStorage: data.dbStorage ?? null,
+      apiLatency: data.apiLatency ?? null,
+      licensesUsed: data.licensesUsed !== undefined ? Number(data.licensesUsed) : 0,
+      licensesTotal: data.licensesTotal !== undefined ? Number(data.licensesTotal) : 0,
+      tier: data.tier ?? null,
+      edgeHealth: data.edgeHealth ?? null,
       status: data.status || "PUBLISHED",
       generatedBy: data.generatedBy || null,
       metrics: data.metrics || {},
@@ -2963,12 +2990,14 @@ export class AdminService {
 
   async createIoTGateway(tenantId: string | undefined, input: any) {
     const rawId = input.id || `IOT-0${Date.now().toString().slice(-3)}`;
-    const nameVal = input.name || "Industrial IoT Edge Gateway";
-    const protoVal = input.protocol || "OPC-UA (TCP:4840)";
+    const nameVal = String(input.name || "").trim();
+    const protoVal = String(input.protocol || "").trim();
+    if (!nameVal) throw new ValidationError("Gateway name is required.");
+    if (!protoVal) throw new ValidationError("Gateway protocol is required.");
     const epVal = input.endpointUrl || "";
-    const nodesVal = Number(input.connectedNodes) || 50;
-    const rateVal = input.telemetryRate || "10 Hz";
-    const statVal = input.status || "Connected";
+    const nodesVal = input.connectedNodes !== undefined ? Number(input.connectedNodes) : 0;
+    const rateVal = input.telemetryRate || null;
+    const statVal = input.status || "Configured";
 
     try {
       await db.execute(sql`
@@ -3046,6 +3075,19 @@ export class AdminService {
 
   // 2. ERP CONNECTOR (public.erp_connector_config & public.erp_sync_events)
   async getERPStatus(tenantId?: string) {
+    if (!isUuidString(tenantId)) {
+      return {
+        systemType: null,
+        gatewayEndpoint: null,
+        clientSystem: null,
+        authMode: null,
+        status: "Not configured",
+        syncFrequency: null,
+        syncStatus: "Not configured",
+        connectorHealth: null,
+        errorQueue: null,
+      };
+    }
     try {
       const res = await db.execute(sql`
         SELECT id, system_type AS "systemType", gateway_endpoint AS "gatewayEndpoint",
@@ -3053,32 +3095,37 @@ export class AdminService {
                sync_frequency AS "syncFrequency", sync_status AS "syncStatus",
                connector_health AS "connectorHealth", error_queue AS "errorQueue"
         FROM public.erp_connector_config
+        WHERE tenant_id = ${tenantId}::uuid
         LIMIT 1
       `);
       if (res.rows && res.rows.length > 0) {
         const r = res.rows[0] as any;
         return {
           id: r.id,
-          systemType: r.systemType || "SAP S/4HANA",
-          gatewayEndpoint: r.gatewayEndpoint || "sap-prod-gw.corp.flowstate.io:3300",
-          clientSystem: r.clientSystem || "PRD_100 • S4H_CORP",
-          authMode: r.authMode || "OAuth2 mTLS Certificate",
-          status: r.status || "Connected",
-          syncFrequency: r.syncFrequency || "15 Mins",
-          syncStatus: r.syncStatus || "Synchronized (Last: 2 mins ago)",
-          connectorHealth: r.connectorHealth || "100%",
-          errorQueue: r.errorQueue || "0 Errors",
+          systemType: r.systemType || null,
+          gatewayEndpoint: r.gatewayEndpoint || null,
+          clientSystem: r.clientSystem || null,
+          authMode: r.authMode || null,
+          status: r.status || "Configured",
+          syncFrequency: r.syncFrequency || null,
+          syncStatus: r.syncStatus || null,
+          connectorHealth: r.connectorHealth || null,
+          errorQueue: r.errorQueue || null,
         };
       }
     } catch (err: any) {
       console.warn("DB getERPStatus error:", err.message);
     }
     return {
-      connectorHealth: "100%",
-      status: "Connected",
-      syncStatus: "Synchronized (Last: 2 mins ago)",
-      syncFrequency: "15 Mins",
-      errorQueue: "0 Errors",
+      systemType: null,
+      gatewayEndpoint: null,
+      clientSystem: null,
+      authMode: null,
+      status: "Not configured",
+      syncFrequency: null,
+      syncStatus: "Not configured",
+      connectorHealth: null,
+      errorQueue: null,
     };
   }
 
@@ -3092,28 +3139,41 @@ export class AdminService {
         auth_mode = COALESCE(${input.authMode || null}, auth_mode),
         sync_frequency = COALESCE(${input.syncFrequency || null}, sync_frequency),
         updated_at = NOW()
-      WHERE id = 'SAP_S4HANA' AND tenant_id = ${tenantId}::uuid
+      WHERE tenant_id = ${tenantId}::uuid
     `);
     return this.getERPStatus(tenantId);
   }
 
   async syncERP(tenantId?: string) {
     if (!isUuidString(tenantId)) throw new ValidationError("Authenticated organization is required.");
+    const cfgRes = await db.execute(sql`
+      SELECT id, system_type FROM public.erp_connector_config
+      WHERE tenant_id = ${tenantId}::uuid
+      LIMIT 1
+    `);
+    if (!cfgRes.rows || cfgRes.rows.length === 0) {
+      return {
+        success: false,
+        status: "Not configured",
+        syncStatus: "Not configured",
+        message: "ERP connector is not configured for this organization.",
+      };
+    }
+    const cfg = cfgRes.rows[0] as any;
     const newEventId = `ERP-EVT-${Date.now().toString().slice(-4)}`;
-    const randomCount = "0";
     await db.execute(sql`
       UPDATE public.erp_connector_config
-      SET sync_status = 'Synchronized (Just now)', updated_at = NOW()
-      WHERE id = 'SAP_S4HANA' AND tenant_id = ${tenantId}::uuid
+      SET sync_status = 'Sync requested', updated_at = NOW()
+      WHERE id = ${cfg.id} AND tenant_id = ${tenantId}::uuid
     `);
     await db.execute(sql`
       INSERT INTO public.erp_sync_events (id, tenant_id, time, event_type, entity_scope, records_processed, status, created_at, updated_at)
-      VALUES (${newEventId}, ${tenantId}::uuid, 'Just now', 'Delta Sync', 'Purchase Orders, Inventory', ${randomCount}, 'Success', NOW(), NOW())
+      VALUES (${newEventId}, ${tenantId}::uuid, 'Just now', 'Delta Sync', 'Purchase Orders, Inventory', '0', 'Queued', NOW(), NOW())
     `);
     return {
       success: true,
-      syncStatus: "Synchronized (Just now)",
-      message: `SAP S/4HANA ERP Connector: ${randomCount} Purchase Orders & Inventory Lots synchronized!`,
+      syncStatus: "Sync requested",
+      message: `${cfg.system_type || "ERP"} sync event queued (no records transferred — external sync worker not attached).`,
     };
   }
 

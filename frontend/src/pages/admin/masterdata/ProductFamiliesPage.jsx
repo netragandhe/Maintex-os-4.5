@@ -527,7 +527,7 @@ export function ProductFamiliesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Cold-Pressed Premium Juices"
+                    placeholder="e.g. Premium Ground Meat Products"
                     value={newFamily.name}
                     onChange={(e) => setNewFamily({ ...newFamily, name: e.target.value })}
                     className="form-input"
@@ -556,7 +556,7 @@ export function ProductFamiliesPage() {
                     type="text"
                     required
                     list="family-category-suggestions"
-                    placeholder="e.g. Finished Goods or Beverages"
+                    placeholder="e.g. Finished Goods or Processed Foods"
                     value={newFamily.category}
                     onChange={(e) => setNewFamily({ ...newFamily, category: e.target.value })}
                     className="form-input"
@@ -566,7 +566,7 @@ export function ProductFamiliesPage() {
                     <option value="Finished Goods" />
                     <option value="Raw Ingredients" />
                     <option value="Packaging" />
-                    <option value="Beverages" />
+                    <option value="Processed Foods" />
                     <option value="Dairy & Frozen" />
                     <option value="Bakery & Snacks" />
                     <option value="Work-In-Progress" />

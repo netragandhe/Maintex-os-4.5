@@ -588,7 +588,7 @@ export function FinishedGoods() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. SKU-CAN-330ML-ORG"
+                  placeholder="e.g. SKU-PKG-TRAY-330G"
                   value={formData.sku}
                   onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                   className="form-input"
@@ -604,7 +604,7 @@ export function FinishedGoods() {
               <input
                 type="text"
                 required
-                placeholder="e.g. Sparkling Organic Orange Soda 330ml Can"
+                placeholder="e.g. Ground Beef Tray Pack 330g"
                 value={formData.productName}
                 onChange={(e) => setFormData({ ...formData, productName: e.target.value })}
                 className="form-input"
@@ -649,7 +649,7 @@ export function FinishedGoods() {
               <input
                 type="text"
                 required
-                placeholder="e.g. 36,000 cans (1,500 Cases)"
+                placeholder="e.g. 36,000 units (1,500 Cases)"
                 value={formData.quantity}
                 onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
                 className="form-input"

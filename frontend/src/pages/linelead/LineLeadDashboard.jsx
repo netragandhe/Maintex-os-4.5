@@ -460,7 +460,7 @@ export function LineLeadDashboard() {
                     Critical Control Point (CCP) Telemetry
                   </h3>
                   <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                    Live pasteurizer temp, Brix, pH, metal detector audit logs
+                    Live cooking temperature, product specification readings, pH, and metal detector audit logs
                   </span>
                 </div>
                 <Button variant="secondary" icon={Thermometer} onClick={() => setIsCcpModalOpen(true)} style={{ fontSize: "11px", padding: "4px 10px" }}>

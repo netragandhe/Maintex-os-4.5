@@ -4,9 +4,9 @@ import { Badge } from "../common/Badge";
 export function GanttTimeline({
   lines = [
     {
-      lineName: "Line 1 (Aseptic Bottling)",
+      lineName: "Line 1 (Processing Line)",
       jobs: [
-        { id: "J1", title: "PO-904: Organic Orange Juice 500ml", startHour: 6, duration: 9.5, status: "Running", color: "#0284C7" },
+        { id: "J1", title: "PO-904: Ground Beef Pack 500g", startHour: 6, duration: 9.5, status: "Running", color: "#0284C7" },
         { id: "J2", title: "CIP Wash & Sanitization", startHour: 15.5, duration: 1.5, status: "Scheduled", color: "#64748B" },
         { id: "J3", title: "PO-907: Lemon Ginger Elixir 500ml", startHour: 17, duration: 7, status: "Scheduled", color: "#10B981" }
       ]
@@ -20,10 +20,10 @@ export function GanttTimeline({
       ]
     },
     {
-      lineName: "Line 3 (Canning Line)",
+      lineName: "Line 3 (Packaging Line)",
       jobs: [
-        { id: "J7", title: "PO-906: Sparkling Yuzu Tea 330ml", startHour: 0, duration: 14, status: "Completed", color: "#10B981" },
-        { id: "J8", title: "PO-908: Matcha Sparkling 330ml", startHour: 14.5, duration: 9.5, status: "Scheduled", color: "#6366F1" }
+        { id: "J7", title: "PO-906: Pork Sausage Pack 330g", startHour: 0, duration: 14, status: "Completed", color: "#10B981" },
+        { id: "J8", title: "PO-908: Ground Beef Tray Pack 330g", startHour: 14.5, duration: 9.5, status: "Scheduled", color: "#6366F1" }
       ]
     }
   ]

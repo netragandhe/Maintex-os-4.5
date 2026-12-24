@@ -22,7 +22,7 @@ export function ProductionOrders() {
           const isCompleted = order.status === "Completed" || order.status === "COMPLETED";
           const prodQty = Number(order.producedQuantity) || 0;
           const targetQty = Number(order.targetQuantity) || 0;
-          const prodUnit = typeof order.unit === "string" ? order.unit : (order.sku?.uom || "Bottles");
+          const prodUnit = typeof order.unit === "string" ? order.unit : (order.sku?.uom || "Units");
           const prodName = order.productName || order.sku?.name || "Production SKU";
 
           return (

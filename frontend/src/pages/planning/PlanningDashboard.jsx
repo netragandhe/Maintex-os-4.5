@@ -56,7 +56,7 @@ export function PlanningDashboard() {
     unit: d.uom || "Units",
     dueDate: d.requestedShipDate || d.requestedDate || "2026-09-15",
     priority: d.priority || "Normal",
-    assignedLine: "Line 1 — Bottling",
+    assignedLine: "Line 1 - Processing",
     status: d.status || "Planned"
   })) : plans;
 

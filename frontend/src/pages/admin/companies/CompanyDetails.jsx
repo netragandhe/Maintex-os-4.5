@@ -136,7 +136,7 @@ export function CompanyDetails() {
             <Badge variant={company.status === "Active" ? "emerald" : "destructive"}>{company.status}</Badge>
           </div>
           <p style={{ color: "var(--text-secondary)", fontSize: "14px" }}>
-            ID: {company.id} | Slug: {company.slug || "beverage-corp"} | Primary Admin: {company.admin} ({company.adminEmail})
+            ID: {company.id} | Slug: {company.slug || "meat-processing-co"} | Primary Admin: {company.admin} ({company.adminEmail})
           </p>
         </div>
         <div style={{ display: "flex", gap: "12px" }}>
@@ -545,7 +545,7 @@ export function CompanyDetails() {
                 <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Tenant UUID:</span>
                 <span style={{ fontFamily: "monospace", fontSize: "13px" }}>{company.id}</span>
                 <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Slug / Subdomain:</span>
-                <span style={{ fontWeight: 600 }}>{company.slug || "beverage-corp"}</span>
+                <span style={{ fontWeight: 600 }}>{company.slug || "meat-processing-co"}</span>
                 <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Billing Currency:</span>
                 <span>{company.currency || "CAD"}</span>
                 <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Audit IP Tracking:</span>

@@ -266,8 +266,8 @@ export class ProductionService {
         }
         visited.add(currentAncestorId);
         const ancRes = await client.query(
-          `SELECT parent_production_order_id FROM public.production_orders WHERE id = $1;`,
-          [currentAncestorId]
+          `SELECT parent_production_order_id FROM public.production_orders WHERE id = $1 AND tenant_id = $2;`,
+          [currentAncestorId, tenantId]
         );
         currentAncestorId = ancRes.rows[0]?.parent_production_order_id;
       }
@@ -291,19 +291,19 @@ export class ProductionService {
           po.id,
           po.tenant_id as "tenantId",
           po.company_id as "companyId",
-          COALESCE(c.name, t.name, 'Enterprise Co.') as "companyName",
+          COALESCE(c.name, t.name) as "companyName",
           po.plant_id as "plantId",
-          COALESCE(p.name, p.code, 'Main Plant') as "plantName",
+          COALESCE(p.name, p.code) as "plantName",
           po.parent_production_order_id as "parentProductionOrderId",
           parent_po.order_number as "parentOrderNumber",
           parent_po.order_type as "parentOrderType",
-          (SELECT COUNT(*)::int FROM public.production_orders ch WHERE ch.parent_production_order_id = po.id) as "childCount",
+          (SELECT COUNT(*)::int FROM public.production_orders ch WHERE ch.parent_production_order_id = po.id AND ch.tenant_id = $1) as "childCount",
           po.order_number as "orderNumber",
           po.sku_id as "skuId",
           s.sku_code as "skuCode",
           s.name as "productName",
           po.line_id as "lineId",
-          COALESCE(pl.name, 'Flexible Line') as "line",
+          pl.name as "line",
           po.order_type as "orderType",
           po.bom_id as "bomId",
           po.recipe_id as "recipeId",
@@ -368,9 +368,9 @@ export class ProductionService {
           po.id,
           po.tenant_id as "tenantId",
           po.company_id as "companyId",
-          COALESCE(c.name, t.name, 'Enterprise Co.') as "companyName",
+          COALESCE(c.name, t.name) as "companyName",
           po.plant_id as "plantId",
-          COALESCE(p.name, p.code, 'Main Plant') as "plantName",
+          COALESCE(p.name, p.code) as "plantName",
           po.parent_production_order_id as "parentProductionOrderId",
           parent_po.order_number as "parentOrderNumber",
           parent_po.order_type as "parentOrderType",
@@ -380,7 +380,7 @@ export class ProductionService {
           s.sku_code as "skuCode",
           s.name as "productName",
           po.line_id as "lineId",
-          COALESCE(pl.name, 'Flexible Line') as "line",
+          pl.name as "line",
           po.order_type as "orderType",
           po.bom_id as "bomId",
           po.recipe_id as "recipeId",
@@ -472,8 +472,8 @@ export class ProductionService {
         const bomMasterRes = await client.query(
           `SELECT b.id, b.bom_number as "bomNumber", b.name, b.version, b.status, 
                   b.batch_size as "batchSize", b.batch_uom as "batchUom", b.yield_percent as "yieldPercent"
-           FROM public.boms b WHERE b.id::text = $1 LIMIT 1;`,
-          [effectiveBomId]
+           FROM public.boms b WHERE b.id::text = $1 AND b.tenant_id = $2 LIMIT 1;`,
+          [effectiveBomId, tenantId]
         );
         if (bomMasterRes.rows.length > 0) {
           const bomMaster = bomMasterRes.rows[0];
@@ -503,8 +503,8 @@ export class ProductionService {
           `SELECT r.id, r.routing_code as "routingCode", r.revision, r.status, r.approval_status as "approvalStatus",
                   r.std_run_rate_bph as "stdRunRateBph", r.setup_duration_min as "setupDurationMin",
                   r.expected_yield_pct as "expectedYieldPct", r.notes
-           FROM public.routings r WHERE r.id::text = $1 LIMIT 1;`,
-          [effectiveRoutingId]
+           FROM public.routings r WHERE r.id::text = $1 AND r.tenant_id = $2 LIMIT 1;`,
+          [effectiveRoutingId, tenantId]
         );
         if (rtgMasterRes.rows.length > 0) {
           const rtgMaster = rtgMasterRes.rows[0];
@@ -586,7 +586,7 @@ export class ProductionService {
         resolvedPlantId = plantCheck.rows[0].id;
       } else {
         const pRes = await client.query(`SELECT id FROM public.plants WHERE tenant_id = $1 LIMIT 1;`, [tenantId]);
-        resolvedPlantId = pRes.rows[0]?.id || (await client.query(`SELECT id FROM public.plants LIMIT 1;`)).rows[0]?.id;
+        resolvedPlantId = pRes.rows[0]?.id || null;
       }
 
       if (!resolvedPlantId) {
@@ -646,13 +646,17 @@ export class ProductionService {
         throw new ValidationError("SKU is required to create a production order");
       }
 
-      // 7. Resolve Line (optional, but validate if provided; fallback to APS schedule line)
+      // 7. Resolve Line (optional, but validate strictly against tenant if provided; fallback to APS schedule line)
       let lineId = input.lineId || input.line_id || (linkedApsSchedule?.line_id) || null;
       if (lineId) {
-        const lineCheck = await client.query(`SELECT id FROM public.production_lines WHERE id = $1;`, [lineId]);
+        const lineCheck = await client.query(
+          `SELECT id FROM public.production_lines WHERE (id::text = $1 OR code = $1) AND tenant_id = $2 LIMIT 1;`,
+          [String(lineId), tenantId]
+        );
         if (lineCheck.rows.length === 0) {
-          lineId = null;
+          throw new ValidationError("Selected line does not exist");
         }
+        lineId = lineCheck.rows[0].id;
       }
 
       // 8. Quantity validation (> 0; can fallback to APS schedule quantity)
@@ -845,13 +849,32 @@ export class ProductionService {
       }
 
       if (input.plantId) {
+        const plantCheck = await client.query(
+          `SELECT id FROM public.plants WHERE (id::text = $1 OR code = $1) AND tenant_id = $2 LIMIT 1;`,
+          [String(input.plantId), tenantId]
+        );
+        if (plantCheck.rows.length === 0) {
+          throw new ValidationError("Selected Plant does not exist");
+        }
         updates.push(`plant_id = $${idx++}`);
-        values.push(input.plantId);
+        values.push(plantCheck.rows[0].id);
       }
 
       if (input.lineId !== undefined) {
-        updates.push(`line_id = $${idx++}`);
-        values.push(input.lineId || null);
+        if (input.lineId) {
+          const lineCheck = await client.query(
+            `SELECT id FROM public.production_lines WHERE (id::text = $1 OR code = $1) AND tenant_id = $2 LIMIT 1;`,
+            [String(input.lineId), tenantId]
+          );
+          if (lineCheck.rows.length === 0) {
+            throw new ValidationError("Selected line does not exist");
+          }
+          updates.push(`line_id = $${idx++}`);
+          values.push(lineCheck.rows[0].id);
+        } else {
+          updates.push(`line_id = $${idx++}`);
+          values.push(null);
+        }
       }
 
       if (input.parentProductionOrderId !== undefined || input.parent_production_order_id !== undefined || input.parentId !== undefined) {
@@ -1133,7 +1156,7 @@ export class ProductionService {
       const parentRes = await client.query(
         `SELECT id, order_number, order_type, status, target_quantity, uom 
          FROM public.production_orders 
-         WHERE (id::text = $1 OR order_number = $1) AND (tenant_id = $2 OR $2 IS NULL);`,
+         WHERE (id::text = $1 OR order_number = $1) AND tenant_id = $2;`,
         [parentId, tenantId]
       );
       if (parentRes.rows.length === 0) {
@@ -1147,9 +1170,9 @@ export class ProductionService {
           po.id,
           po.tenant_id as "tenantId",
           po.company_id as "companyId",
-          COALESCE(c.name, 'Enterprise Co.') as "companyName",
+          c.name as "companyName",
           po.plant_id as "plantId",
-          COALESCE(p.name, p.code, 'Main Plant') as "plantName",
+          COALESCE(p.name, p.code) as "plantName",
           po.parent_production_order_id as "parentProductionOrderId",
           $3 as "parentOrderNumber",
           po.order_number as "orderNumber",
@@ -1157,7 +1180,7 @@ export class ProductionService {
           s.sku_code as "skuCode",
           s.name as "productName",
           po.line_id as "lineId",
-          COALESCE(pl.name, 'Flexible Line') as "line",
+          pl.name as "line",
           po.order_type as "orderType",
           po.uom,
           po.target_quantity as "targetQuantity",
@@ -1176,7 +1199,7 @@ export class ProductionService {
         LEFT JOIN public.plants p ON po.plant_id = p.id
         LEFT JOIN public.skus s ON po.sku_id = s.id
         LEFT JOIN public.production_lines pl ON po.line_id = pl.id
-        WHERE po.parent_production_order_id = $1 AND (po.tenant_id = $2 OR $2 IS NULL)
+        WHERE po.parent_production_order_id = $1 AND po.tenant_id = $2
         ORDER BY po.created_at ASC;
       `, [parentRow.id, tenantId, parentRow.order_number]);
 
@@ -1876,7 +1899,7 @@ export class ProductionService {
     since.setDate(since.getDate() - 6);
     const { total } = await computeOeeSince(tid, scope, since);
     const rated = (await pool.query(
-      `SELECT ROUND(AVG(NULLIF(rated_speed_bph, 0))::numeric, 0) AS bph FROM production_lines
+      `SELECT ROUND(AVG(NULLIF(rated_speed_bph, 0))::numeric, 0) AS units_per_hr FROM production_lines
         WHERE tenant_id = $1 AND ($2::text IS NULL OR plant_id::text = $2::text)`,
       [tid, scope]
     )).rows[0];
@@ -1905,7 +1928,7 @@ export class ProductionService {
       plantCode: scope || "",
       periodDays: 7,
       speedCompliance: total.performance === null ? "N/A" : `${total.performance}%`,
-      ratedSpeed: rated?.bph ? `${Number(rated.bph).toLocaleString()} BPH` : "Not set",
+      ratedSpeed: rated?.units_per_hr ? `${Number(rated.units_per_hr).toLocaleString()} units/hr` : "Not set",
       avgChangeoverMins: avgChangeover,
       changeoverData: changeovers.map((c: any) => ({ id: c.id, line: c.line, startTime: c.start_time, minutes: Number(c.minutes) })),
       microStops: microStops.map((m: any) => ({ id: m.id, line: m.line, reason: m.reason, startTime: m.start_time, minutes: Number(m.minutes) })),
@@ -4281,8 +4304,8 @@ export class ProductionService {
 
       if (bomId) {
         const bomRes = await client.query(
-          `SELECT id, bom_number, name, batch_size, status FROM public.boms WHERE id::text = $1;`,
-          [bomId]
+          `SELECT id, bom_number, name, batch_size, status FROM public.boms WHERE id::text = $1 AND tenant_id = $2;`,
+          [bomId, tenantId]
         );
         if (bomRes.rows.length > 0) {
           bomRow = bomRes.rows[0];
@@ -4603,8 +4626,8 @@ export class ProductionService {
 
       // 3. Validate Raw Material
       const rawMatRes = await client.query(
-        `SELECT id, name, sku_code, plant_id FROM public.skus WHERE id = $1;`,
-        [consumption.raw_material_id]
+        `SELECT id, name, sku_code, plant_id FROM public.skus WHERE id = $1 AND tenant_id = $2;`,
+        [consumption.raw_material_id, tenantId]
       );
       if (rawMatRes.rows.length === 0) {
         throw new NotFoundError(`Raw material not found for consumption record`);
@@ -4615,9 +4638,9 @@ export class ProductionService {
       const lotRes = await client.query(
         `SELECT id, lot_number, sku_id, plant_id, company_id, current_quantity, initial_quantity, uom, status, expiry_date
          FROM public.inventory_lots
-         WHERE id = $1
+         WHERE id = $1 AND tenant_id = $2
          FOR UPDATE;`,
-        [consumption.inventory_lot_id]
+        [consumption.inventory_lot_id, tenantId]
       );
 
       if (lotRes.rows.length === 0) {
@@ -5403,8 +5426,8 @@ export class ProductionService {
 
       // Fetch routing details to verify validity
       const routingRes = await client.query(
-        `SELECT id, routing_code, sku_id, status FROM public.routings WHERE id::text = $1;`,
-        [routingId]
+        `SELECT id, routing_code, sku_id, status FROM public.routings WHERE id::text = $1 AND tenant_id = $2;`,
+        [routingId, tenantId]
       );
       if (routingRes.rows.length === 0) {
         throw new ValidationError(`Required routing "${routingId}" does not exist`);
@@ -11256,7 +11279,10 @@ export class ProductionService {
       // Verify if evaluatorId corresponds to a real user in public.users to satisfy foreign key constraints safely
       let validUserId: string | null = null;
       if (evaluatorId) {
-        const uRes = await client.query(`SELECT id FROM public.users WHERE id = $1 LIMIT 1;`, [evaluatorId]);
+        const uRes = await client.query(
+          `SELECT id FROM public.users WHERE id = $1 AND tenant_id = $2 LIMIT 1;`,
+          [evaluatorId, tenantId]
+        );
         if (uRes.rows.length > 0) {
           validUserId = uRes.rows[0].id;
         }

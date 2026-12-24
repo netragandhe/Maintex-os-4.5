@@ -60,7 +60,7 @@ export function LabourCost() {
   });
   const [flagOvertimeCapa, setFlagOvertimeCapa] = useState(true);
   const [labourNotes, setLabourNotes] = useState(
-    "Line 1 breakdown extended canning shift by 45 minutes; enforce 15m max buffer for unapproved overtime."
+    "Line 1 breakdown extended packaging shift by 45 minutes; enforce 15m max buffer for unapproved overtime."
   );
   const [lastAuditedLabor, setLastAuditedLabor] = useState(null);
 

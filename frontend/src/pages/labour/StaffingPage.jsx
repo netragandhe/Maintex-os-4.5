@@ -485,9 +485,9 @@ export function StaffingPage() {
                 <datalist id="lines-datalist">
                   {Array.from(new Set([
                     ...availableLines,
-                    "Line 1 — Aseptic Bottling",
-                    "Line 2 — Formulation & CIP",
-                    "Line 3 — Canning & Seaming",
+                    "Line 1 - Processing Line",
+                    "Line 2 - Processing & Sanitation",
+                    "Line 3 - Packaging Line",
                     "Quality & In-Line Testing Lab",
                     "Warehouse & Material Staging"
                   ])).map((ln, idx) => (

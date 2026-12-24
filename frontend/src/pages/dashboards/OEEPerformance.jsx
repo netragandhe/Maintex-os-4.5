@@ -116,9 +116,9 @@ export function OEEPerformance() {
             }}
           >
             <option value="all">All Manufacturing Lines</option>
-            <option value="line-1">Line 1 (Aseptic Bottling)</option>
+            <option value="line-1">Line 1 (Processing Line)</option>
             <option value="line-2">Line 2 (Formulation & Blending)</option>
-            <option value="line-3">Line 3 (Canning Line)</option>
+            <option value="line-3">Line 3 (Packaging Line)</option>
           </select>
 
           <div style={{ display: "flex", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)", padding: "2px" }}>
@@ -315,7 +315,7 @@ export function OEEPerformance() {
               Plant Line Performance Matrix
             </h3>
             <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              Cross-line benchmarking across Packaging, Processing, and Canning departments
+              Cross-line benchmarking across Packaging and Processing departments
             </p>
           </div>
         </div>
@@ -336,7 +336,7 @@ export function OEEPerformance() {
             </thead>
             <tbody>
               <tr>
-                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 1 (Aseptic Bottling)</td>
+                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 1 (Processing Line)</td>
                 <td>Packaging</td>
                 <td><Badge variant="emerald" dot>Running</Badge></td>
                 <td>91.2%</td>
@@ -356,7 +356,7 @@ export function OEEPerformance() {
                 <td><span style={{ color: "#F87171", fontWeight: 600 }}>-43.0% vs Plan</span></td>
               </tr>
               <tr>
-                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 3 (Canning Line)</td>
+                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 3 (Packaging Line)</td>
                 <td>Packaging</td>
                 <td><Badge variant="slate">Batch Completed</Badge></td>
                 <td>94.5%</td>

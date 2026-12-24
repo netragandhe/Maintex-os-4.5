@@ -487,7 +487,7 @@ export function DemandHistory() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. 2026-08 (August 2026)"
+                  placeholder="e.g. YYYY-Www or YYYY-MM"
                   value={newRecord.period}
                   onChange={(e) => setNewRecord({ ...newRecord, period: e.target.value })}
                   style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", outline: "none", backgroundColor: "#FAF8F5" }}
@@ -499,7 +499,7 @@ export function DemandHistory() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. SKU-5001"
+                  placeholder="e.g. Enter SKU code"
                   value={newRecord.productCode}
                   onChange={(e) => setNewRecord({ ...newRecord, productCode: e.target.value })}
                   style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", outline: "none", backgroundColor: "#FAF8F5" }}
@@ -511,7 +511,7 @@ export function DemandHistory() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. 500ml Sparkling Citrus Soda"
+                  placeholder="e.g. Ground Beef Pack 500g"
                   value={newRecord.productName}
                   onChange={(e) => setNewRecord({ ...newRecord, productName: e.target.value })}
                   style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", outline: "none", backgroundColor: "#FAF8F5" }}

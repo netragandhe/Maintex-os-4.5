@@ -127,7 +127,7 @@ export function PlanModal({ isOpen, onClose, planToEdit = null }) {
             <label style={{ display: "block", fontSize: "12.5px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "4px" }}>Subtitle / Target Audience</label>
             <input 
               type="text" 
-              placeholder="e.g. Full Multi-Line Bottling Plant" 
+              placeholder="e.g. Full Multi-Line Processing Plant" 
               value={formData.subtitle}
               onChange={e => setFormData({...formData, subtitle: e.target.value})}
               className="form-input"
@@ -205,7 +205,7 @@ export function PlanModal({ isOpen, onClose, planToEdit = null }) {
           </label>
           <textarea
             rows={5}
-            placeholder="1 Packaging or Bottling Line&#10;Operator HMI Touchscreen Console&#10;Micro-Stop & Downtime Logging&#10;Standard Shift OEE Metrics"
+            placeholder="1 Packaging or Processing Line&#10;Operator HMI Touchscreen Console&#10;Micro-Stop & Downtime Logging&#10;Standard Shift OEE Metrics"
             value={formData.features}
             onChange={e => setFormData({...formData, features: e.target.value})}
             className="form-input"

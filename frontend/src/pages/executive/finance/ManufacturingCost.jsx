@@ -107,7 +107,7 @@ export function ManufacturingCost() {
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           {(breakdown && breakdown.length > 0 ? breakdown : [
             { label: "Raw Materials", value: current.material, desc: "Ingredients, base liquids, flavorings" },
-            { label: "Packaging Materials", value: current.packaging, desc: "Bottles, labels, caps, shrink-wrap" },
+            { label: "Packaging Materials", value: current.packaging, desc: "Trays, labels, lids, shrink-wrap" },
             { label: "Direct Labour Cost", value: current.labour, desc: "Operator & line lead wages per runtime hr" },
             { label: "Machine Time / Utilities", value: current.machineTime, desc: "Kilowatt hour energy & tooling usage cost" },
             { label: "Overhead Contribution", value: current.overhead, desc: "Facility lease, supervisor allocations" }

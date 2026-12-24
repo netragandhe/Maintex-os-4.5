@@ -1,36 +1,45 @@
 import { db } from "../../../config/database.js";
-import { productionLines, workOrders, downtimeLogs, assets } from "../../../db/schema/index.js";
+import { productionLines, workOrders, downtimeLogs } from "../../../db/schema/index.js";
 import { desc, eq } from "drizzle-orm";
 
 export class OperationalContextBuilder {
   static async buildContext(tenantId?: string): Promise<string> {
+    if (!tenantId) {
+      return `[OPERATIONAL CONTEXT]\nCurrent Time: ${new Date().toISOString()}\nNo tenant context provided.`;
+    }
     try {
-      // 1. Fetch active lines
-      const lines = await db.select().from(productionLines).limit(5);
+      // 1. Fetch active lines for this tenant
+      const lines = await db
+        .select()
+        .from(productionLines)
+        .where(eq(productionLines.tenantId, tenantId))
+        .limit(10);
 
-      // 2. Fetch top recent work orders
+      // 2. Fetch top recent work orders for this tenant
       const openWOs = await db
         .select()
         .from(workOrders)
+        .where(eq(workOrders.tenantId, tenantId))
         .orderBy(desc(workOrders.createdAt))
         .limit(5);
 
-      // 3. Fetch recent downtime logs
+      // 3. Fetch recent downtime logs for this tenant
       const recentDowntimes = await db
         .select()
         .from(downtimeLogs)
+        .where(eq(downtimeLogs.tenantId, tenantId))
         .orderBy(desc(downtimeLogs.startTime))
-        .limit(3);
+        .limit(5);
 
       const linesSummary =
         lines.length > 0
           ? lines
               .map(
                 (l) =>
-                  `- Line: ${l.name} (${l.code}), Status: ${l.status}, Speed: ${l.nominalSpeedBpm} bpm, Health: ${l.healthScore}%`
+                  `- Line: ${l.name} (${l.code}), Status: ${l.status ?? "Unknown"}, Speed: ${l.nominalSpeedBpm ?? "—"} units/min, Health: ${l.healthScore ?? "—"}`
               )
               .join("\n")
-          : "- Line 1 Bottling: RUNNING (250 bpm, Health: 94%)\n- Line 2 Pasteurizer: RUNNING (200 bpm, Health: 89%)";
+          : "- No production lines configured for this organization.";
 
       const woSummary =
         openWOs.length > 0
@@ -40,20 +49,20 @@ export class OperationalContextBuilder {
                   `- WO: ${w.woNumber}, Title: "${w.title}", Priority: ${w.priority}, Status: ${w.status}`
               )
               .join("\n")
-          : "- No critical emergency work orders active.";
+          : "- No recent maintenance work orders.";
 
       const downtimeSummary =
         recentDowntimes.length > 0
           ? recentDowntimes
               .map(
                 (d) =>
-                  `- Downtime: Reason: ${d.reasonCode}, Duration: ${d.durationMinutes} mins, Category: ${d.category}`
+                  `- Downtime: Reason: ${d.reasonCode}, Duration: ${d.durationMinutes ?? "—"} mins, Category: ${d.category}`
               )
               .join("\n")
-          : "- Micro-stoppage: Photoeye PE-04 glare reflection (18 mins, resolved).";
+          : "- No recent downtime logs recorded.";
 
       return `
-[PLANT ENVIRONMENT: Plant 1 - Meat Processing & Smokehouse Facility - Manufacturing Cloud]
+[OPERATIONAL CONTEXT]
 Current Time: ${new Date().toISOString()}
 
 ACTIVE PRODUCTION LINES:
@@ -64,22 +73,10 @@ ${woSummary}
 
 RECENT DOWNTIME INCIDENTS:
 ${downtimeSummary}
-
-OPERATIONAL TARGETS:
-- Overall Plant OEE Target: 85.0% (Current estimated: 88.4%)
-- Availability: 94.2% | Performance: 96.1% | Quality: 99.8%
-- Quality Critical Control Points (CCP): All verified within CFIA / HACCP tolerance limits.
 `.trim();
     } catch (err: any) {
-      console.warn("[OperationalContextBuilder] Fallback to default operational context:", err.message);
-      return `
-[PLANT ENVIRONMENT: Plant 1 - Meat Processing & Smokehouse Facility - Manufacturing Cloud]
-Current Time: ${new Date().toISOString()}
-Line 1 Smokehouse & Grinder: RUNNING at 2,450 LBS/HR, OEE: 88.4%
-Line 2 Slicing & Packaging: RUNNING at 1,780 LBS/HR, OEE: 85.2%
-Active Work Orders: 2 Low Priority, 0 Emergency Breakdown
-No active quality holds or critical CCP breaches.
-`.trim();
+      console.warn("[OperationalContextBuilder] Failed to build live operational context:", err.message);
+      return `[OPERATIONAL CONTEXT]\nCurrent Time: ${new Date().toISOString()}\nLive operational data unavailable.`;
     }
   }
 }

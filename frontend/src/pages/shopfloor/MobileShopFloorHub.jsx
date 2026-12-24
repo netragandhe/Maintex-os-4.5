@@ -30,7 +30,7 @@ export function MobileShopFloorHub() {
 
   // A. Current Machine / Line Context
   // Simulate assigned line
-  const assignedLine = "Line 1 Aseptic";
+  const assignedLine = "Line 1 High-Care Processing";
   const assignedAsset = assets.find(a => a.id === "FM-001") || assets[0];
 
   // B. Current Production

@@ -285,7 +285,7 @@ export function OrderStatus() {
                         </Badge>
                       </div>
                       <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "6px" }}>
-                        <strong>{o.productName}</strong> ({o.productCode}) • Quantity: <strong>{Number(o.quantity).toLocaleString()} {o.uom || "Bottles"}</strong> • Ship Date: <strong>{o.requestedShipDate}</strong>
+                        <strong>{o.productName}</strong> ({o.productCode}) • Quantity: <strong>{Number(o.quantity).toLocaleString()} {o.uom || "Units"}</strong> • Ship Date: <strong>{o.requestedShipDate}</strong>
                       </div>
                     </div>
 

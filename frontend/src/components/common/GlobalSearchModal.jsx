@@ -49,13 +49,13 @@ export function GlobalSearchModal() {
 
     // 1. Traceability Lots & Raw Materials
     const traceLots = [
-      { id: "LOT-RM-ORG-4402", name: "Valencia Organic Orange Juice Concentrate 65° Brix", type: "Raw Lot", supplier: "SunGrow Organic Citrus Ltd" },
-      { id: "LOT-ORG-442", name: "Organic Orange Concentrate Drums", type: "Raw Lot", supplier: "SunGrow Organic Citrus Ltd" },
-      { id: "LOT-FG-2026-0885", name: "Sparkling Organic Orange Soda 330ml Can", type: "Finished Lot", supplier: "Internal Line 1" },
-      { id: "LOT-CIT-0830", name: "Sparkling Citrus Soda 500ml", type: "Finished Lot", supplier: "Internal Line 2" },
-      { id: "LOT-GIN-0830", name: "Organic Ginger Beer 330ml Can", type: "Finished Lot", supplier: "Internal Line 3" },
-      { id: "LOT-CAN-ALU-9912", name: "330ml Slimline Aluminum Beverage Cans", type: "Packaging Lot", supplier: "PackCorp Global" },
-      { id: "LOT-CAN-END-5521", name: "Stay-on Tab Can Ends (BPA-NI)", type: "Packaging Lot", supplier: "PackCorp Global" }
+      { id: "LOT-RM-ORG-4402", name: "Beef Trim Tote 65kg", type: "Raw Lot", supplier: "Regional Meat Supplier" },
+      { id: "LOT-ORG-442", name: "Lean Beef Trim Totes", type: "Raw Lot", supplier: "Regional Meat Supplier" },
+      { id: "LOT-FG-2026-0885", name: "Ground Beef Tray Pack 330g", type: "Finished Lot", supplier: "Internal Line 1" },
+      { id: "LOT-CIT-0830", name: "Ground Beef Pack 500g", type: "Finished Lot", supplier: "Internal Line 2" },
+      { id: "LOT-GIN-0830", name: "Pork Sausage Pack 330g", type: "Finished Lot", supplier: "Internal Line 3" },
+      { id: "LOT-CAN-ALU-9912", name: "Food-Grade Packaging Trays", type: "Packaging Lot", supplier: "PackCorp Global" },
+      { id: "LOT-CAN-END-5521", name: "Food-Grade Tray Seals", type: "Packaging Lot", supplier: "PackCorp Global" }
     ];
 
     const lotMatches = traceLots

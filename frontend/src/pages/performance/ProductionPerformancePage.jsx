@@ -24,9 +24,9 @@ export function ProductionPerformancePage() {
   const { addToast } = useApp();
 
   const changeoverData = [
-    { sku: "500ml Sparkling Citrus -> 1L Tonic Water", targetMins: 30, actualMins: 24, delta: "-6m", status: "Optimal" },
-    { sku: "330ml Can Energy -> 500ml PET Soda", targetMins: 45, actualMins: 42, delta: "-3m", status: "Optimal" },
-    { sku: "Formulation Batch Change (Syrup Rinse)", targetMins: 20, actualMins: 18, delta: "-2m", status: "Optimal" }
+    { sku: "Ground Beef Pack 500g -> Seasoned Beef Blend 1kg", targetMins: 30, actualMins: 24, delta: "-6m", status: "Optimal" },
+    { sku: "Pork Sausage Pack 330g -> Ground Beef Tray Pack 500g", targetMins: 45, actualMins: 42, delta: "-3m", status: "Optimal" },
+    { sku: "Batch Change (Sanitation Cycle)", targetMins: 20, actualMins: 18, delta: "-2m", status: "Optimal" }
   ];
 
   const microStops = [

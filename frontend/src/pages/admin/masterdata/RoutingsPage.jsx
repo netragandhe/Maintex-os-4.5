@@ -170,7 +170,7 @@ export function RoutingsPage() {
         {
           sequence: 10,
           operationCode: "OP-10",
-          operationName: "De-palletizing & Bottle Infeed",
+          operationName: "De-palletizing & Packaging Material Infeed",
           crewSize: 2,
           stdDurationMin: 10,
           setupDurationMin: 5,
@@ -185,7 +185,7 @@ export function RoutingsPage() {
           stdDurationMin: 20,
           setupDurationMin: 15,
           isQualityGate: true,
-          instructions: "Quality Gate: Verify Brix tolerance and mix uniformity"
+          instructions: "Quality Gate: Verify product specification tolerance and batch uniformity"
         },
         {
           sequence: 30,

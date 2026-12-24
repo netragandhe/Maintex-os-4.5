@@ -177,7 +177,7 @@ export function CleaningVerification() {
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g., Line 1 & Line 2 aseptic swab clearance completed with Luminometer."
+              placeholder="e.g., Line 1 & Line 2 high-care area swab clearance completed with ATP meter."
               style={{
                 padding: "10px 14px",
                 borderRadius: "8px",

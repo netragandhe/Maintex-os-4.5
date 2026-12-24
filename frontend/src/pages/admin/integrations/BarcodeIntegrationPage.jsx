@@ -29,7 +29,7 @@ export function BarcodeIntegrationPage() {
 
   const [formats, setFormats] = useState([
     { id: "BC-01", standard: "GS1-128 (UCC/EAN-128)", useCase: "Secondary Case & Pallet Logistics", aiAppPrefix: "(01) GTIN, (10) Batch Lot, (17) Expiry", status: "Active" },
-    { id: "BC-02", standard: "2D DataMatrix (ISO/IEC 16022)", useCase: "Primary Direct Bottle Serialization", aiAppPrefix: "High-density micro barcode", status: "Active" },
+    { id: "BC-02", standard: "2D DataMatrix (ISO/IEC 16022)", useCase: "Primary Direct Package Serialization", aiAppPrefix: "High-density micro barcode", status: "Active" },
     { id: "BC-03", standard: "QR Code (ISO/IEC 18004)", useCase: "Maintenance Asset Tagging & SOP Links", aiAppPrefix: "URL Deep Linking", status: "Active" }
   ]);
 

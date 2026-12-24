@@ -22,15 +22,15 @@ export function SchedulePage() {
   const { addToast } = useApp();
 
   const [schedules, setSchedules] = useState([
-    { id: "SCH-2026-904", sku: "Organic Cold-Pressed Orange Juice 500ml", line: "Line 1 (Aseptic)", quantity: 45000, startTime: "06:00", endTime: "14:30", status: "Running", locked: true },
+    { id: "SCH-2026-904", sku: "Ground Beef Pack 500g", line: "Line 1 (Processing Line)", quantity: 45000, startTime: "06:00", endTime: "14:30", status: "Running", locked: true },
     { id: "SCH-2026-905", sku: "Artisan Ginger-Lime Concentrate 5000L", line: "Line 2 (Pasteurizer)", quantity: 5000, startTime: "07:00", endTime: "12:00", status: "Scheduled", locked: false },
-    { id: "SCH-2026-906", sku: "Sparkling Yuzu Sparkling Tea 330ml Can", line: "Line 3 (Canning)", quantity: 60000, startTime: "06:00", endTime: "18:00", status: "Running", locked: true }
+    { id: "SCH-2026-906", sku: "Pork Sausage Pack 330g", line: "Line 3 (Packaging Line)", quantity: 60000, startTime: "06:00", endTime: "18:00", status: "Running", locked: true }
   ]);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [formData, setFormData] = useState({
     sku: "",
-    line: "Line 1 (Aseptic)",
+    line: "Line 1 (Processing Line)",
     quantity: 15000,
     startTime: "06:00",
     endTime: "14:00",
@@ -65,7 +65,7 @@ export function SchedulePage() {
     setIsAddModalOpen(false);
     setFormData({
       sku: "",
-      line: "Line 1 (Aseptic)",
+      line: "Line 1 (Processing Line)",
       quantity: 15000,
       startTime: "06:00",
       endTime: "14:00",
@@ -247,7 +247,7 @@ export function SchedulePage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Lemonade Sparkling 500ml PET"
+                  placeholder="e.g. Ground Beef Pack 500g"
                   value={formData.sku}
                   onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                   className="form-input"
@@ -264,9 +264,9 @@ export function SchedulePage() {
                     onChange={(e) => setFormData({ ...formData, line: e.target.value })}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="Line 1 (Aseptic)">Line 1 (Aseptic Bottling)</option>
+                    <option value="Line 1 (Aseptic)">Line 1 (Processing Line)</option>
                     <option value="Line 2 (Pasteurizer)">Line 2 (Formulation/Pasteurizer)</option>
-                    <option value="Line 3 (Canning)">Line 3 (Canning & Packaging)</option>
+                    <option value="Line 3 (Canning)">Line 3 (Packaging Line)</option>
                   </select>
                 </div>
 

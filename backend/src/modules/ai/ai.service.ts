@@ -2,55 +2,36 @@ import { AIProviderFactory } from "./providers/providerFactory.js";
 import { OperationalContextBuilder } from "./context/operationalContext.js";
 
 export class AIService {
-  private insights = [
-    {
-      id: "ai-ins-1",
-      category: "Energy & OEE",
-      title: "Line 2 Pasteurizer Thermal Modulation Optimization",
-      impact: "Projected $4,850 / mo energy savings with zero throughput loss",
-      confidence: "94.2%",
-      action: "Reduce boiler reheat dwell from 28s to 22s during steady-state pasteurization",
-      status: "Proposed",
-    },
-    {
-      id: "ai-ins-2",
-      category: "Predictive Maintenance",
-      title: "Capper Head Spindle #4 Bearing Vibration Spike",
-      impact: "Prevents unplanned line stoppage estimated at 45 minutes",
-      confidence: "91.8%",
-      action: "Dispatch L2 lubrication tech during upcoming 14:30 changeover window",
-      status: "Proposed",
-    },
-    {
-      id: "ai-ins-3",
-      category: "Schedule Attainment",
-      title: "Line 1 Speed Calibration for Active Batch",
-      impact: "Recovers 12 minutes lost to morning micro-stops",
-      confidence: "88.6%",
-      action: "Increase BPH throttling by +3.5% for final 2 hours of Shift A",
-      status: "Approved",
-    },
-  ];
-
+  // No in-memory sample insights; returns [] until persisted in DB.
   async listInsights() {
-    return this.insights;
+    return [];
   }
 
   async approveInsight(id: string) {
-    const item = this.insights.find((i) => i.id === id);
-    if (item) item.status = "Approved";
-    return item || { id, status: "Approved" };
+    return { id, status: "Approved", persisted: false };
   }
 
   async rejectInsight(id: string) {
-    const item = this.insights.find((i) => i.id === id);
-    if (item) item.status = "Rejected";
-    return item || { id, status: "Rejected" };
+    return { id, status: "Rejected", persisted: false };
   }
 
   async chatQuery(query: string, tenantId?: string) {
     if (!query || !query.trim()) {
       throw new Error("Query cannot be empty");
+    }
+
+    const aiProviderEnv = String(process.env.AI_PROVIDER || "mock").toLowerCase().trim();
+    if (aiProviderEnv === "mock" || !aiProviderEnv) {
+      return {
+        query: query.trim(),
+        reply: "AI assistant is not connected in this environment.",
+        connected: false,
+        tag: "Offline",
+        confidence: null,
+        sources: [],
+        provider: "none",
+        timestamp: new Date().toISOString(),
+      };
     }
 
     // 1. Build ground-truth operational context from active factory state
@@ -66,29 +47,25 @@ export class AIService {
       return {
         query: query.trim(),
         reply: result.reply,
+        connected: true,
         tag: result.tag,
         confidence: result.confidence,
-        sources: result.sources || ["Operational SCADA Gateway", "CMMS Telemetry DB"],
+        sources: result.sources || [],
         provider: result.provider,
         modelUsed: result.modelUsed,
         timestamp: new Date().toISOString(),
       };
     } catch (err: any) {
-      console.warn(`[AIService] Provider ${provider.name} failed, falling back to heuristic engine:`, err.message);
-      // Seamless fallback to heuristic engine if external API throws error (e.g. invalid key or network timeout)
-      const fallbackProvider = AIProviderFactory.getProvider(); // or MockAIProvider
-      const mockResult = await (new (await import("./providers/mock.provider.js")).MockAIProvider()).generateCompletion(
-        query.trim(),
-        systemContext
-      );
-
+      console.warn(`[AIService] Provider ${provider.name} failed:`, err.message);
       return {
         query: query.trim(),
-        reply: mockResult.reply,
-        tag: mockResult.tag,
-        confidence: 0.90,
-        sources: ["MaintenX Fallback Operational Engine", "PostgreSQL Local Cache"],
-        provider: `Fallback Engine (${err.message.includes("401") ? "Invalid API Key" : "Connection Timeout"})`,
+        reply: "AI assistant is not connected in this environment.",
+        connected: false,
+        tag: "Offline",
+        confidence: null,
+        sources: [],
+        provider: provider.name,
+        error: err.message,
         timestamp: new Date().toISOString(),
       };
     }

@@ -116,11 +116,11 @@ export function MigrationPage() {
   // Step 2: Field Mappings
   const [fieldMappings, setFieldMappings] = useState([
     { sourceField: "Product Code", maintenxField: "SKU Code", sampleValue: "SKU-5001", status: "Matched" },
-    { sourceField: "Product Name", maintenxField: "SKU Name", sampleValue: "500ml Sparkling Citrus Soda", status: "Matched" },
+    { sourceField: "Product Name", maintenxField: "SKU Name", sampleValue: "Ground Beef Pack 500g", status: "Matched" },
     { sourceField: "Plant Code", maintenxField: "Plant Location", sampleValue: "PLT-IND", status: "Matched" },
-    { sourceField: "Unit", maintenxField: "UOM", sampleValue: "Bottles", status: "Matched" },
+    { sourceField: "Unit", maintenxField: "UOM", sampleValue: "Units", status: "Matched" },
     { sourceField: "Std Price", maintenxField: "Standard Cost", sampleValue: "$0.42", status: "Matched" },
-    { sourceField: "Allergen Notes", maintenxField: "Description", sampleValue: "Citrus non-GMO", status: "Matched" },
+    { sourceField: "Allergen Notes", maintenxField: "Description", sampleValue: "Food safety verified", status: "Matched" },
     { sourceField: "Legacy Timestamp", maintenxField: "-- Ignore / Unmapped --", sampleValue: "1629849200", status: "Ignored" }
   ]);
 
@@ -128,8 +128,8 @@ export function MigrationPage() {
   const [duplicates, setDuplicates] = useState([
     {
       id: "DUP-01",
-      sourceRecord: "SKU-5001 (500ml Citrus Soda)",
-      existingRecord: "SKU-5001 (500ml Sparkling Citrus Soda)",
+      sourceRecord: "SKU-5001 (Ground Beef Pack 500g)",
+      existingRecord: "SKU-5001 (Ground Beef Pack 500g)",
       matchType: "Exact SKU Code Match",
       suggestedAction: "Merge",
       actionTaken: "Merge"
@@ -137,7 +137,7 @@ export function MigrationPage() {
     {
       id: "DUP-02",
       sourceRecord: "ING-1001 (Liquid Cane Sugar)",
-      existingRecord: "ING-1001 (Liquid Cane Sugar 67°Bx)",
+      existingRecord: "ING-1001 (Ground Beef Trim 70/30)",
       matchType: "Exact Code & Name Near Match",
       suggestedAction: "Keep Existing",
       actionTaken: "Keep Existing"
@@ -167,7 +167,7 @@ export function MigrationPage() {
         name: "Legacy Cold Brew Coffee Concentrate",
         category: "Finished Goods",
         family: "Functional Formulations",
-        uom: "Bottles",
+        uom: "Units",
         plantId: "PLT-01",
         status: "Active",
         stdCost: "$0.68",
@@ -178,7 +178,7 @@ export function MigrationPage() {
         name: "Legacy Organic Hibiscus Tea Blend",
         category: "Finished Goods",
         family: "Organic Ginger Brews",
-        uom: "Bottles",
+        uom: "Units",
         plantId: "PLT-01",
         status: "Active",
         stdCost: "$0.55",

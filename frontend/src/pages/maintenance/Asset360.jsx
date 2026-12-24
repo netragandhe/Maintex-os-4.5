@@ -1158,7 +1158,7 @@ export function Asset360() {
                         value={infoForm.type}
                         onChange={(e) => setInfoForm({ ...infoForm, type: e.target.value })}
                       >
-                        <option value="Packaging & Bottling">Packaging & Bottling</option>
+                        <option value="Packaging & Bottling">Packaging</option>
                         <option value="Processing & Mixing">Processing & Mixing</option>
                         <option value="Thermal Processing">Thermal Processing</option>
                         <option value="Labeling">Labeling</option>
@@ -2581,9 +2581,9 @@ export function Asset360() {
               value={prodAssignmentForm.line}
               onChange={(e) => setProdAssignmentForm({ ...prodAssignmentForm, line: e.target.value })}
             >
-              <option value="Line 1 (Aseptic Bottling)">Line 1 (Aseptic Bottling)</option>
+              <option value="Line 1 (Aseptic Bottling)">Line 1 (Processing Line)</option>
               <option value="Line 2 (Formulation & Blending)">Line 2 (Formulation & Blending)</option>
-              <option value="Line 3 (Canning Line)">Line 3 (Canning Line)</option>
+              <option value="Line 3 (Canning Line)">Line 3 (Packaging Line)</option>
               <option value="Plant Utilities Backbone">Plant Utilities Backbone</option>
             </select>
           </div>

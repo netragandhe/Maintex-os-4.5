@@ -21,9 +21,9 @@ export function ConstraintsPage() {
 
   const [constraints, setConstraints] = useState([
     { id: "CST-01", type: "Sanitation / CIP", title: "Thermal CIP Flush Window on Pasteurizer", line: "Line 2", impact: "45 mins lockout", status: "Active", risk: "High" },
-    { id: "CST-02", type: "Allergen Matrix", title: "Citrus-to-Berry Flavor Allergen Rinse Sequence", line: "Line 1", impact: "Mandatory 30m rinse", status: "Active", risk: "Medium" },
-    { id: "CST-03", type: "Material Inbound", title: "Aluminum Can Lids Batch Delivery Expected 14:00", line: "Line 3", impact: "Buffer 2.5 hours remaining", status: "Monitored", risk: "Low" },
-    { id: "CST-04", type: "Tooling / Mold", title: "Bottle Neck Finish 28mm to 38mm Tooling Change", line: "Line 1", impact: "Scheduled at Shift change", status: "Queued", risk: "Low" }
+    { id: "CST-02", type: "Allergen Matrix", title: "Raw-to-Ready Allergen Sanitation Sequence", line: "Line 1", impact: "Mandatory 30m rinse", status: "Active", risk: "Medium" },
+    { id: "CST-03", type: "Material Inbound", title: "Packaging Tray Seals Batch Delivery Expected 14:00", line: "Line 3", impact: "Buffer 2.5 hours remaining", status: "Monitored", risk: "Low" },
+    { id: "CST-04", type: "Tooling / Mold", title: "Packaging Tooling Change: 28mm to 38mm Format", line: "Line 1", impact: "Scheduled at Shift change", status: "Queued", risk: "Low" }
   ]);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -181,9 +181,9 @@ export function ConstraintsPage() {
                     value={newConstraint.line}
                     onChange={(e) => setNewConstraint({ ...newConstraint, line: e.target.value })}
                   >
-                    <option value="Line 1">Line 1 (Aseptic)</option>
+                    <option value="Line 1">Line 1 (Processing Line)</option>
                     <option value="Line 2">Line 2 (Pasteurizer)</option>
-                    <option value="Line 3">Line 3 (Canning)</option>
+                    <option value="Line 3">Line 3 (Packaging Line)</option>
                   </select>
                 </div>
 

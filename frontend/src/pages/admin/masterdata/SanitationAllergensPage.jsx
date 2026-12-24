@@ -82,7 +82,7 @@ export function SanitationAllergensPage() {
     durationMin: 45,
     cleaningMethod: "Automated 5-Step Central CIP Skid",
     riskLevel: "Critical / Allergen Elimination",
-    applicableProducts: "Tonics, Fruit Sodas, Ginger Extract"
+    applicableProducts: "Seasonings, soy, and wheat ingredients"
   });
 
   const [newAllergen, setNewAllergen] = useState({
@@ -159,7 +159,7 @@ export function SanitationAllergensPage() {
         durationMin: 45,
         cleaningMethod: "Automated 5-Step Central CIP Skid",
         riskLevel: "Critical / Allergen Elimination",
-        applicableProducts: "Tonics, Fruit Sodas, Ginger Extract"
+        applicableProducts: "Seasonings, soy, and wheat ingredients"
       });
       await fetchLiveSanitationAndAllergens();
     } catch (err) {

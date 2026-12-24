@@ -21,9 +21,9 @@ export function MaterialShortagePage() {
   const { addToast } = useApp();
 
   const [shortages, setShortages] = useState([
-    { id: "SHT-01", item: "28mm Tamper-Evident Beverage Caps (Blue)", stockAvailable: 12000, requiredNext24h: 35000, bufferHours: 8.5, supplier: "Berry Global Direct", status: "Critical Shortage" },
-    { id: "SHT-02", item: "High-Barrier Label Foil Rolls (Citrus 500ml)", stockAvailable: 24000, requiredNext24h: 40000, bufferHours: 14.0, supplier: "CCL Labeling Inc", status: "Reorder Required" },
-    { id: "SHT-03", item: "Organic Lemon Juice Concentrate 60°Bx", stockAvailable: 450, requiredNext24h: 600, bufferHours: 18.0, supplier: "Citrus World Supply", status: "In Transit" }
+    { id: "SHT-01", item: "Food-Grade Packaging Trays", stockAvailable: 12000, requiredNext24h: 35000, bufferHours: 8.5, supplier: "Berry Global Direct", status: "Critical Shortage" },
+    { id: "SHT-02", item: "High-Barrier Label Foil Rolls (Ground Beef 500g)", stockAvailable: 24000, requiredNext24h: 40000, bufferHours: 14.0, supplier: "CCL Labeling Inc", status: "Reorder Required" },
+    { id: "SHT-03", item: "Ground Beef Trim 70/30", stockAvailable: 450, requiredNext24h: 600, bufferHours: 18.0, supplier: "Regional Meat Supply", status: "In Transit" }
   ]);
 
   const handleExpedite = (item) => {

@@ -320,7 +320,7 @@ export function DeptSchedule() {
               value={formData.notes}
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
               className="input-field"
-              placeholder="e.g. 500ml Cold-Pressed Juice Bottling"
+              placeholder="e.g. 500g Ground Beef Packaging"
             />
           </div>
 

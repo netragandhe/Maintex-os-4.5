@@ -85,7 +85,7 @@ export function AIPlanningAssistant() {
       setLoading(false);
       const reply = response?.reply || (
         textToSend.toLowerCase().includes("changeover")
-          ? "Analysis of Line 1: Sequencing '500ml Sparkling Citrus Soda' directly before '1L Tonic Water' merges clean-in-place CIP-04 washout cycles, saving 45 minutes of mechanical swap time and 1,200 Liters of sanitization fluids."
+          ? "Analysis of Line 1: Sequencing '500g Ground Beef Pack' directly before '1kg Seasoned Beef Blend' merges sanitation cleaning cycles, saving 45 minutes of mechanical swap time and 1,200 Liters of sanitization fluids."
           : `Evaluated schedule simulation for "${textToSend}". Live APS model calculated zero critical path violations. Work center Line 1 OEE projection improved by +1.4% with optimal sequencing.`
       );
       setChat((prev) => [...prev, { sender: "assistant", msg: reply }]);
@@ -208,7 +208,7 @@ export function AIPlanningAssistant() {
             lineHeight: 1.6
           }}
         >
-          "Sequencing 500ml Sparkling Citrus Soda (SKU-5001) prior to 1L Tonic Water (SKU-5002) avoids a deep allergen CIP-04 flush, saving <strong style={{ color: "var(--text-primary)" }}>45 minutes</strong> of line downtime and ensuring on-time delivery for Crestview order PO-CR-99321."
+          "Sequencing 500g Ground Beef Pack (SKU-5001) prior to 1kg Seasoned Beef Blend (SKU-5002) avoids a deep allergen CIP-04 flush, saving <strong style={{ color: "var(--text-primary)" }}>45 minutes</strong> of line downtime and ensuring on-time delivery for Crestview order PO-CR-99321."
         </p>
 
         {/* Buttons Row - Wrap cleanly on mobile */}

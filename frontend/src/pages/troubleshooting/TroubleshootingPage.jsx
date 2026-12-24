@@ -45,7 +45,7 @@ export function TroubleshootingPage() {
     title: "",
     symptom: "",
     failureCode: "MEC-004",
-    assetType: "Packaging & Bottling",
+    assetType: "Packaging",
     rootCause: "",
     solutionSteps: "",
     partsRequired: "Bearing 6208-2RS",
@@ -124,7 +124,7 @@ export function TroubleshootingPage() {
       title: "",
       symptom: "",
       failureCode: "MEC-004",
-      assetType: "Packaging & Bottling",
+      assetType: "Packaging",
       rootCause: "",
       solutionSteps: "",
       partsRequired: "Bearing 6208-2RS",
@@ -497,7 +497,7 @@ export function TroubleshootingPage() {
                     onChange={(e) => setFormData({ ...formData, assetType: e.target.value })}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="Packaging & Bottling">Packaging & Bottling</option>
+                    <option value="Packaging & Bottling">Packaging</option>
                     <option value="Thermal Processing">Thermal Processing</option>
                     <option value="Conveying">Conveying</option>
                     <option value="Utilities">Utilities</option>

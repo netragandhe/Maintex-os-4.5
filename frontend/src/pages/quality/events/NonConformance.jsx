@@ -436,7 +436,7 @@ export function NonConformance() {
                 </label>
                 <input 
                   type="text"
-                  placeholder="e.g. Aseptic Orange Caps or Aluminum Cans 330ml"
+                  placeholder="e.g. Food-grade packaging material or sealed tray 330g"
                   value={formPart}
                   onChange={(e) => setFormPart(e.target.value)}
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}

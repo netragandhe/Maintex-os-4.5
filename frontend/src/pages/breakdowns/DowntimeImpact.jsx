@@ -32,9 +32,9 @@ export function DowntimeImpact() {
 
   // Line impact data
   const lineImpacts = [
-    { line: "Line 1 (Aseptic Bottling)", hours: 14.5, unitsLost: 8550, financialLoss: 50750, scrapRate: "2.1%" },
+    { line: "Line 1 (Processing Line)", hours: 14.5, unitsLost: 8550, financialLoss: 50750, scrapRate: "2.1%" },
     { line: "Line 2 (Formulation & Pasteurization)", hours: 22.0, unitsLost: 12400, financialLoss: 77000, scrapRate: "4.8%" },
-    { line: "Line 3 (Canning Line)", hours: 6.8, unitsLost: 3200, financialLoss: 23800, scrapRate: "1.2%" },
+    { line: "Line 3 (Packaging Line)", hours: 6.8, unitsLost: 3200, financialLoss: 23800, scrapRate: "1.2%" },
     { line: "Facilities Utilities Backbone", hours: 1.5, unitsLost: 0, financialLoss: 5250, scrapRate: "0.0%" }
   ];
 
@@ -89,7 +89,7 @@ export function DowntimeImpact() {
         <StatCard
           title="Production Output Lost"
           value={totalUnitsLost.toLocaleString()}
-          unit="Bottles/Cans"
+          unit="Units"
           trend={{ value: "Across 3 production lines", isPositive: false, text: "" }}
           icon={Layers}
           colorVariant="amber"

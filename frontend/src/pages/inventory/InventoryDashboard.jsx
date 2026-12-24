@@ -34,7 +34,7 @@ export function InventoryDashboard() {
   const [recMaterialCode, setRecMaterialCode] = useState("RM-NEW-ING");
   const [recQty, setRecQty] = useState(1000);
   const [recUnit, setRecUnit] = useState("kg");
-  const [recSupplier, setRecSupplier] = useState("Citrus Valley Farms");
+  const [recSupplier, setRecSupplier] = useState("Regional Meat Supplier");
 
   const totalLots = lots.length;
   const rawLots = lots.filter((l) => l.category === "Raw Material").length;
@@ -311,7 +311,7 @@ export function InventoryDashboard() {
             <input
               type="text"
               className="form-input"
-              placeholder="e.g. Valencia Organic Orange Concentrate 65° Brix"
+              placeholder="e.g. Beef Trim Tote 65kg"
               value={recMaterialName}
               onChange={(e) => setRecMaterialName(e.target.value)}
               required

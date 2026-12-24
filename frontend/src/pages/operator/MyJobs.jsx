@@ -341,7 +341,7 @@ const getSafeStr = (val, fallback = "") => {
                   <div>
                     <span style={{ color: "var(--text-muted)", display: "block", fontSize: "11px" }}>Produced / Target:</span>
                     <span style={{ fontWeight: 800, color: "var(--text-primary)", fontFamily: "var(--font-mono)", wordBreak: "break-word" }}>
-                      {(Number(job.producedQuantity) || 0).toLocaleString()} / {(Number(job.targetQuantity) || 0).toLocaleString()} {job.unitName || job.unit || "Bottles"}
+                      {(Number(job.producedQuantity) || 0).toLocaleString()} / {(Number(job.targetQuantity) || 0).toLocaleString()} {job.unitName || job.unit || "Units"}
                     </span>
                   </div>
 

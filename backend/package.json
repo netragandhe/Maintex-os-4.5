@@ -11,6 +11,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
     "seed:demo": "tsx src/scripts/seed-demo-company.ts",
+    "seed:demo:shifts": "tsx src/scripts/seed-demo-meats-shifts.ts",
+    "reset:demo": "tsx src/scripts/reset-demo-company.ts",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "check:tenant": "node scripts/check-tenant.mjs",

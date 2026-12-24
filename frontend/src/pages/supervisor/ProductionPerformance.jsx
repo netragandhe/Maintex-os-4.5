@@ -193,7 +193,7 @@ export function ProductionPerformance() {
               >
                 {productionOrders.map((ord) => (
                   <option key={ord.id} value={ord.id}>
-                    {ord.orderNumber || ord.id} • {ord.productName || ord.sku?.name || "Sparkling Spring Water"} ({ord.status || "Scheduled"})
+                    {ord.orderNumber || ord.id} • {ord.productName || ord.sku?.name || "Ground Beef Pack 500g"} ({ord.status || "Scheduled"})
                   </option>
                 ))}
               </select>

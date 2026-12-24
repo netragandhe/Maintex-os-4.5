@@ -259,7 +259,7 @@ export function KPIAnalytics() {
               Cross-Facility Scorecard Matrix
             </h3>
             <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              Benchmarking Plant 1 (North Bottling) vs Plant 2 (South Canning)
+              Benchmarking Plant 1 (North Processing) vs Plant 2 (South Packaging)
             </p>
           </div>
           <Badge variant="cyan">Multi-Site Synchronization</Badge>

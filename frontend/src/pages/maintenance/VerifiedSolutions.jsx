@@ -39,7 +39,7 @@ export function VerifiedSolutions() {
 
   // New solution state
   const [symptom, setSymptom] = useState("");
-  const [assetType, setAssetType] = useState("Packaging & Bottling / Rotary Filler");
+  const [assetType, setAssetType] = useState("Packaging / Rotary Filler");
   const [rootCause, setRootCause] = useState("");
   const [repairNotes, setRepairNotes] = useState("");
   const [verifiedBy, setVerifiedBy] = useState("Senior Reliability Engineer");

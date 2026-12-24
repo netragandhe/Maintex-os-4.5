@@ -236,7 +236,7 @@ export function MachineCost() {
               >
                 <option value="All Factory Production Lines (Unified Utility Sweep)">All Factory Production Lines (Unified Utility Sweep)</option>
                 <option value="Processing Line (N&N Mixer & Weiler Grinder)">Processing Line (N&N Mixer & Weiler Grinder)</option>
-                <option value="Packaging & Canning Line (Handtmann Stuffer)">Packaging & Canning Line (Handtmann Stuffer)</option>
+                <option value="Packaging & Canning Line (Handtmann Stuffer)">Packaging Line (Handtmann Stuffer)</option>
               </select>
             </div>
 

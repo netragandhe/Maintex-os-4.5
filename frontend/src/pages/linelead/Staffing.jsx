@@ -30,7 +30,7 @@ export function Staffing() {
   const [newOpName, setNewOpName] = useState("");
   const [newOpRole, setNewOpRole] = useState("Lead Operator");
   const [newOpStation, setNewOpStation] = useState("Filler HMI");
-  const [newOpCert, setNewOpCert] = useState("Aseptic Certified");
+  const [newOpCert, setNewOpCert] = useState("HACCP Certified");
   const [addingOperator, setAddingOperator] = useState(false);
 
   // Loading states for actions
@@ -404,7 +404,7 @@ export function Staffing() {
             </label>
             <input
               type="text"
-              placeholder="e.g. Aseptic Certified"
+              placeholder="e.g. HACCP Certified"
               value={newOpCert}
               onChange={(e) => setNewOpCert(e.target.value)}
               className="input-field"

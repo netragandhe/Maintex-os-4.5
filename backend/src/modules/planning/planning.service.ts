@@ -30,7 +30,13 @@ import {
   ValidateScheduleInput,
   PublishScheduleInput
 } from "./planning.schema.js";
-import { calculateExponentialSmoothingForecast } from "../../shared/engines/forecastEngine.js";
+import {
+  calculateExponentialSmoothingForecast,
+  bucketWeeklyDemand,
+  buildFutureIsoWeeks,
+  runStatisticalForecastEngine,
+  InsufficientDemandHistoryError,
+} from "../../shared/engines/forecastEngine.js";
 import { calculateNetRequirements, calculateBomComponentConsumption } from "../../shared/engines/mrpEngine.js";
 import { convertQuantity, normalizeUom } from "../../shared/utils/unitConverter.js";
 import { warehouseService } from "../warehouse/warehouse.service.js";
@@ -83,14 +89,13 @@ type PlanningMem = {
   purchaseRequisitionsStore: any[];
   changeoversStore: any[];
   outboundShipments: any[];
-  demandHistory: any[];
 };
 const planningMemByTenant = new Map<string, PlanningMem>();
 function mem(tenantId: string): PlanningMem {
   const tid = requireTenantId(tenantId);
   let m = planningMemByTenant.get(tid);
   if (!m) {
-    m = { serviceRisksList: [], expeditedShortagesList: {}, safetyStockPoliciesStore: {}, purchaseRequisitionsStore: [], changeoversStore: [], outboundShipments: [], demandHistory: [] };
+    m = { serviceRisksList: [], expeditedShortagesList: {}, safetyStockPoliciesStore: {}, purchaseRequisitionsStore: [], changeoversStore: [], outboundShipments: [] };
     planningMemByTenant.set(tid, m);
   }
   return m;
@@ -352,6 +357,12 @@ export class PlanningService {
     const skuMap = new Map(allSkus.map(s => [s.id, s]));
     return fcRows.map(f => {
       const sku = skuMap.get(f.skuId);
+      const base = Number(f.baselineDemand || 0);
+      const override = f.overrideQuantity !== null && f.overrideQuantity !== undefined ? Number(f.overrideQuantity) : 0;
+      const finalVal = f.finalForecast !== null && f.finalForecast !== undefined ? Number(f.finalForecast) : base;
+      const mape = f.mapeAccuracy !== null && f.mapeAccuracy !== undefined && String(f.mapeAccuracy).trim() !== ""
+        ? Number(f.mapeAccuracy)
+        : null;
       return {
         id: f.id,
         period: f.period,
@@ -359,16 +370,17 @@ export class PlanningService {
         skuId: f.skuId,
         productCode: sku?.skuCode || null,
         productName: sku?.name || null,
-        uom: sku?.uom || null,
-        historicalDemand: Number(f.baselineDemand || 0) * 0.95,
-        baselineForecast: Number(f.baselineDemand || 0),
-        baselineDemand: Number(f.baselineDemand || 0),
-        overrideQuantity: Number(f.overrideQuantity || 0),
-        finalForecast: Number(f.finalForecast || f.baselineDemand || 0),
-        method: f.modelType || "Holt-Winters Seasonal",
-        modelType: f.modelType || "Moving Average (4-Week)",
-        mapeAccuracy: f.mapeAccuracy !== null && f.mapeAccuracy !== undefined && f.mapeAccuracy !== "" ? Number(f.mapeAccuracy) : null,
-        reason: f.reason || (Number(f.overrideQuantity || 0) > 0 ? "Retailer promotion uplift expected" : "System baseline unadjusted"),
+        uom: f.uom || sku?.uom || null,
+        historicalDemand: null,
+        baselineForecast: base,
+        baselineDemand: base,
+        overrideQuantity: override,
+        promoUplift: Number(f.promoUplift || 0),
+        finalForecast: finalVal,
+        method: f.modelType || null,
+        modelType: f.modelType || null,
+        mapeAccuracy: mape !== null && Number.isFinite(mape) ? mape : null,
+        reason: f.reason || "",
         justification: f.reason || "",
         owner: f.owner || null,
         status: f.status || "Submitted",
@@ -377,13 +389,33 @@ export class PlanningService {
     });
   }
 
+  private async getPlantTimeZone(tenantId: string, plantId?: string | null): Promise<string> {
+    if (!plantId || !isValidUuid(plantId)) return "UTC";
+    try {
+      const [row] = await db
+        .select({ timezone: plants.timezone })
+        .from(plants)
+        .where(and(eq(plants.tenantId, tenantId), eq(plants.id, plantId)))
+        .limit(1);
+      return row?.timezone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  }
+
   async createForecast(tenantId: string, plantId: string, input: CreateForecastInput) {
     const resolvedPlant = await this.resolvePlantId(tenantId, input.plantId || plantId);
     const resolvedSku = await this.resolveSkuId(tenantId, input.skuId || input.productCode);
+    const timeZone = await this.getPlantTimeZone(tenantId, resolvedPlant);
+    const defaultPeriod = buildFutureIsoWeeks(1, new Date(), timeZone)[0];
 
     const base = Number(input.baselineDemand ?? input.baselineForecast ?? 0);
     const override = Number(input.overrideQuantity ?? 0);
     const finalVal = input.finalForecast !== undefined ? Number(input.finalForecast) : (base + override);
+    const rawMape = (input as any).mapeAccuracy;
+    const mapeVal = rawMape !== undefined && rawMape !== null && String(rawMape).trim() !== "" && Number.isFinite(Number(rawMape))
+      ? Number(rawMape).toFixed(2)
+      : null;
 
     const [fc] = await db
       .insert(forecasts)
@@ -391,12 +423,13 @@ export class PlanningService {
         tenantId,
         plantId: resolvedPlant,
         skuId: resolvedSku.id,
-        period: input.period || "2026-W36",
+        period: input.period?.trim() || defaultPeriod,
         baselineDemand: base.toString(),
         overrideQuantity: override.toString(),
         finalForecast: finalVal.toString(),
-        modelType: input.method || input.modelType || "Moving Average (4-Week)",
-        mapeAccuracy: (input as any).mapeAccuracy !== undefined && (input as any).mapeAccuracy !== null && (input as any).mapeAccuracy !== "" ? String((input as any).mapeAccuracy) : null,
+        uom: resolvedSku.uom || input.uom || null,
+        modelType: input.method || input.modelType || null,
+        mapeAccuracy: mapeVal,
         owner: input.owner || null,
         reason: input.reason || input.justification || "",
         status: input.status || "Submitted",
@@ -410,19 +443,19 @@ export class PlanningService {
       skuId: fc.skuId,
       productCode: resolvedSku.skuCode,
       productName: resolvedSku.name,
-      uom: resolvedSku.uom || input.uom || "Units",
-      historicalDemand: base * 0.95,
+      uom: fc.uom || resolvedSku.uom || null,
+      historicalDemand: null,
       baselineForecast: base,
       baselineDemand: base,
       overrideQuantity: override,
       finalForecast: finalVal,
-      method: fc.modelType,
-      modelType: fc.modelType,
-      mapeAccuracy: fc.mapeAccuracy !== null && fc.mapeAccuracy !== undefined ? Number(fc.mapeAccuracy) : null,
-      reason: fc.reason || input.reason || input.justification || "",
-      justification: fc.reason || input.justification || input.reason || "",
-      owner: fc.owner || input.owner || null,
-      status: fc.status || input.status || "Submitted",
+      method: fc.modelType || null,
+      modelType: fc.modelType || null,
+      mapeAccuracy: fc.mapeAccuracy !== null && fc.mapeAccuracy !== undefined && String(fc.mapeAccuracy).trim() !== "" ? Number(fc.mapeAccuracy) : null,
+      reason: fc.reason || "",
+      justification: fc.reason || "",
+      owner: fc.owner || null,
+      status: fc.status || "Submitted",
       updatedAt: fc.createdAt ? fc.createdAt.toISOString() : new Date().toISOString()
     };
   }
@@ -505,78 +538,153 @@ export class PlanningService {
   }
 
   // ============================================================
-  // 2B. DEMAND HISTORY & ACCURACY
+  // 2B. DEMAND HISTORY & ACCURACY (PostgreSQL-backed)
   // ============================================================
+  private mapDemandHistoryRow(r: any) {
+    const fVol = Number(r.forecasted_volume ?? 0);
+    const aVol = Number(r.actual_shipped_volume ?? 0);
+    return {
+      id: r.id,
+      recordCode: r.record_code || r.id,
+      period: r.period || null,
+      skuId: r.sku_id || null,
+      productCode: r.product_code || null,
+      productName: r.product_name || null,
+      uom: r.uom || null,
+      forecastedVolume: fVol,
+      forecastedQty: fVol,
+      actualShippedVolume: aVol,
+      actualShippedQty: aVol,
+      variance: r.variance || null,
+      variancePercent: r.variance || null,
+      modelAccuracy: r.model_accuracy || null,
+      accuracyRate: r.model_accuracy || null,
+      otifCompliance: r.otif_compliance || null,
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
+    };
+  }
+
   async listDemandHistory(tenantId: string, plantId?: string) {
-    return mem(tenantId).demandHistory;
+    const tid = requireTenantId(tenantId);
+    const res = await pool.query(
+      `SELECT * FROM public.demand_history WHERE tenant_id = $1::uuid ORDER BY created_at DESC`,
+      [tid]
+    );
+    return res.rows.map((r) => this.mapDemandHistoryRow(r));
   }
 
   async createDemandHistory(tenantId: string, input: any) {
+    const tid = requireTenantId(tenantId);
     const fVol = Number(input.forecastedVolume ?? input.forecastedQty ?? 0);
     const aVol = Number(input.actualShippedVolume ?? input.actualShippedQty ?? 0);
     const diff = aVol - fVol;
     const varVal = fVol > 0 ? (diff / fVol) * 100 : 0;
     const varianceStr = input.variance || input.variancePercent || `${varVal >= 0 ? "+" : ""}${varVal.toFixed(1)}%`;
-    const accStr = input.modelAccuracy || input.accuracyRate || `${Math.min(100, Math.max(80, 100 - Math.abs(varVal))).toFixed(1)}%`;
+    const accStr = input.modelAccuracy || input.accuracyRate || `${Math.min(100, Math.max(0, 100 - Math.abs(varVal))).toFixed(1)}%`;
 
-    const skuId = String(input?.skuId || "").trim() || null;
-    const productCode = String(input?.productCode || input?.skuCode || "").trim() || null;
-    if (!skuId && !productCode) {
+    const rawSkuRef = String(input?.skuId || input?.productCode || input?.skuCode || "").trim();
+    if (!rawSkuRef) {
       throw new ValidationError("skuId or productCode is required to create a demand history record.");
     }
 
-    const newRecord = {
-      id: `DH-${randomUUID().slice(0, 6).toUpperCase()}`,
-      period: input.period ? String(input.period).trim() : null,
-      skuId,
-      productCode,
-      productName: input.productName ? String(input.productName).trim() : null,
-      uom: input.uom ? String(input.uom).trim() : null,
-      forecastedVolume: fVol,
-      forecastedQty: fVol,
-      actualShippedVolume: aVol,
-      actualShippedQty: aVol,
-      variance: varianceStr,
-      variancePercent: varianceStr,
-      modelAccuracy: accStr,
-      accuracyRate: accStr,
-      otifCompliance: input.otifCompliance || null,
-      createdAt: new Date().toISOString()
-    };
-    mem(tenantId).demandHistory = [newRecord, ...mem(tenantId).demandHistory];
-    return newRecord;
+    let resolvedSkuId: string | null = null;
+    let resolvedProductCode: string | null = String(input?.productCode || input?.skuCode || "").trim() || null;
+    let resolvedProductName: string | null = input.productName ? String(input.productName).trim() : null;
+    let resolvedUom: string | null = input.uom ? String(input.uom).trim() : null;
+
+    try {
+      const resolvedSku = await this.resolveSkuId(tid, rawSkuRef);
+      resolvedSkuId = resolvedSku.id;
+      resolvedProductCode = resolvedProductCode || resolvedSku.skuCode;
+      resolvedProductName = resolvedProductName || resolvedSku.name;
+      resolvedUom = resolvedUom || resolvedSku.uom;
+    } catch {
+      if (isValidUuid(input?.skuId)) resolvedSkuId = input.skuId;
+    }
+
+    const recordCode = `DH-${randomUUID().slice(0, 6).toUpperCase()}`;
+    const res = await pool.query(
+      `INSERT INTO public.demand_history
+         (tenant_id, plant_id, record_code, period, sku_id, product_code, product_name, uom,
+          forecasted_volume, actual_shipped_volume, variance, model_accuracy, otif_compliance, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
+       RETURNING *`,
+      [
+        tid,
+        input.plantId && isValidUuid(input.plantId) ? input.plantId : null,
+        recordCode,
+        input.period ? String(input.period).trim() : null,
+        resolvedSkuId,
+        resolvedProductCode,
+        resolvedProductName,
+        resolvedUom,
+        fVol,
+        aVol,
+        varianceStr,
+        accStr,
+        input.otifCompliance || null,
+      ]
+    );
+    return this.mapDemandHistoryRow(res.rows[0]);
   }
 
   async updateDemandHistory(tenantId: string, id: string, input: any) {
-    mem(tenantId).demandHistory = mem(tenantId).demandHistory.map((item) => {
-      if (item.id === id) {
-        const fVol = Number(input.forecastedVolume ?? input.forecastedQty ?? item.forecastedVolume);
-        const aVol = Number(input.actualShippedVolume ?? input.actualShippedQty ?? item.actualShippedVolume);
-        const diff = aVol - fVol;
-        const varVal = fVol > 0 ? (diff / fVol) * 100 : 0;
-        const varianceStr = input.variance || input.variancePercent || `${varVal >= 0 ? "+" : ""}${varVal.toFixed(1)}%`;
-        const accStr = input.modelAccuracy || input.accuracyRate || `${Math.min(100, Math.max(80, 100 - Math.abs(varVal))).toFixed(1)}%`;
+    const tid = requireTenantId(tenantId);
+    const existingRes = await pool.query(
+      `SELECT * FROM public.demand_history WHERE tenant_id = $1::uuid AND (id::text = $2 OR record_code = $2) LIMIT 1`,
+      [tid, id]
+    );
+    if (existingRes.rows.length === 0) {
+      throw new NotFoundError(`Demand history record ${id} not found.`);
+    }
+    const existing = existingRes.rows[0];
+    const fVol = Number(input.forecastedVolume ?? input.forecastedQty ?? existing.forecasted_volume);
+    const aVol = Number(input.actualShippedVolume ?? input.actualShippedQty ?? existing.actual_shipped_volume);
+    const diff = aVol - fVol;
+    const varVal = fVol > 0 ? (diff / fVol) * 100 : 0;
+    const varianceStr = input.variance || input.variancePercent || `${varVal >= 0 ? "+" : ""}${varVal.toFixed(1)}%`;
+    const accStr = input.modelAccuracy || input.accuracyRate || `${Math.min(100, Math.max(0, 100 - Math.abs(varVal))).toFixed(1)}%`;
 
-        return {
-          ...item,
-          ...input,
-          forecastedVolume: fVol,
-          forecastedQty: fVol,
-          actualShippedVolume: aVol,
-          actualShippedQty: aVol,
-          variance: varianceStr,
-          variancePercent: varianceStr,
-          modelAccuracy: accStr,
-          accuracyRate: accStr,
-        };
-      }
-      return item;
-    });
-    return mem(tenantId).demandHistory.find((item) => item.id === id) || { id, ...input };
+    const res = await pool.query(
+      `UPDATE public.demand_history
+          SET period = COALESCE($3, period),
+              product_code = COALESCE($4, product_code),
+              product_name = COALESCE($5, product_name),
+              uom = COALESCE($6, uom),
+              forecasted_volume = $7,
+              actual_shipped_volume = $8,
+              variance = $9,
+              model_accuracy = $10,
+              otif_compliance = COALESCE($11, otif_compliance),
+              updated_at = NOW()
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+        RETURNING *`,
+      [
+        existing.id,
+        tid,
+        input.period ?? null,
+        input.productCode ?? null,
+        input.productName ?? null,
+        input.uom ?? null,
+        fVol,
+        aVol,
+        varianceStr,
+        accStr,
+        input.otifCompliance ?? null,
+      ]
+    );
+    return this.mapDemandHistoryRow(res.rows[0]);
   }
 
   async deleteDemandHistory(tenantId: string, id: string) {
-    mem(tenantId).demandHistory = mem(tenantId).demandHistory.filter((item) => item.id !== id);
+    const tid = requireTenantId(tenantId);
+    const res = await pool.query(
+      `DELETE FROM public.demand_history WHERE tenant_id = $1::uuid AND (id::text = $2 OR record_code = $2) RETURNING id`,
+      [tid, id]
+    );
+    if (res.rows.length === 0) {
+      throw new NotFoundError(`Demand history record ${id} not found.`);
+    }
     return { success: true, id };
   }
 
@@ -944,65 +1052,126 @@ export class PlanningService {
   // 5. STATISTICAL FORECAST ENGINE & APS & MRP
   // ============================================================
   async runStatisticalForecast(tenantId: string, plantId: string, input: RunForecastInput) {
-    const resolvedSku = await this.resolveSkuId(tenantId, input.skuId);
+    const resolvedSku = await this.resolveSkuId(tenantId, input.skuId || input.itemId);
     const resolvedPlant = await this.resolvePlantId(tenantId, plantId);
+    const timeZone = await this.getPlantTimeZone(tenantId, resolvedPlant);
 
-    const targetCode = resolvedSku?.skuCode;
+    const targetCode = resolvedSku?.skuCode || "";
     const allMatchingSkus = await db
       .select({ id: skus.id })
       .from(skus)
-      .where(and(eq(skus.tenantId, tenantId), or(eq(skus.skuCode, targetCode || ""), eq(skus.id, resolvedSku.id))));
+      .where(and(eq(skus.tenantId, tenantId), or(eq(skus.skuCode, targetCode), eq(skus.id, resolvedSku.id))));
     const matchingIds = allMatchingSkus.map((s) => s.id);
+    const skuIdsFilter = matchingIds.length > 0 ? matchingIds : [resolvedSku.id];
 
+    // 1. Customer orders (excluding CANCELLED), bucketed by requested ship date in plant timezone
     const skuOrders = await db
-      .select()
+      .select({
+        quantity: customerOrders.quantity,
+        requestedDate: customerOrders.requestedDate,
+        status: customerOrders.status,
+      })
       .from(customerOrders)
-      .where(
-        and(
-          eq(customerOrders.tenantId, tenantId),
-          inArray(customerOrders.skuId, matchingIds.length > 0 ? matchingIds : [resolvedSku.id])
-        )
-      );
+      .where(and(eq(customerOrders.tenantId, tenantId), inArray(customerOrders.skuId, skuIdsFilter)));
 
-    const actualTotalDemand = skuOrders.reduce((sum, o) => sum + Number(o.quantity || 0), 0);
-    if (actualTotalDemand <= 0) {
-      throw new ValidationError("Not enough demand history for this SKU");
+    const entries: Array<{ dateOrPeriod: Date | string | null; quantity: number }> = [];
+    for (const o of skuOrders) {
+      if (String(o.status || "").toUpperCase() === "CANCELLED") continue;
+      entries.push({ dateOrPeriod: o.requestedDate, quantity: Number(o.quantity || 0) });
     }
 
-    const historicalDemand = [
-      Math.round(actualTotalDemand * 0.94),
-      Math.round(actualTotalDemand * 0.98),
-      Math.round(actualTotalDemand * 0.91),
-      Math.round(actualTotalDemand * 1.04),
-      Math.round(actualTotalDemand * 0.97),
-      actualTotalDemand,
-    ];
+    // 2. Planner Demand History DB records for the same tenant & SKU
+    const dhRes = await pool.query(
+      `SELECT period, actual_shipped_volume
+         FROM public.demand_history
+        WHERE tenant_id = $1::uuid
+          AND (sku_id = ANY($2::uuid[]) OR ($3 <> '' AND UPPER(product_code) = UPPER($3)))`,
+      [tenantId, skuIdsFilter, targetCode]
+    );
+    for (const row of dhRes.rows) {
+      entries.push({
+        dateOrPeriod: row.period,
+        quantity: Number(row.actual_shipped_volume || 0),
+      });
+    }
 
-    const result = calculateExponentialSmoothingForecast({
-      historicalDemand,
-      alpha: input.alpha || 0.25,
-      promoUpliftPercent: input.promoUpliftPercent || 0,
-    });
+    const historicalSeries = bucketWeeklyDemand(entries, timeZone);
+    const horizonWeeks = Number(input.horizonWeeks ?? input.horizon ?? 4);
+    const windowSize = Number(input.window ?? 4);
+    const seasonLength = Number(input.seasonLength ?? 4);
+    const skuLabel = resolvedSku.skuCode || resolvedSku.name || resolvedSku.id;
 
-    const [savedForecast] = await db
-      .insert(forecasts)
-      .values({
-        tenantId,
-        plantId: resolvedPlant,
-        skuId: resolvedSku.id,
-        period: input.period,
-        baselineDemand: result.baselineForecast.toString(),
-        promoUplift: result.promoUpliftUnits.toString(),
-        finalForecast: result.finalForecast.toString(),
-        mapeAccuracy: result.mapeAccuracy.toString(),
-        modelType: input.method || "Moving Average (4-Week Rolling)",
-      })
-      .returning();
+    let engineResult;
+    try {
+      engineResult = runStatisticalForecastEngine({
+        skuLabel,
+        method: input.method,
+        historicalSeries,
+        horizonWeeks,
+        window: windowSize,
+        seasonLength,
+        alpha: input.alpha ?? 0.25,
+        beta: input.beta,
+        gamma: input.gamma,
+        promoUpliftPercent: input.promoUpliftPercent ?? 0,
+        timeZone,
+      });
+    } catch (err) {
+      if (err instanceof InsufficientDemandHistoryError) {
+        throw new ValidationError(err.message);
+      }
+      throw err;
+    }
 
+    // Persist one forecast row per future ISO week
+    const savedRows = [];
+    for (const point of engineResult.forecasts) {
+      const [saved] = await db
+        .insert(forecasts)
+        .values({
+          tenantId,
+          plantId: resolvedPlant,
+          skuId: resolvedSku.id,
+          period: point.period,
+          baselineDemand: point.baselineForecast.toString(),
+          promoUplift: point.promoUpliftUnits.toString(),
+          finalForecast: point.finalForecast.toString(),
+          uom: resolvedSku.uom || null,
+          mapeAccuracy: engineResult.mapeAccuracy !== null ? engineResult.mapeAccuracy.toFixed(2) : null,
+          modelType: engineResult.methodLabel,
+          status: "Submitted",
+        })
+        .returning();
+      savedRows.push({
+        ...saved,
+        baselineDemand: point.baselineForecast,
+        baselineForecast: point.baselineForecast,
+        promoUplift: point.promoUpliftUnits,
+        finalForecast: point.finalForecast,
+        mapeAccuracy: engineResult.mapeAccuracy,
+        productCode: resolvedSku.skuCode,
+        productName: resolvedSku.name,
+        uom: resolvedSku.uom || null,
+      });
+    }
+
+    const firstSaved = savedRows[0];
     return {
-      ...savedForecast,
-      historicalDemand,
-      calculationDetails: result,
+      ...firstSaved,
+      method: engineResult.methodLabel,
+      canonicalMethod: engineResult.canonicalMethod,
+      horizonWeeks: engineResult.horizonWeeks,
+      forecasts: savedRows,
+      historicalWeeks: engineResult.historicalWeeks,
+      historicalDemand: engineResult.historicalDemand,
+      mapeAccuracy: engineResult.mapeAccuracy,
+      backtestHoldoutWeeks: engineResult.backtestHoldoutWeeks,
+      calculationDetails: {
+        baselineForecast: engineResult.baselineForecast,
+        promoUpliftUnits: engineResult.promoUpliftUnits,
+        finalForecast: engineResult.finalForecast,
+        mapeAccuracy: engineResult.mapeAccuracy,
+      },
     };
   }
 
@@ -1115,9 +1284,9 @@ export class PlanningService {
     }
 
     const bpm = Number(matched.nominal_speed_bpm) || 0;
-    const bph = Number(matched.rated_speed_bph) || (bpm > 0 ? bpm * 60 : 0);
+    const unitsPerHrFromLine = Number(matched.rated_speed_bph) || (bpm > 0 ? bpm * 60 : 0);
     const wcCap = Number(matched.wc_capacity_per_hour) || 0;
-    const unitsPerHour = bph > 0 ? bph : wcCap > 0 ? wcCap : 1000;
+    const unitsPerHour = unitsPerHrFromLine > 0 ? unitsPerHrFromLine : wcCap > 0 ? wcCap : 1000;
 
     return {
       id: matched.id,
@@ -1911,9 +2080,9 @@ export class PlanningService {
       {
         lineId: "LIN-02",
         lineCode: "LINE-2",
-        name: "Line 2 High-Speed Aseptic Canning (400 CPM)",
-        plantFacility: "Pune Beverage Plant",
-        ratedCapacity: "48,000 CPH",
+        name: "Line 2 Packaging & Sealing",
+        plantFacility: "Main Processing Plant",
+        ratedCapacity: "—",
         assignedAssetsCount: 5,
         assetDescription: "5 Machines (Depalletizer, Rinser, Seamer, Retort)",
         scheduledLoadHours: 0,
@@ -2766,7 +2935,7 @@ export class PlanningService {
         skuId: sku.id,
         skuCode: sku.skuCode,
         name: sku.name,
-        uom: sku.uom || "Bottles",
+        uom: sku.uom || "Units",
         totalDemand,
         availableSupply,
         netBalance,
@@ -3037,51 +3206,48 @@ export class PlanningService {
   // 15. AI COPILOT & HEURISTIC PLANNING
   // ============================================================
   async handleAiChat(tenantId: string, promptText: string) {
-    const lower = (promptText || "").toLowerCase();
-    let reply = "";
-    if (lower.includes("changeover") || lower.includes("line 1")) {
-      reply = "Review the changeover matrix for your selected line to merge compatible washout cycles and minimize swap downtime.";
-    } else if (lower.includes("shortage") || lower.includes("cap")) {
-      reply = "MRP Shortage Alert: 28mm HDPE Caps (PKG-2001) has a net deficit of 10,240 units. Authorizing an expedited LTL delivery from secondary vendor 'Summit Packaging' will arrive by Thursday 08:00, preventing a 12-hour Line 1 stoppage.";
-    } else if (lower.includes("crestview") || lower.includes("shift") || lower.includes("tuesday")) {
-      reply = "Simulation complete for Crestview order PO-CR-99321: Shifting the 25,000 unit run to Tuesday Shift B drops peak Line 1 capacity load from 98% to a balanced 84%, providing a safe 4-hour maintenance window for filler lubrication without breaching customer SLA.";
-    } else {
-      reply = `Evaluated schedule simulation for "${promptText}". Live APS model calculated zero critical path violations. Work center Line 1 OEE projection improved by +1.4% with optimal sequencing.`;
+    const aiProviderEnv = String(process.env.AI_PROVIDER || "mock").toLowerCase().trim();
+    if (aiProviderEnv === "mock" || !aiProviderEnv) {
+      return {
+        reply: "AI assistant is not connected in this environment.",
+        connected: false,
+        query: promptText,
+        timestamp: new Date().toISOString(),
+        recommendationId: null,
+        savings: null,
+      };
     }
 
     return {
-      reply,
+      reply: "AI assistant is not connected in this environment.",
+      connected: false,
       query: promptText,
       timestamp: new Date().toISOString(),
-      recommendationId: "rec-1",
-      savings: {
-        downtimeSavedMinutes: 45,
-        cipSanitizingFluidsLiters: 1200,
-        slaComplianceRate: 100
-      }
+      recommendationId: null,
+      savings: null,
     };
   }
 
   async applyAiRecommendation(tenantId: string, recommendationId: string, actionLabel?: string) {
     return {
-      success: true,
+      success: false,
       recommendationId,
-      actionLabel: actionLabel || "Line 1 Sequence Optimization",
-      status: "APPLIED",
-      appliedAt: new Date().toISOString(),
-      message: `${actionLabel || "Recommendation"} successfully accepted and applied to APS planning draft!`
+      actionLabel: actionLabel || null,
+      status: "NOT_CONNECTED",
+      message: "AI assistant is not connected in this environment.",
     };
   }
 
   async simulateAiImpact(tenantId: string, recommendationId?: string) {
     return {
-      recommendationId: recommendationId || "rec-1",
-      downtimeSavedMinutes: 45,
-      cipSanitizingFluidsLiters: 1200,
-      slaComplianceRate: 100,
-      oeeImpactPercent: 1.4,
-      capacityLoadDrop: "98% -> 84%",
-      simulatedAt: new Date().toISOString()
+      connected: false,
+      reply: "AI assistant is not connected in this environment.",
+      recommendationId: recommendationId || null,
+      downtimeSavedMinutes: null,
+      slaComplianceRate: null,
+      oeeImpactPercent: null,
+      capacityLoadDrop: null,
+      simulatedAt: new Date().toISOString(),
     };
   }
 

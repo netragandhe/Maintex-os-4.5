@@ -515,7 +515,7 @@ export function UOMPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Case of 24 Cans / Bottles"
+                  placeholder="e.g. Case of 24 Units"
                   value={newUOM.name}
                   onChange={(e) => setNewUOM({ ...newUOM, name: e.target.value })}
                   className="form-input"

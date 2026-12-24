@@ -170,7 +170,7 @@ export function TroubleshootingWizard() {
       problemSymptom: symptom,
       symptom,
       assetId: selectedAssetId,
-      assetType: "Packaging & Bottling / Rotary Filler",
+      assetType: "Packaging / Rotary Filler",
       applicableMachines: [selectedAssetId],
       failureCode: selectedFailureCode || "MEC-004",
       failureCategory: failureCodes?.find((f) => f.code === selectedFailureCode)?.category || "Mechanical",

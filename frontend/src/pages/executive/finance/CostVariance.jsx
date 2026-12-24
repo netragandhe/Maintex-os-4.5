@@ -382,7 +382,7 @@ export function CostVariance() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "8px" }}>
               {[
                 { key: "blending", label: "Blending & Processing (Yield Loss)" },
-                { key: "filling", label: "Filling & Bottling (Nozzle Overfill)" },
+                { key: "filling", label: "Filling & Packaging (Portion Overfill)" },
                 { key: "packaging", label: "Packaging & Carton Wastage" },
                 { key: "labour", label: "Direct Labour & Shift Overtime" }
               ].map((c) => (

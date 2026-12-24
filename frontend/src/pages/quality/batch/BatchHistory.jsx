@@ -155,7 +155,7 @@ export function BatchHistory() {
           <Search size={18} color="#6B5B4E" />
           <input 
             type="text" 
-            placeholder="Search by batch ID, recipe formula, bottling line..." 
+            placeholder="Search by batch ID, recipe formula, processing line..." 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{ border: "none", background: "transparent", outline: "none", width: "100%", fontSize: "13px", color: "#2B1D11" }}

@@ -457,7 +457,7 @@ export function AllergenChecks() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Atlas Orange Juice Run (Allergen: Soy free)"
+                  placeholder="e.g. Ground Beef Production Run (Allergen: Soy-free)"
                   value={newAuditData.name}
                   onChange={(e) => setNewAuditData({ ...newAuditData, name: e.target.value })}
                   style={{
@@ -498,7 +498,7 @@ export function AllergenChecks() {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Line 1 Aseptic Bottling"
+                    placeholder="e.g. Line 1 High-Care Processing"
                     value={newAuditData.line}
                     onChange={(e) => setNewAuditData({ ...newAuditData, line: e.target.value })}
                     style={{

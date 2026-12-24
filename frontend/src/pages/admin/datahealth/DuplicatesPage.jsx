@@ -421,7 +421,7 @@ export function DuplicatesPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. ING-9004 (Liquid Cane Sugar 67 Bx)"
+                  placeholder="e.g. ING-9004 (Ground Beef Trim 70/30)"
                   value={newDuplicate.duplicateRecord}
                   onChange={(e) => setNewDuplicate({ ...newDuplicate, duplicateRecord: e.target.value })}
                   className="form-input"

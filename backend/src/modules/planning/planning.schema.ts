@@ -84,7 +84,7 @@ export const updateCustomerOrderSchema = z.object({
 export type UpdateCustomerOrderInput = z.infer<typeof updateCustomerOrderSchema>;
 
 export const createForecastSchema = z.object({
-  period: z.string().default("2026-W36"),
+  period: z.string().trim().optional(),
   skuId: z.string().optional(),
   itemId: z.string().optional(),
   productCode: z.string().optional(),
@@ -144,10 +144,16 @@ export type UpdateForecastInput = z.infer<typeof updateForecastSchema>;
 export const runForecastSchema = z.object({
   skuId: z.string().optional(),
   itemId: z.string().optional(),
-  period: z.string().default("2026-W36"),
+  period: z.string().trim().optional(),
   alpha: z.coerce.number().min(0.01).max(1.0).default(0.25),
+  beta: z.coerce.number().min(0.01).max(1.0).optional(),
+  gamma: z.coerce.number().min(0.01).max(1.0).optional(),
   promoUpliftPercent: nonNegativeQty("Promo Uplift Percent").max(500).default(0),
   method: z.string().optional(),
+  horizonWeeks: z.coerce.number().int().min(1).max(52).optional(),
+  horizon: z.coerce.number().int().min(1).max(52).optional(),
+  window: z.coerce.number().int().min(1).max(52).optional(),
+  seasonLength: z.coerce.number().int().min(2).max(52).optional(),
 });
 
 export type RunForecastInput = z.infer<typeof runForecastSchema>;

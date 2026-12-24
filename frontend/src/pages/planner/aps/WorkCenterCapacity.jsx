@@ -127,7 +127,7 @@ export function WorkCenterCapacity() {
         <StatCard
           title="Avg Rated Speed"
           value="45,000"
-          unit="Bottles/Hour Rating"
+          unit="Units/Hour Rating"
           icon={TrendingUp}
           colorVariant="emerald"
         />

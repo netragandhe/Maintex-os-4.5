@@ -1026,7 +1026,7 @@ export function Workforce() {
                   value={Array.isArray(editEmployee.skills) ? editEmployee.skills.join(", ") : (editEmployee.skills || "")}
                   onChange={(e) => setEditEmployee({ ...editEmployee, skills: e.target.value })}
                   className="input-field"
-                  placeholder="e.g. Aseptic Filling, Capper HMI"
+                  placeholder="e.g. High-Care Processing, Packaging HMI"
                 />
               </div>
             </div>
@@ -1451,7 +1451,7 @@ export function Workforce() {
                 value={newEmployee.skills}
                 onChange={(e) => setNewEmployee({ ...newEmployee, skills: e.target.value })}
                 className="input-field"
-                placeholder="e.g. Aseptic Filling Level 4"
+                placeholder="e.g. Food Safety Level 4"
                 required
               />
             </div>

@@ -272,7 +272,7 @@ export function PMChecklistList() {
                     onChange={(e) => setNewTemplate({ ...newTemplate, applicableAsset: e.target.value })}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="Rotary Bottling Filler (Aseptic)">Rotary Bottling Filler (Aseptic)</option>
+                    <option value="Rotary Bottling Filler (Aseptic)">Rotary Packaging Line Filler</option>
                     <option value="HTST Flash Pasteurizer">HTST Flash Pasteurizer</option>
                     <option value="Induction Cap Sealer">Induction Cap Sealer</option>
                     <option value="Sleeve Rotary Labeler">Sleeve Rotary Labeler</option>

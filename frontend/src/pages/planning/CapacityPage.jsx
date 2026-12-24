@@ -20,9 +20,9 @@ export function CapacityPage() {
   const { addToast } = useApp();
 
   const linesCapacity = [
-    { line: "Line 1 — Aseptic Bottling", availableHours: 120, plannedHours: 106, utilPercent: 88.3, status: "Healthy" },
+    { line: "Line 1 - Processing Line", availableHours: 120, plannedHours: 106, utilPercent: 88.3, status: "Healthy" },
     { line: "Line 2 — Formulation & Pasteurization", availableHours: 120, plannedHours: 89, utilPercent: 74.2, status: "Available" },
-    { line: "Line 3 — Canning & Seamer Line", availableHours: 120, plannedHours: 110, utilPercent: 91.6, status: "Near Capacity" }
+    { line: "Line 3 - Packaging Line", availableHours: 120, plannedHours: 110, utilPercent: 91.6, status: "Near Capacity" }
   ];
 
   return (
@@ -56,7 +56,7 @@ export function CapacityPage() {
           title="Highest Utilized Line"
           value="91.6%"
           unit="Line 3"
-          trend={{ value: "Canning line near threshold", isPositive: false, text: "" }}
+          trend={{ value: "Packaging line near threshold", isPositive: false, text: "" }}
           icon={AlertTriangle}
           colorVariant="amber"
         />

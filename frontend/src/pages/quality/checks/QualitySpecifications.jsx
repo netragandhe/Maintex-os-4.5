@@ -25,7 +25,7 @@ export function QualitySpecifications() {
   const [isLoading, setIsLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [paramName, setParamName] = useState("");
-  const [skuTarget, setSkuTarget] = useState("All Bottling Lines");
+  const [skuTarget, setSkuTarget] = useState("All Processing Lines");
   const [rangeVal, setRangeVal] = useState("");
   const [isCcp, setIsCcp] = useState("No");
 
