@@ -1,46 +1,102 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Boxes,
-  Search,
-  CheckCircle2,
   AlertTriangle,
   Download,
-  Building2,
   PackageCheck,
-  Truck,
   Factory,
-  FileCheck,
   ShieldCheck,
-  RotateCcw
 } from "lucide-react";
 import { Card } from "../../components/common/Card";
 import { StatCard } from "../../components/common/StatCard";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { TraceabilityNodeGraph } from "../../components/charts/TraceabilityNodeGraph";
-import { TRACEABILITY_RECORDS } from "../../data/mockTraceability";
 import { useApp } from "../../context/AppContext";
 import traceabilityService from "../../services/traceabilityService";
+import warehouseService from "../../services/warehouseService";
+
+const extractApiError = (err, fallback) => {
+  const data = err?.response?.data || err?.data;
+  return (
+    data?.error?.message ||
+    data?.message ||
+    (typeof data?.error === "string" ? data.error : null) ||
+    err?.message ||
+    fallback
+  );
+};
 
 export function Batch360Traceability() {
   const { addToast } = useApp();
-  const batchKeys = Object.keys(TRACEABILITY_RECORDS);
-  const [selectedBatchId, setSelectedBatchId] = useState(batchKeys[0] || "");
+  const [batchesList, setBatchesList] = useState([]);
+  const [selectedBatchId, setSelectedBatchId] = useState("");
+  const [currentRecord, setCurrentRecord] = useState(null);
   const [activeDirection, setActiveDirection] = useState("forward"); // forward | backward
-  const [isRecallSimOpen, setIsRecallSimOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [recallResult, setRecallResult] = useState(null);
 
-  const currentRecord = selectedBatchId ? TRACEABILITY_RECORDS[selectedBatchId] : null;
+  const loadGenealogy = useCallback(async (batchNumber) => {
+    if (!batchNumber) {
+      setCurrentRecord(null);
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await traceabilityService.getGenealogy(batchNumber);
+      const data = res?.data?.data || res?.data || res;
+      setCurrentRecord(data || null);
+    } catch (err) {
+      setCurrentRecord(null);
+      addToast(extractApiError(err, `Could not load genealogy for ${batchNumber}`), "error");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [addToast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    warehouseService.getTraceability()
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data?.data || res?.data || res;
+        const list = Array.isArray(data?.batches) ? data.batches : [];
+        setBatchesList(list);
+        if (list.length > 0) {
+          const initialBatch = list[0].batchNumber;
+          setSelectedBatchId(initialBatch);
+          loadGenealogy(initialBatch);
+        } else {
+          setSelectedBatchId("");
+          setCurrentRecord(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setBatchesList([]);
+          setCurrentRecord(null);
+          addToast(extractApiError(err, "Failed to load tenant batches for traceability."), "error");
+        }
+      });
+    return () => { cancelled = true; };
+  }, [addToast, loadGenealogy]);
 
   const handleSimulateRecall = async () => {
     if (!selectedBatchId) return;
     try {
-      await traceabilityService.simulateRecall(selectedBatchId);
-      addToast(`Mock Recall Simulation: 100% of affected lots identified for ${selectedBatchId} and logged in PostgreSQL.`, "warning");
+      const res = await traceabilityService.simulateRecall(selectedBatchId, `360 Recall Simulation for ${selectedBatchId}`);
+      const data = res?.data?.data || res?.data || res;
+      setRecallResult(data || null);
+      addToast(`Recall simulation persisted (${data?.recallCode || selectedBatchId}).`, "warning");
     } catch (err) {
-      addToast(`Mock Recall Simulation offline: ${err.message}`, "warning");
+      setRecallResult(null);
+      addToast(extractApiError(err, "Failed to execute recall simulation."), "error");
     }
-    setIsRecallSimOpen(true);
   };
+
+  const rawStages = currentRecord?.traceabilityGraph?.forwardTree || [];
+  const displayedStages = activeDirection === "backward" ? [...rawStages].reverse() : rawStages;
+  const batchMeta = currentRecord?.batch || null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -51,10 +107,10 @@ export function Batch360Traceability() {
             <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)" }}>
               Batch 360° End-to-End Traceability
             </h1>
-            <Badge variant="emerald">Multi-Tier Chain of Custody</Badge>
+            <Badge variant="emerald">Live Tenant Chain of Custody</Badge>
           </div>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-            Forward and backward genealogical trace from supplier farm lots through processing CCPs to customer store shelves.
+            Forward and backward genealogical trace from supplier raw lots through processing CCPs to customer shipments.
           </p>
         </div>
 
@@ -62,7 +118,7 @@ export function Batch360Traceability() {
           <Button variant="danger" icon={AlertTriangle} onClick={handleSimulateRecall} disabled={!currentRecord}>
             Simulate Mock Recall
           </Button>
-          <Button variant="secondary" icon={Download} onClick={() => addToast("Exporting FDA / FSMA 204 Regulatory Traceability Report (PDF)...")} disabled={!currentRecord}>
+          <Button variant="secondary" icon={Download} onClick={() => addToast("Exporting FDA / FSMA 204 Regulatory Traceability Report...")} disabled={!currentRecord}>
             Export Audit Tree
           </Button>
         </div>
@@ -78,13 +134,17 @@ export function Batch360Traceability() {
               style={{ width: "auto", height: "36px", fontSize: "13px", fontFamily: "var(--font-mono)", fontWeight: 700, border: "1px solid var(--border-active)" }}
               value={selectedBatchId}
               onChange={(e) => {
-                setSelectedBatchId(e.target.value);
-                if (e.target.value) addToast(`Loaded Genealogical Trace Tree for ${e.target.value}`);
+                const next = e.target.value;
+                setSelectedBatchId(next);
+                setRecallResult(null);
+                if (next) loadGenealogy(next);
               }}
             >
-              {batchKeys.length > 0 ? (
-                batchKeys.map((k) => (
-                  <option key={k} value={k}>{k} {TRACEABILITY_RECORDS[k]?.productName ? `(${TRACEABILITY_RECORDS[k].productName})` : ""}</option>
+              {batchesList.length > 0 ? (
+                batchesList.map((b) => (
+                  <option key={b.id || b.batchNumber} value={b.batchNumber}>
+                    {b.batchNumber} {b.skuName ? `(${b.skuName})` : ""}
+                  </option>
                 ))
               ) : (
                 <option value="">No Batches Recorded</option>
@@ -127,7 +187,11 @@ export function Batch360Traceability() {
         </div>
       </Card>
 
-      {!currentRecord ? (
+      {isLoading ? (
+        <Card style={{ padding: "48px 24px", textAlign: "center" }}>
+          <p style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Loading live traceability chain from database...</p>
+        </Card>
+      ) : !currentRecord || !batchMeta ? (
         <Card style={{ padding: "48px 24px", textAlign: "center" }}>
           <Boxes size={48} style={{ color: "var(--text-muted)", margin: "0 auto 16px" }} />
           <h3 style={{ fontSize: "16px", fontWeight: 700, color: "var(--text-primary)" }}>No Traceability Records Available</h3>
@@ -141,60 +205,59 @@ export function Batch360Traceability() {
           <div className="grid-4">
             <StatCard
               title="Product Code"
-              value={currentRecord.sku || "—"}
+              value={batchMeta.skuCode || "—"}
               unit=""
-              trend={{ value: currentRecord.productName || "—", isPositive: true, text: "SKU" }}
+              trend={{ value: batchMeta.productName || "—", isPositive: true, text: "SKU" }}
               icon={Boxes}
               colorVariant="blue"
             />
             <StatCard
-              title="Manufacturing Bay"
-              value={currentRecord.line || "—"}
+              title="Production Order"
+              value={batchMeta.productionOrder?.orderNumber || "—"}
               unit=""
-              trend={{ value: currentRecord.plant || "—", isPositive: true, text: "facility" }}
+              trend={{ value: batchMeta.tankNumber || "Processing", isPositive: true, text: "order" }}
               icon={Factory}
               colorVariant="cyan"
             />
             <StatCard
-              title="Production Volume"
-              value={currentRecord.totalUnits ? currentRecord.totalUnits.toLocaleString() : "0"}
-              unit="units"
-              trend={{ value: "Live Batches", isPositive: true, text: "sealed" }}
+              title="Target Volume"
+              value={batchMeta.targetVolume ? Number(batchMeta.targetVolume).toLocaleString() : "0"}
+              unit={batchMeta.uom || ""}
+              trend={{ value: batchMeta.status || "PLANNED", isPositive: !batchMeta.isQuarantined, text: "status" }}
               icon={PackageCheck}
               colorVariant="emerald"
             />
             <StatCard
-              title="Regulatory Compliance"
-              value="100%"
-              unit="FSMA 204"
-              trend={{ value: "0 Trace Gaps", isPositive: true, text: "verified" }}
+              title="Linked Shipments"
+              value={String((currentRecord.traceabilityGraph?.shipments || []).length)}
+              unit="shipments"
+              trend={{ value: batchMeta.isQuarantined ? "On Hold" : "Traceable", isPositive: !batchMeta.isQuarantined, text: "DB live" }}
               icon={ShieldCheck}
-              colorVariant="emerald"
+              colorVariant={batchMeta.isQuarantined ? "amber" : "emerald"}
             />
           </div>
 
           {/* Interactive Traceability Tree Graph */}
           <Card>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" , flexWrap: "wrap", gap: "10px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "10px" }}>
               <div>
                 <h3 style={{ fontSize: "16px", fontWeight: 700, color: "var(--text-primary)" }}>
                   Genealogical Node Network Graph: {selectedBatchId}
                 </h3>
                 <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                  Click on any node in the chain to inspect certificates, process telemetry, and shipping waybills
+                  Live database chain linking inputs, production order, quality holds/CCPs, finished goods, and shipments
                 </p>
               </div>
-              <Badge variant="cyan">6 Stage Verification Chain</Badge>
+              <Badge variant="cyan">{displayedStages.length} Stage Verification Chain</Badge>
             </div>
 
-            <TraceabilityNodeGraph stages={currentRecord.traceabilityGraph?.forwardTree || []} />
+            <TraceabilityNodeGraph stages={displayedStages} />
           </Card>
         </>
       )}
 
-
-      {/* Mock Recall Simulator Result Banner */}
-      {isRecallSimOpen && (
+      {/* Persisted Recall Simulation Result Banner */}
+      {recallResult && (
         <Card style={{ backgroundColor: "rgba(239, 68, 68, 0.1)", border: "1px solid #EF4444" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -202,22 +265,17 @@ export function Batch360Traceability() {
                 <AlertTriangle size={22} />
               </div>
               <div>
-                <h4 style={{ fontSize: "15px", fontWeight: 700, color: "#FFFFFF" }}>
-                  MOCK RECALL DRILL EXECUTION COMPLETED (Grade A+)
+                <h4 style={{ fontSize: "15px", fontWeight: 700, color: "#991B1B" }}>
+                  RECALL SIMULATION LOGGED ({recallResult.recallCode})
                 </h4>
-                <p style={{ fontSize: "12px", color: "#FCA5A5", marginTop: "2px" }}>
-                  Affected Product: {currentRecord.productName} • 24,000 Units • 2 DC Destinations (Oakridge Fresh Regional DC, Pinnacle Metro DC)
+                <p style={{ fontSize: "12px", color: "#7F1D1D", marginTop: "2px" }}>
+                  Target: {recallResult.targetLotNumber} • Affected Volume: {recallResult.impactSummary?.totalAffectedUnits ?? 0} {recallResult.impactSummary?.uom || ""} • Shipments Impacted: {(recallResult.impactSummary?.customerShipmentsImpacted || []).length}
                 </p>
-                <div style={{ display: "flex", gap: "16px", marginTop: "8px", fontSize: "11px", color: "#FFFFFF" }}>
-                  <span>Time to 100% Traceability: <strong>4.2 seconds</strong></span>
-                  <span>Affected Pallet IDs: <strong>PLT-904-01 to PLT-904-12</strong></span>
-                  <span>Regulatory SLA: <strong>&lt; 2 hours (Exceeded)</strong></span>
-                </div>
               </div>
             </div>
 
-            <Button variant="secondary" size="sm" onClick={() => setIsRecallSimOpen(false)}>
-              Dismiss Drill
+            <Button variant="secondary" size="sm" onClick={() => setRecallResult(null)}>
+              Dismiss
             </Button>
           </div>
         </Card>

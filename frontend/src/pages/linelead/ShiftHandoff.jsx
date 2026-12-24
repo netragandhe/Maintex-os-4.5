@@ -8,7 +8,19 @@ import { useProduction } from "../../context/ProductionContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import masterDataService from "../../services/masterDataService";
+import productionService from "../../services/productionService";
 import { normalizeShiftsResponse, getNextShiftInfo } from "../../utils/shiftHelper";
+
+const extractApiError = (err, fallback) => {
+  const data = err?.response?.data || err?.data;
+  return (
+    data?.error?.message ||
+    data?.message ||
+    (typeof data?.error === "string" ? data.error : null) ||
+    err?.message ||
+    fallback
+  );
+};
 
 export function ShiftHandoff() {
   const { shiftHandoffs, addShiftHandoff } = useProduction();
@@ -25,8 +37,24 @@ export function ShiftHandoff() {
 
   const [isSignModalOpen, setIsSignModalOpen] = useState(false);
   const [leadPin, setLeadPin] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [logs, setLogs] = useState([]);
+
+  const loadHandoffHistory = () => {
+    productionService.getShiftHandoffs()
+      .then((res) => {
+        const list = res?.data?.data || res?.data || res;
+        if (Array.isArray(list)) {
+          setLogs(list);
+        }
+      })
+      .catch(() => {
+        setLogs(Array.isArray(shiftHandoffs) ? shiftHandoffs : []);
+      });
+  };
 
   useEffect(() => {
+    loadHandoffHistory();
     masterDataService.getShifts()
       .then((res) => {
         const normalized = normalizeShiftsResponse(res);
@@ -51,7 +79,19 @@ export function ShiftHandoff() {
 
   const handleOpenSignModal = (e) => {
     e.preventDefault();
-    if (!notes) {
+    if (!shiftFrom || !shiftTo) {
+      addToast("Please select both outgoing and incoming shifts.", "warning");
+      return;
+    }
+    if (shiftFrom === shiftTo) {
+      addToast("Incoming shift must be different from the outgoing shift.", "warning");
+      return;
+    }
+    if (!incomingOp.trim()) {
+      addToast("Please enter the incoming shift lead name.", "warning");
+      return;
+    }
+    if (!notes.trim()) {
       addToast("Please enter shift performance notes before signing off.", "warning");
       return;
     }
@@ -60,23 +100,33 @@ export function ShiftHandoff() {
 
   const handleConfirmSignature = async (e) => {
     e.preventDefault();
-
+    const cleanPin = String(leadPin || "").trim();
+    if (cleanPin.length < 4) {
+      addToast("Please enter your 4+ digit Digital PIN to verify and lock this shift handoff.", "warning");
+      return;
+    }
+    setSubmitting(true);
     try {
-      await addShiftHandoff({
+      const saved = await addShiftHandoff({
         shiftFrom,
         shiftTo,
         handedOverBy: currentUserName,
-        receivedBy: incomingOp,
-        notes
+        receivedBy: incomingOp.trim(),
+        notes: notes.trim(),
+        pin: cleanPin,
+        requirePin: true,
       });
+      setLogs((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+      addToast(`Line Lead Shift handoff electronically signed & locked with PIN verification.`, "success");
+      setNotes("");
+      setLeadPin("");
+      setIsSignModalOpen(false);
+      loadHandoffHistory();
     } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || "Failed to save the shift handoff.", "error");
-      return;
+      addToast(extractApiError(err, "Failed to save the shift handoff."), "error");
+    } finally {
+      setSubmitting(false);
     }
-
-    addToast(`Line Lead Shift handoff electronically signed & locked with PIN verification.`, "success");
-    setNotes("");
-    setIsSignModalOpen(false);
   };
 
   return (
@@ -183,7 +233,11 @@ export function ShiftHandoff() {
           Line Handoff Logs History & Audit Trail
         </h3>
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {shiftHandoffs.map((ho) => (
+          {(logs.length > 0 ? logs : shiftHandoffs).length === 0 ? (
+            <div style={{ padding: "16px", textAlign: "center", fontSize: "13px", color: "var(--text-secondary)" }}>
+              No shift handoff records logged yet.
+            </div>
+          ) : (logs.length > 0 ? logs : shiftHandoffs).map((ho) => (
             <div
               key={ho.id}
               style={{
@@ -231,8 +285,8 @@ export function ShiftHandoff() {
             <Button variant="secondary" onClick={() => setIsSignModalOpen(false)}>
               Cancel
             </Button>
-            <Button variant="success" icon={ShieldCheck} onClick={handleConfirmSignature}>
-              Confirm Electronic Signature
+            <Button variant="success" icon={ShieldCheck} onClick={handleConfirmSignature} disabled={submitting}>
+              {submitting ? "Verifying & Signing..." : "Confirm Electronic Signature"}
             </Button>
           </>
         }

@@ -40,6 +40,7 @@ export async function masterDataRoutes(fastify: FastifyInstance) {
 
   // 1. Companies & Legal Entities
   fastify.get("/companies", { schema: { tags: ["Master Data"], summary: "List Enterprise Companies & Legal Entities" } }, masterDataController.getCompanies.bind(masterDataController));
+  fastify.get("/companies/:id", { schema: { tags: ["Master Data"], summary: "Get Enterprise Company by ID (Tenant Scoped)" } }, masterDataController.getCompanyById.bind(masterDataController));
   fastify.post("/companies", { schema: { tags: ["Master Data"], summary: "Register New Legal Corporate Entity" } }, masterDataController.createCompany.bind(masterDataController));
   fastify.put("/companies/:id", { schema: { tags: ["Master Data"], summary: "Update Corporate Legal Entity" } }, masterDataController.updateCompany.bind(masterDataController));
   fastify.delete("/companies/:id", { schema: { tags: ["Master Data"], summary: "Remove Corporate Legal Entity" } }, masterDataController.deleteCompany.bind(masterDataController));
@@ -64,6 +65,7 @@ export async function masterDataRoutes(fastify: FastifyInstance) {
 
   // 4. Production Lines
   fastify.get("/lines", { schema: { tags: ["Master Data"], summary: "List Manufacturing Production Lines" } }, masterDataController.getLines.bind(masterDataController));
+  fastify.get("/lines/:id", { schema: { tags: ["Master Data"], summary: "Get Manufacturing Production Line by ID (Tenant Scoped)" } }, masterDataController.getLineById.bind(masterDataController));
   fastify.post("/lines", { schema: { tags: ["Master Data"], summary: "Register New Production Line Cell" } }, masterDataController.createLine.bind(masterDataController));
   fastify.put("/lines/:id", { schema: { tags: ["Master Data"], summary: "Update Production Line Configuration" } }, masterDataController.updateLine.bind(masterDataController));
   fastify.delete("/lines/:id", { schema: { tags: ["Master Data"], summary: "Remove Production Line" } }, masterDataController.deleteLine.bind(masterDataController));
@@ -136,6 +138,7 @@ export async function masterDataRoutes(fastify: FastifyInstance) {
 
   // BOMs & Recipe Master
   fastify.get("/boms", { schema: { tags: ["Master Data"], summary: "List BOMs & Formulations" } }, masterDataController.getBoms.bind(masterDataController));
+  fastify.get("/boms/:id", { schema: { tags: ["Master Data"], summary: "Get BOM Recipe Formula by ID (Tenant Scoped)" } }, masterDataController.getBomById.bind(masterDataController));
   fastify.post("/boms", { schema: { tags: ["Master Data"], summary: "Create new BOM Recipe Formula" } }, masterDataController.createBom.bind(masterDataController));
   fastify.put("/boms/:id", { schema: { tags: ["Master Data"], summary: "Update BOM Recipe Formula" } }, masterDataController.updateBom.bind(masterDataController));
   fastify.delete("/boms/:id", { schema: { tags: ["Master Data"], summary: "Delete BOM Recipe Formula" } }, masterDataController.deleteBom.bind(masterDataController));

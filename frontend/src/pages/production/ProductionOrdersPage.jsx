@@ -49,7 +49,7 @@ export function ProductionOrdersPage() {
     updateProductionOrder
   } = useProduction();
 
-  const { companies = [], plants = [], skus = [], lines = [], uoms = [], boms = [] } = useMasterData();
+  const { companies = [], companiesLoaded = false, plants = [], skus = [], lines = [], uoms = [], boms = [] } = useMasterData();
   const [liveBoms, setLiveBoms] = useState([]);
   const [liveApsSchedules, setLiveApsSchedules] = useState([]);
   const { addToast } = useApp();
@@ -538,9 +538,48 @@ export function ProductionOrdersPage() {
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
 
+  const authorizedCompanies = useMemo(() => {
+    return (Array.isArray(companies) ? companies : []).filter((c) => c && c.id && c.id !== "CMP-01");
+  }, [companies]);
+
+  const getScopedCompanyStorageKey = useCallback(() => {
+    if (typeof window === "undefined") return null;
+    const tid = localStorage.getItem("maintenx_tenant_id");
+    return tid ? `mx_po_selected_company_${tid}` : null;
+  }, []);
+
+  const persistSelectedCompanyId = useCallback((companyId) => {
+    const key = getScopedCompanyStorageKey();
+    if (!key) return;
+    if (companyId) {
+      sessionStorage.setItem(key, String(companyId));
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  }, [getScopedCompanyStorageKey]);
+
+  const resolveAuthorizedCompanyId = useCallback((list, currentId = "") => {
+    if (!Array.isArray(list) || list.length === 0) return "";
+    const validIds = new Set(list.map((c) => String(c.id)));
+    if (currentId && validIds.has(String(currentId))) {
+      return String(currentId);
+    }
+    const key = getScopedCompanyStorageKey();
+    if (key) {
+      const saved = sessionStorage.getItem(key);
+      if (saved && validIds.has(String(saved))) {
+        return String(saved);
+      }
+    }
+    if (list.length === 1) {
+      return String(list[0].id);
+    }
+    return "";
+  }, [getScopedCompanyStorageKey]);
+
   const getInitialFormData = () => ({
     orderNumber: "",
-    companyId: companies.length === 1 ? companies[0].id : "",
+    companyId: resolveAuthorizedCompanyId(authorizedCompanies),
     plantId: plants[0]?.id || "",
     parentProductionOrderId: "",
     apsScheduleId: "",
@@ -579,10 +618,12 @@ export function ProductionOrdersPage() {
     notes: ""
   });
 
-  // Keep default companyId / plantId sync if master data loads later
+  // Keep default companyId / plantId strictly aligned with authorized tenant master data
   useEffect(() => {
-    if (!formData.companyId && companies.length === 1) {
-      setFormData((prev) => ({ ...prev, companyId: companies[0].id }));
+    const nextCompanyId = resolveAuthorizedCompanyId(authorizedCompanies, formData.companyId);
+    if (nextCompanyId !== formData.companyId) {
+      setFormData((prev) => ({ ...prev, companyId: nextCompanyId }));
+      persistSelectedCompanyId(nextCompanyId);
     }
     if (!formData.plantId && plants.length > 0) {
       setFormData((prev) => ({ ...prev, plantId: plants[0].id }));
@@ -618,7 +659,7 @@ export function ProductionOrdersPage() {
         }));
       }
     }
-  }, [companies, plants, skus, availableBoms, formData.orderType, formData.bomId]);
+  }, [authorizedCompanies, formData.companyId, resolveAuthorizedCompanyId, persistSelectedCompanyId, plants, skus, availableBoms, formData.orderType, formData.bomId]);
 
   const getTarget = (o) => Number(o?.targetQuantity ?? o?.quantity ?? o?.targetQty ?? 1) || 1;
 
@@ -1546,16 +1587,40 @@ export function ProductionOrdersPage() {
                   <select
                     className="form-select"
                     value={formData.companyId}
-                    onChange={(e) => setFormData({ ...formData, companyId: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData({ ...formData, companyId: val });
+                      persistSelectedCompanyId(val);
+                    }}
+                    disabled={companiesLoaded && authorizedCompanies.length === 0}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="">-- Default / Primary Company --</option>
-                    {companies.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name || c.code}
+                    {authorizedCompanies.length === 0 ? (
+                      <option value="">
+                        {companiesLoaded ? "-- No company assigned to your organization --" : "-- Loading authorized companies... --"}
                       </option>
-                    ))}
+                    ) : authorizedCompanies.length === 1 ? (
+                      authorizedCompanies.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name || c.code}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="">-- Select Authorized Company --</option>
+                        {authorizedCompanies.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name || c.code}
+                          </option>
+                        ))}
+                      </>
+                    )}
                   </select>
+                  {companiesLoaded && authorizedCompanies.length === 0 && (
+                    <p style={{ margin: "4px 0 0 0", fontSize: "11px", color: "#B45309" }}>
+                      No company record is assigned to your organization yet. No unrelated company has been selected.
+                    </p>
+                  )}
                 </div>
 
                 <div>

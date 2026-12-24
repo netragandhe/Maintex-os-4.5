@@ -47,11 +47,12 @@ export function ProductionOrders() {
 
   const [batchFormData, setBatchFormData] = useState({
     batchNumber: "",
+    productionOrderId: "",
     skuId: "",
     tankNumber: "",
     targetVolume: "",
     uom: "Liters",
-    recipeVersion: "R1 (Standard Blend)"
+    recipeVersion: "v1.0"
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -155,15 +156,30 @@ export function ProductionOrders() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const extractApiError = (err, fallback) => {
+    const data = err?.response?.data || err?.data;
+    return (
+      data?.error?.message ||
+      data?.message ||
+      (typeof data?.error === "string" ? data.error : null) ||
+      err?.message ||
+      fallback
+    );
+  };
+
   const handleCreateBatch = async (e) => {
     e.preventDefault();
+    if (!batchFormData.productionOrderId) {
+      addToast("Please select a Production Order for this batch.", "warning");
+      return;
+    }
     try {
       const res = await planningService.createProcessingBatch(batchFormData);
       addToast(res?.message || "Processing Batch created successfully in PostgreSQL DB!", "success");
       setIsBatchModalOpen(false);
       await fetchProcessingBatches();
     } catch (err) {
-      addToast(err?.message || "Failed to create processing batch.", "error");
+      addToast(extractApiError(err, "Failed to create processing batch."), "error");
     }
   };
 
@@ -180,7 +196,7 @@ export function ProductionOrders() {
       await fetchProcessingBatches();
       await fetchOrders();
     } catch (err) {
-      addToast("Failed to link batch.", "error");
+      addToast(extractApiError(err, "Failed to link batch."), "error");
     }
   };
 
@@ -826,6 +842,33 @@ export function ProductionOrders() {
               <button onClick={() => setIsBatchModalOpen(false)} style={{ border: "none", background: "none", cursor: "pointer" }}><X size={20} /></button>
             </div>
             <form onSubmit={handleCreateBatch} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div>
+                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Linked Production Order *</label>
+                <select
+                  className="form-select"
+                  value={batchFormData.productionOrderId}
+                  onChange={(e) => {
+                    const po = orders.find((o) => String(o.id) === String(e.target.value));
+                    setBatchFormData({
+                      ...batchFormData,
+                      productionOrderId: e.target.value,
+                      skuId: po?.skuId || batchFormData.skuId,
+                      uom: po?.uom || batchFormData.uom,
+                      targetVolume: batchFormData.targetVolume || (po?.targetQuantity ? Number(po.targetQuantity) : ""),
+                    });
+                  }}
+                  required
+                >
+                  <option value="">
+                    {orders.length > 0 ? "-- Select Production Order --" : "-- No Production Orders Available --"}
+                  </option>
+                  {orders.map((po) => (
+                    <option key={po.id} value={po.id}>
+                      {po.orderNumber} ({po.skuCode || po.productName || "SKU"} · {po.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Batch Number</label>
                 <input className="form-input" value={batchFormData.batchNumber} onChange={(e) => setBatchFormData({ ...batchFormData, batchNumber: e.target.value })} required />

@@ -199,12 +199,10 @@ export function MasterDataProvider({ children }) {
   const isTenantActive = Boolean(hasTenant || hasAuthToken);
   const tenantName = typeof window !== "undefined" ? (localStorage.getItem("maintenx_tenant_name") || "") : "";
 
-  const [companies, setCompanies] = useState(() => {
-    if (isTenantActive) {
-      return [{ id: "CMP-01", companyId: "CMP-01", name: tenantName || "Company", code: "CMP", status: "Active" }];
-    }
-    return INITIAL_COMPANIES;
-  });
+  // Tenant-scoped companies loaded strictly from authenticated GET /master-data/companies
+  // Never seed fake placeholder IDs (e.g. "CMP-01") or cross-tenant fallback records.
+  const [companies, setCompanies] = useState([]);
+  const [companiesLoaded, setCompaniesLoaded] = useState(false);
   const [plants, setPlants] = useState(INITIAL_PLANTS);
   const [activePlantId, setActivePlantId] = useState("");
   const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
@@ -336,7 +334,12 @@ export function MasterDataProvider({ children }) {
         };
 
         const compArr = safeArr(liveCompanies);
-        if (compArr) setCompanies(compArr);
+        if (compArr) {
+          setCompanies(compArr.filter((c) => c && c.id && c.id !== "CMP-01"));
+        } else {
+          setCompanies([]);
+        }
+        setCompaniesLoaded(true);
 
         const plantsArr = safeArr(livePlants);
         if (plantsArr) setPlants(plantsArr);
@@ -461,11 +464,9 @@ export function MasterDataProvider({ children }) {
     }
     fetchLiveMasterData();
 
-    const onTenantChanged = (evt) => {
-      const tName = evt?.detail?.name || localStorage.getItem("maintenx_tenant_name") || "";
-      if (tName) {
-        setCompanies([{ id: "CMP-01", companyId: "CMP-01", name: tName, code: "CMP", status: "Active" }]);
-      }
+    const onTenantChanged = () => {
+      setCompanies([]);
+      setCompaniesLoaded(false);
       setPlants([]);
       setActivePlantId("");
       setDepartments([]);
@@ -1996,8 +1997,9 @@ export function MasterDataProvider({ children }) {
   return (
     <MasterDataContext.Provider
       value={{
-        company: companies[0],
+        company: companies[0] || null,
         companies,
+        companiesLoaded,
         setCompanies,
         addCompany,
         updateCompany,

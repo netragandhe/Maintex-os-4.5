@@ -8,7 +8,8 @@ export class ProductionController {
   async getOrders(request: FastifyRequest, reply: FastifyReply) {
     const tenantId = requireTenantId((request as any).user?.tenantId);
     const plantId = (request.query as any)?.plantId || await resolvePlantId(tenantId, (request as any).user?.plantId);
-    const data = await productionService.listOrders(tenantId, plantId);
+    const companyId = (request.query as any)?.companyId;
+    const data = await productionService.listOrders(tenantId, plantId, companyId);
     return reply.send(formatSuccess(data));
   }
 
@@ -356,6 +357,12 @@ export class ProductionController {
     const plantId = (request.query as any)?.plantId || request.user?.plantId;
     const tenantId = request.user?.tenantId;
     const data = await productionService.listShiftHandoffs(tenantId, plantId);
+    return reply.send(formatSuccess(data));
+  }
+
+  async getShiftHandoffById(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const tenantId = request.user?.tenantId;
+    const data = await productionService.getShiftHandoffById(tenantId, request.params.id);
     return reply.send(formatSuccess(data));
   }
 
