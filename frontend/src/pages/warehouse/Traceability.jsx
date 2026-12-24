@@ -92,6 +92,17 @@ export function Traceability() {
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [isShipmentModalOpen, setIsShipmentModalOpen] = useState(false);
 
+  const extractApiError = (err, fallback) => {
+    const data = err?.response?.data || err?.data;
+    return (
+      data?.error?.message ||
+      data?.message ||
+      (typeof data?.error === "string" ? data.error : null) ||
+      err?.message ||
+      fallback
+    );
+  };
+
   // Fetch Live Traceability from Database
   const fetchTraceabilityData = async (targetLot = "") => {
     setIsLoading(true);
@@ -217,8 +228,8 @@ export function Traceability() {
       const createdBatch = createdRes?.data?.data || createdRes?.data || createdRes;
       const savedBatchNumber = createdBatch?.batchNumber || batchFormData.batchNumber.trim();
 
-      // Backend registers new batches as PLANNED; if user chose Held, apply a real hold via warehouse recall API (which also logs quality_holds).
-      if (batchFormData.status === "Held") {
+      // Backend registers new batches as PLANNED; if user chose Held/Quarantined, apply a real hold via warehouse recall API (which also logs quality_holds).
+      if (batchFormData.status === "Held" || batchFormData.status === "Quarantined") {
         const holdReason = batchFormData.notes?.trim() || "Batch registered on hold from Warehouse Traceability";
         await warehouseService.simulateRecall({
           lotNumber: savedBatchNumber,
@@ -234,8 +245,7 @@ export function Traceability() {
       await fetchTraceabilityData(savedBatchNumber);
     } catch (err) {
       console.error("Error creating batch:", err);
-      const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to save batch.";
-      addToast(errMsg, "error");
+      addToast(extractApiError(err, "Failed to save batch."), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -264,14 +274,25 @@ export function Traceability() {
     setIsSubmitting(true);
     try {
       await warehouseService.updateTraceabilityBatch(editingBatch.id, batchFormData);
-      addToast(`Batch ${batchFormData.batchNumber} updated successfully in database!`, "success");
+      const prevStatus = String(editingBatch.status || "").toLowerCase();
+      const nextStatus = String(batchFormData.status || "").toLowerCase();
+      if ((nextStatus === "held" || nextStatus === "quarantined") && prevStatus !== "held" && prevStatus !== "quarantined") {
+        const holdReason = batchFormData.notes?.trim() || "Batch placed on hold via Warehouse Traceability edit";
+        await warehouseService.simulateRecall({
+          lotNumber: batchFormData.batchNumber.trim(),
+          action: "HOLD",
+          reason: holdReason,
+        });
+        addToast(`Batch ${batchFormData.batchNumber} updated and placed on Quality Hold.`, "success");
+      } else {
+        addToast(`Batch ${batchFormData.batchNumber} updated successfully in database!`, "success");
+      }
       setIsEditModalOpen(false);
       setEditingBatch(null);
       await fetchTraceabilityData(batchFormData.batchNumber);
     } catch (err) {
       console.error("Error updating batch:", err);
-      const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to update batch.";
-      addToast(errMsg, "error");
+      addToast(extractApiError(err, "Failed to update batch."), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -288,7 +309,7 @@ export function Traceability() {
       await fetchTraceabilityData();
     } catch (err) {
       console.error("Error deleting batch:", err);
-      addToast("Failed to delete batch: " + (err.response?.data?.message || err.message), "error");
+      addToast("Failed to delete batch: " + extractApiError(err, "Delete failed"), "error");
     }
   };
 
@@ -321,8 +342,7 @@ export function Traceability() {
       addToast(`CRITICAL HOLD: Automated WMS Lock placed on Lot ${currentTrace.lotNumber}. Reason: ${reason}. Downstream dispatches halted.`, "error");
     } catch (err) {
       console.error("Quarantine hold failed:", err);
-      const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to place quarantine hold.";
-      addToast(errMsg, "error");
+      addToast(extractApiError(err, "Failed to place quarantine hold."), "error");
     }
   };
 
@@ -356,7 +376,7 @@ export function Traceability() {
         await fetchTraceabilityData(currentTrace.lotNumber);
       } catch (err) {
         console.warn("Release recall lock error:", err);
-        addToast(err?.response?.data?.message || err?.message || "Failed to lift quarantine hold.", "error");
+        addToast(extractApiError(err, "Failed to lift quarantine hold."), "error");
         setIsReleasingLock(false);
         return;
       }
@@ -1565,17 +1585,18 @@ export function Traceability() {
                 Linked Production Order
               </label>
               <select
+                required
                 value={batchFormData.productionOrderId}
-                disabled
+                onChange={(e) => setBatchFormData({ ...batchFormData, productionOrderId: e.target.value })}
                 style={{
                   width: "100%",
                   padding: "9px 12px",
                   borderRadius: "8px",
                   border: "1px solid #E8DDCF",
-                  backgroundColor: "#EFECE6",
+                  backgroundColor: "#F6F3EE",
                   fontSize: "13px",
                   fontWeight: 700,
-                  color: "#6B5B4E"
+                  color: "#261603"
                 }}
               >
                 <option value="">Not linked</option>

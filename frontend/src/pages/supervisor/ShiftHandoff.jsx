@@ -9,7 +9,19 @@ import { Modal } from "../../components/common/Modal";
 import { Users, Send, ShieldCheck, Lock, AlertTriangle } from "lucide-react";
 import { dashboardService } from "../../services/dashboardService";
 import masterDataService from "../../services/masterDataService";
+import productionService from "../../services/productionService";
 import { normalizeShiftsResponse, getNextShiftInfo, getCurrentShift } from "../../utils/shiftHelper";
+
+const extractApiError = (err, fallback) => {
+  const data = err?.response?.data || err?.data;
+  return (
+    data?.error?.message ||
+    data?.message ||
+    (typeof data?.error === "string" ? data.error : null) ||
+    err?.message ||
+    fallback
+  );
+};
 
 export function ShiftHandoff() {
   const { shiftHandoffs, addShiftHandoff } = useProduction();
@@ -29,23 +41,31 @@ export function ShiftHandoff() {
   const [notes, setNotes] = useState("");
 
   const [isSignModalOpen, setIsSignModalOpen] = useState(false);
-  const [supervisorPin, setSupervisorPin] = useState("****");
+  const [supervisorPin, setSupervisorPin] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [logs, setLogs] = useState([]);
 
-  useEffect(() => {
-    dashboardService.getShiftHandoffs()
-      .then((data) => {
-        if (data && Array.isArray(data) && data.length > 0) {
+  const loadSupervisorHandoffs = () => {
+    productionService.getShiftHandoffs(userPlantId || undefined)
+      .then((res) => {
+        const data = res?.data?.data || res?.data || res;
+        if (Array.isArray(data)) {
           setLogs(data);
-        } else {
-          setLogs(shiftHandoffs);
         }
       })
-      .catch((err) => {
-        console.warn("[Supervisor ShiftHandoff] Fetch failed, using local context:", err.message);
-        setLogs(shiftHandoffs);
+      .catch(() => {
+        dashboardService.getShiftHandoffs()
+          .then((data) => {
+            if (Array.isArray(data)) setLogs(data);
+            else setLogs(shiftHandoffs);
+          })
+          .catch(() => setLogs(shiftHandoffs));
       });
-  }, [shiftHandoffs]);
+  };
+
+  useEffect(() => {
+    loadSupervisorHandoffs();
+  }, [userPlantId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,7 +115,15 @@ export function ShiftHandoff() {
       addToast("No shifts configured – add shifts in Admin → Organization → Shifts", "warning");
       return;
     }
-    if (!notes) {
+    if (shiftFrom === shiftTo) {
+      addToast("Incoming shift must be different from the outgoing shift.", "warning");
+      return;
+    }
+    if (!incomingSuper.trim()) {
+      addToast("Please enter the incoming supervisor name.", "warning");
+      return;
+    }
+    if (!notes.trim()) {
       addToast("Please enter shift performance notes before signing off.", "warning");
       return;
     }
@@ -104,31 +132,40 @@ export function ShiftHandoff() {
 
   const handleConfirmSignature = async (e) => {
     e.preventDefault();
+    const cleanPin = String(supervisorPin || "").trim();
+    if (cleanPin.length < 4) {
+      addToast("Please enter your 4+ digit Supervisor Digital PIN to lock this handoff.", "warning");
+      return;
+    }
 
     const stagePrefix = stage === "PROCESSING" ? "[⚡ PROCESSING STAGE] " : (stage === "PACKAGING" ? "[📦 PACKAGING STAGE] " : "[🌐 UNIFIED STAGE] ");
-    const fullNotes = `${stagePrefix}${notes}`;
+    const fullNotes = `${stagePrefix}${notes.trim()}`;
 
     const handoffData = {
       shiftFrom,
       shiftTo,
       handedOverBy: currentUserName,
-      receivedBy: incomingSuper,
+      receivedBy: incomingSuper.trim(),
       notes: fullNotes,
-      stage
+      stage,
+      pin: cleanPin,
+      requirePin: true,
     };
 
-    let saved;
+    setSubmitting(true);
     try {
-      saved = await addShiftHandoff(handoffData);
+      const saved = await addShiftHandoff(handoffData);
+      setLogs((prev) => [{ ...saved, status: saved.status || "SIGNED OFF" }, ...prev.filter((item) => item.id !== saved.id)]);
+      addToast(`Supervisor ${stage} stage shift handoff signed and locked electronically with PIN verification.`, "success");
+      setNotes("");
+      setSupervisorPin("");
+      setIsSignModalOpen(false);
+      loadSupervisorHandoffs();
     } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || "Failed to save the shift handoff.", "error");
-      return;
+      addToast(extractApiError(err, "Failed to save the shift handoff."), "error");
+    } finally {
+      setSubmitting(false);
     }
-    setLogs((prev) => [{ ...saved, status: saved.status || "SIGNED OFF" }, ...prev]);
-
-    addToast(`Supervisor ${stage} stage shift handoff signed and locked electronically with PIN verification.`, "success");
-    setNotes("");
-    setIsSignModalOpen(false);
   };
 
   return (
@@ -288,7 +325,11 @@ export function ShiftHandoff() {
           Shift Handoff History & Audit Trail
         </h3>
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {(logs || []).map((ho) => {
+          {(logs || []).length === 0 ? (
+            <div style={{ padding: "16px", textAlign: "center", fontSize: "13px", color: "var(--text-secondary)" }}>
+              No shift handoff records logged yet.
+            </div>
+          ) : (logs || []).map((ho) => {
             const isProc = ho.notes && (ho.notes.includes("PROCESSING") || ho.notes.toLowerCase().includes("vessel"));
             return (
               <div
@@ -339,8 +380,8 @@ export function ShiftHandoff() {
             <Button variant="secondary" onClick={() => setIsSignModalOpen(false)}>
               Cancel
             </Button>
-            <Button variant="success" icon={ShieldCheck} onClick={handleConfirmSignature}>
-              Confirm Electronic Signature
+            <Button variant="success" icon={ShieldCheck} onClick={handleConfirmSignature} disabled={submitting}>
+              {submitting ? "Verifying & Signing..." : "Confirm Electronic Signature"}
             </Button>
           </>
         }

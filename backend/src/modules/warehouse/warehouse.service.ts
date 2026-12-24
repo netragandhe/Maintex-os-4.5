@@ -5077,7 +5077,17 @@ export class WarehouseService {
       .from(productionOrders)
       .where(and(eq(productionOrders.tenantId, tenantId), or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef))))
       .limit(1);
-    if (!order) throw new NotFoundError("Production Order", `Order "${orderRef}" was not found for this company.`);
+    if (!order) {
+      const [foreignOrder] = await db
+        .select({ id: productionOrders.id })
+        .from(productionOrders)
+        .where(or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef)))
+        .limit(1);
+      if (foreignOrder) {
+        throw new ForbiddenError("You are not authorized to link a production order belonging to another organization.");
+      }
+      throw new NotFoundError("Production Order", `Order "${orderRef}" was not found for this company.`);
+    }
     if (input.skuId && input.skuId !== order.skuId) throw new ValidationError("Batch SKU must match the production order SKU.");
 
     const target = Number(input.targetVolume ?? input.quantity ?? order.targetQuantity);
@@ -5120,6 +5130,26 @@ export class WarehouseService {
   async updateTraceabilityBatch(tenantId: string, idOrBatch: string, input: any) {
     const batch = await this.findTenantBatch(tenantId, idOrBatch);
     const updateData: any = { updatedAt: new Date() };
+    if (input.productionOrderId !== undefined && String(input.productionOrderId || "").trim() !== "") {
+      const orderRef = String(input.productionOrderId).trim();
+      const [po] = await db
+        .select({ id: productionOrders.id, skuId: productionOrders.skuId, plantId: productionOrders.plantId })
+        .from(productionOrders)
+        .where(and(eq(productionOrders.tenantId, tenantId), or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef))))
+        .limit(1);
+      if (!po) {
+        const [foreignPo] = await db
+          .select({ id: productionOrders.id })
+          .from(productionOrders)
+          .where(or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef)))
+          .limit(1);
+        if (foreignPo) {
+          throw new ForbiddenError("You are not authorized to assign a production order belonging to another organization.");
+        }
+        throw new NotFoundError("Production Order", `Order "${orderRef}" was not found for this company.`);
+      }
+      updateData.productionOrderId = po.id;
+    }
     if (input.targetVolume !== undefined) updateData.targetVolume = String(input.targetVolume);
     if (input.actualVolume !== undefined) updateData.actualVolume = String(input.actualVolume);
     if (input.uom) updateData.uom = input.uom;

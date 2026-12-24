@@ -24,6 +24,7 @@ import { CORE_MODULES } from "../config/planModules.js";
 import { adminService } from "../modules/admin/admin.service.js";
 
 const DEMO_TENANT_ID = "00000000-0000-4000-8000-00000000d300";
+const DEMO_COMPANY_ID = "00000000-0000-4000-8000-00000000d302";
 const DEMO_PLANT_ID = "00000000-0000-4000-8000-00000000d301";
 const DEMO_LINE_PROC_ID = "00000000-0000-4000-8000-00000000d311";
 const DEMO_LINE_PACK_ID = "00000000-0000-4000-8000-00000000d312";
@@ -58,7 +59,7 @@ const DEMO_USERS = [
 ];
 
 export async function seedDemoCompany() {
-  // 1. Tenant
+  // 1. Tenant + Primary Authorized Legal Company Record
   await db
     .insert(tenants)
     .values({
@@ -69,6 +70,13 @@ export async function seedDemoCompany() {
       status: "ACTIVE",
     })
     .onConflictDoNothing();
+
+  await pool.query(
+    `INSERT INTO public.companies (id, tenant_id, code, name, industry, status, currency, hq_location, fiscal_year_start, created_at, updated_at)
+     VALUES ($1, $2, 'DM-CO-01', 'Demo Meats Pvt Ltd', 'Meat & Food Processing', 'Active', 'USD ($)', 'Chicago, IL', 'January', NOW(), NOW())
+     ON CONFLICT (id) DO NOTHING`,
+    [DEMO_COMPANY_ID, DEMO_TENANT_ID]
+  );
 
   // 2. Active Enterprise Subscription & All Modules Enabled
   const existingSub = await db

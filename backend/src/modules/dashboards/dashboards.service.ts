@@ -5465,16 +5465,35 @@ export class DashboardsService {
 
   async submitShiftHandoff(
     tenantId: string,
-    payload: { shiftFrom: string; shiftTo: string; receivedBy: string; notes: string; pin?: string },
+    payload: { shiftFrom: string; shiftTo: string; receivedBy: string; notes: string; pin?: string; unitsProduced?: number; scrapUnits?: number },
     authenticatedUserId?: string
   ) {
     if (!authenticatedUserId || !isValidUuid(authenticatedUserId)) {
       throw new UnauthorizedError("An authenticated user is required to sign off shift handoff.");
     }
+    const shiftFrom = String(payload?.shiftFrom || "").trim();
+    const shiftTo = String(payload?.shiftTo || "").trim();
+    const receivedBy = String(payload?.receivedBy || "").trim();
+    const notes = String(payload?.notes || "").trim();
+    if (!shiftFrom || !shiftTo) {
+      throw new ValidationError("Outgoing and incoming shifts are required.");
+    }
+    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase()) {
+      throw new ValidationError("Incoming shift must be different from the outgoing shift.");
+    }
+    if (!receivedBy) {
+      throw new ValidationError("Receiving shift operator or lead is required.");
+    }
+    if (!notes) {
+      throw new ValidationError("Shift handoff notes are required.");
+    }
+    const unitsProduced = payload?.unitsProduced !== undefined && payload?.unitsProduced !== null ? Number(payload.unitsProduced) : 0;
+    const scrapUnits = payload?.scrapUnits !== undefined && payload?.scrapUnits !== null ? Number(payload.scrapUnits) : 0;
+    if (!Number.isFinite(unitsProduced) || unitsProduced < 0 || !Number.isFinite(scrapUnits) || scrapUnits < 0) {
+      throw new ValidationError("Units produced and scrap units must be 0 or more.");
+    }
     if (!payload?.pin || String(payload.pin).trim().length < 4) {
-      const err: any = new Error("Operator PIN (at least 4 characters) is required to sign off shift handoff.");
-      err.statusCode = 400;
-      throw err;
+      throw new ValidationError("Operator PIN (at least 4 characters) is required to sign off shift handoff.");
     }
 
     const handoffId = `HO-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -5484,7 +5503,7 @@ export class DashboardsService {
     let validUser: string | null = authenticatedUserId;
     let handedOverByName = "Line Operator";
     try {
-      const uRes: any = await db.execute(sql`SELECT id, first_name, last_name FROM public.users WHERE id = ${validUser}::uuid LIMIT 1`);
+      const uRes: any = await db.execute(sql`SELECT id, first_name, last_name FROM public.users WHERE id = ${validUser}::uuid AND tenant_id = ${validTenant}::uuid LIMIT 1`);
       const uRows = uRes.rows || uRes;
       if (uRows?.[0]?.id) {
         validUser = uRows[0].id;
@@ -5497,53 +5516,58 @@ export class DashboardsService {
     }
 
     if (!validUser) {
-      throw new Error("Could not resolve operator user for shift handoff signature.");
+      throw new UnauthorizedError("Could not resolve authenticated user within your organization for shift handoff signature.");
     }
 
-    const pinOk = await verifySignature(validUser, validTenant, String(payload.pin || ""));
+    const pinOk = await verifySignature(validUser, validTenant, String(payload.pin || "").trim());
     if (!pinOk) {
       throw new UnauthorizedError("Invalid electronic signature PIN for shift handoff.", "INVALID_SIGNATURE_PIN");
     }
 
-    await db.execute(sql`
-      INSERT INTO public.pm_shift_handoffs (id, tenant_id, plant_id, shift_from, shift_to, handed_over_by, received_by, units_produced, scrap_units, notes, signature_status, created_at)
-      VALUES (
-        ${handoffId},
-        ${validTenant}::uuid,
-        ${validPlant}::uuid,
-        ${payload.shiftFrom},
-        ${payload.shiftTo},
-        ${handedOverByName},
-        ${payload.receivedBy || 'Incoming Operator'},
-        0,
-        0,
-        ${payload.notes || 'No handoff notes provided'},
-        'SIGNED OFF',
-        NOW()
-      )
-    `);
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`
+        INSERT INTO public.pm_shift_handoffs (id, tenant_id, plant_id, shift_from, shift_to, handed_over_by, received_by, units_produced, scrap_units, notes, signature_status, created_at)
+        VALUES (
+          ${handoffId},
+          ${validTenant}::uuid,
+          ${validPlant}::uuid,
+          ${shiftFrom},
+          ${shiftTo},
+          ${handedOverByName},
+          ${receivedBy},
+          ${Math.round(unitsProduced)},
+          ${Math.round(scrapUnits)},
+          ${notes},
+          'SIGNED OFF',
+          NOW()
+        )
+      `);
 
-    await db.execute(sql`
-      INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
-      VALUES (
-        ${validTenant}::uuid,
-        ${validPlant}::uuid,
-        ${validUser}::uuid,
-        'SHIFT_HANDOFF',
-        ${handoffId},
-        'OPERATOR_SHIFT_HANDOVER_SIGNATURE',
-        ${payload.notes || 'Shift Handoff Signed Off'},
-        NOW()
-      )
-    `);
+      await tx.execute(sql`
+        INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
+        VALUES (
+          ${validTenant}::uuid,
+          ${validPlant}::uuid,
+          ${validUser}::uuid,
+          'SHIFT_HANDOFF',
+          ${handoffId},
+          'OPERATOR_SHIFT_HANDOVER_SIGNATURE',
+          ${notes},
+          NOW()
+        )
+      `);
+    });
 
     return {
       id: handoffId,
-      shiftFrom: payload.shiftFrom,
-      shiftTo: payload.shiftTo,
+      shiftFrom,
+      shiftTo,
       handedOverBy: handedOverByName,
-      receivedBy: payload.receivedBy,
-      notes: payload.notes,
+      receivedBy,
+      unitsProduced: Math.round(unitsProduced),
+      scrapUnits: Math.round(scrapUnits),
+      notes,
+      signatureStatus: "SIGNED OFF",
       status: "SIGNED OFF",
       timestamp,
       message: `Shift handoff signed off by ${handedOverByName} and saved to PostgreSQL.`

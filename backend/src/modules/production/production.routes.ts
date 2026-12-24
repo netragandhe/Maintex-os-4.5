@@ -19,6 +19,14 @@ export async function productionRoutes(fastify: FastifyInstance) {
     const url = request.url.split("?")[0];
     const method = request.method.toUpperCase();
 
+    // Shift handoffs are restricted to floor operations & plant leadership roles
+    if (url.includes("/shift-handoffs")) {
+      const handoffRoles = ["operator", "line_lead", "supervisor", "plant_manager"];
+      if (!handoffRoles.includes(String(user.role || "").toLowerCase())) {
+        throw new ForbiddenError(`Access denied for role [${user.role}]: shift handoffs are restricted to Operations, Line Lead, Supervisor, Plant Manager, and Admin roles.`);
+      }
+    }
+
     // Creating production orders is a planning decision. Floor roles (operator, line lead, QA, warehouse,
     // maintenance) hold production.create for execution endpoints, so guard order creation by role.
     if (method === "POST" && /\/production\/orders(\/processing|\/from-schedule)?\/?$/.test(url)) {
@@ -206,6 +214,7 @@ export async function productionRoutes(fastify: FastifyInstance) {
   fastify.get("/machines", { schema: { tags: ["Production & MES"], summary: "List Floor Machines Telemetry" } }, productionController.getMachines.bind(productionController));
   fastify.patch("/machines/:id/status", { schema: { tags: ["Production & MES"], summary: "Toggle Machine Status" } }, productionController.updateMachineStatus.bind(productionController));
   fastify.get("/shift-handoffs", { schema: { tags: ["Production & MES"], summary: "List Shift Handoff Logs" } }, productionController.getShiftHandoffs.bind(productionController));
+  fastify.get("/shift-handoffs/:id", { schema: { tags: ["Production & MES"], summary: "Get Shift Handoff Log by ID (Tenant Scoped)" } }, productionController.getShiftHandoffById.bind(productionController));
   fastify.post("/shift-handoffs", { schema: { tags: ["Production & MES"], summary: "Create Shift Handoff Log" } }, productionController.createShiftHandoff.bind(productionController));
   fastify.get("/shift-performance", { schema: { tags: ["Production & MES"], summary: "Get Multi-Shift Output Performance" } }, productionController.getShiftPerformance.bind(productionController));
 }

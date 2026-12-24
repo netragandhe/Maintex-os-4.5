@@ -9,7 +9,8 @@ import { ccpChecks, ccpCheckRevisions } from "../../db/schema/quality.js";
 import { auditLogs } from "../../db/schema/audit.js";
 import { eq, and, sql } from "drizzle-orm";
 import { CreateProductionOrderInput, UpdateProductionOrderInput, UpdateBatchStepInput, RecordOperatorEntryInput, LogDowntimeInput, RecordScrapLossInput, recordScrapLossSchema, RecordEquipmentUsageInput, recordEquipmentUsageSchema, RecordLabourInput, recordLabourSchema, CompleteBatchInput, completeBatchSchema, EvaluateCcpCheckInput, evaluateCcpCheckSchema, RecordBatchCcpCheckInput, recordBatchCcpCheckSchema } from "./production.schema.js";
-import { NotFoundError, ValidationError, ConflictError, BadRequestError, InsufficientInventoryError, ForbiddenError, BusinessRuleError } from "../../shared/errors/AppError.js";
+import { NotFoundError, ValidationError, ConflictError, BadRequestError, InsufficientInventoryError, ForbiddenError, BusinessRuleError, UnauthorizedError } from "../../shared/errors/AppError.js";
+import { verifySignature } from "../../shared/services/signature.service.js";
 import { normalizeUom } from "../../shared/utils/unitConverter.js";
 
 const ORDER_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
@@ -165,8 +166,8 @@ export class ProductionService {
          pl.name as "lineName"
        FROM public.aps_schedules aps
        LEFT JOIN public.production_lines pl ON aps.line_id = pl.id
-       WHERE aps.id::text = $1 AND (aps.tenant_id = $2 OR $2 IS NULL);`,
-      [trimmedApsId, tenantId]
+       WHERE aps.id::text = $1 AND aps.tenant_id = $2;`,
+      [trimmedApsId, requireTenantId(tenantId)]
     );
 
     if (res.rows.length === 0) {
@@ -276,14 +277,71 @@ export class ProductionService {
     return parentRow;
   }
 
-  async listOrders(tenantId: string, plantId?: string) {
+  /**
+   * Resolves and strictly authorizes a companyId within the authenticated tenant.
+   * - Rejects companies belonging to another tenant or with NULL tenant_id with 403 ForbiddenError.
+   * - Rejects non-existent company IDs with 400 ValidationError.
+   * - When no companyId is supplied and allowDefaultSingle is true, automatically selects
+   *   the tenant's single active company (if exactly 1 exists); never defaults to another tenant's company.
+   */
+  private async resolveAuthorizedCompanyId(
+    client: any,
+    tenantId: string,
+    rawCompanyId?: string | null,
+    options: { allowDefaultSingle?: boolean } = {}
+  ): Promise<string | null> {
+    const resolvedTenantId = requireTenantId(tenantId);
+    const trimmed = rawCompanyId !== undefined && rawCompanyId !== null ? String(rawCompanyId).trim() : "";
+
+    if (trimmed) {
+      const compRes = await client.query(
+        `SELECT id, tenant_id FROM public.companies WHERE id::text = $1 OR lower(code) = lower($1) LIMIT 1;`,
+        [trimmed]
+      );
+      if (compRes.rows.length === 0) {
+        throw new ValidationError("Selected Company does not exist in your organization");
+      }
+      const row = compRes.rows[0];
+      if (!row.tenant_id || String(row.tenant_id) !== String(resolvedTenantId)) {
+        throw new ForbiddenError("You are not authorized to access or assign the selected company");
+      }
+      return String(row.id);
+    }
+
+    if (options.allowDefaultSingle) {
+      const defaultRes = await client.query(
+        `SELECT id FROM public.companies
+         WHERE tenant_id = $1 AND LOWER(COALESCE(status, 'Active')) <> 'inactive'
+         ORDER BY created_at ASC
+         LIMIT 2;`,
+        [resolvedTenantId]
+      );
+      if (defaultRes.rows.length === 1) {
+        return String(defaultRes.rows[0].id);
+      }
+    }
+
+    return null;
+  }
+
+  async listOrders(tenantId: string, plantId?: string, companyId?: string) {
+    const resolvedTenantId = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
-      const params: any[] = [tenantId];
+      const params: any[] = [resolvedTenantId];
       let plantCondition = "";
       if (plantId && plantId !== "all" && plantId !== "PLT-01") {
         params.push(plantId);
         plantCondition = `AND po.plant_id = $${params.length}`;
+      }
+
+      let companyCondition = "";
+      if (companyId && String(companyId).trim() !== "" && companyId !== "all") {
+        const authorizedCompanyId = await this.resolveAuthorizedCompanyId(client, resolvedTenantId, companyId, { allowDefaultSingle: false });
+        if (authorizedCompanyId) {
+          params.push(authorizedCompanyId);
+          companyCondition = `AND po.company_id = $${params.length}`;
+        }
       }
 
       const res = await client.query(`
@@ -341,7 +399,7 @@ export class ProductionService {
         FROM public.production_orders po
         LEFT JOIN public.production_orders parent_po ON po.parent_production_order_id = parent_po.id
         LEFT JOIN public.tenants t ON po.tenant_id = t.id
-        LEFT JOIN public.companies c ON po.company_id = c.id
+        LEFT JOIN public.companies c ON po.company_id = c.id AND c.tenant_id = po.tenant_id
         LEFT JOIN public.plants p ON po.plant_id = p.id
         LEFT JOIN public.skus s ON po.sku_id = s.id
         LEFT JOIN public.boms b ON po.bom_id = b.id
@@ -350,7 +408,7 @@ export class ProductionService {
         LEFT JOIN public.users u ON po.created_by = u.id
         LEFT JOIN public.aps_schedules aps ON po.aps_schedule_id = aps.id
         LEFT JOIN public.production_lines aps_pl ON aps.line_id = aps_pl.id
-        WHERE po.tenant_id = $1 ${plantCondition}
+        WHERE po.tenant_id = $1 ${plantCondition} ${companyCondition}
         ORDER BY po.created_at DESC;
       `, params);
 
@@ -361,6 +419,7 @@ export class ProductionService {
   }
 
   async getOrderById(tenantId: string, orderId: string) {
+    const resolvedTenantId = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
       const res = await client.query(`
@@ -419,7 +478,7 @@ export class ProductionService {
         FROM public.production_orders po
         LEFT JOIN public.production_orders parent_po ON po.parent_production_order_id = parent_po.id
         LEFT JOIN public.tenants t ON po.tenant_id = t.id
-        LEFT JOIN public.companies c ON po.company_id = c.id
+        LEFT JOIN public.companies c ON po.company_id = c.id AND c.tenant_id = po.tenant_id
         LEFT JOIN public.plants p ON po.plant_id = p.id
         LEFT JOIN public.skus s ON po.sku_id = s.id
         LEFT JOIN public.boms b ON po.bom_id = b.id
@@ -429,9 +488,9 @@ export class ProductionService {
         LEFT JOIN public.aps_schedules aps ON po.aps_schedule_id = aps.id
         LEFT JOIN public.production_lines aps_pl ON aps.line_id = aps_pl.id
         WHERE (po.id::text = $1 OR po.order_number = $1)
-          AND (po.tenant_id = $2 OR $2 IS NULL)
+          AND po.tenant_id = $2
         LIMIT 1;
-      `, [orderId, tenantId]);
+      `, [orderId, resolvedTenantId]);
 
       if (res.rows.length === 0) {
         throw new NotFoundError("Production Order", `Production order ${orderId} not found`);
@@ -459,9 +518,9 @@ export class ProductionService {
           c.created_at as "createdAt"
         FROM public.production_orders c
         LEFT JOIN public.skus s ON c.sku_id = s.id
-        WHERE c.parent_production_order_id = $1 AND (c.tenant_id = $2 OR $2 IS NULL)
+        WHERE c.parent_production_order_id = $1 AND c.tenant_id = $2
         ORDER BY c.created_at ASC;
-      `, [orderRow.id, tenantId]);
+      `, [orderRow.id, resolvedTenantId]);
 
       const formattedChildren = childrenRes.rows.map((ch) => this.formatOrderWithWorkflow(ch));
       const formatted = this.formatOrderWithWorkflow(orderRow);
@@ -586,25 +645,20 @@ export class ProductionService {
         resolvedPlantId = plantCheck.rows[0].id;
       } else {
         const pRes = await client.query(`SELECT id FROM public.plants WHERE tenant_id = $1 LIMIT 1;`, [tenantId]);
-        resolvedPlantId = pRes.rows[0]?.id || (await client.query(`SELECT id FROM public.plants LIMIT 1;`)).rows[0]?.id;
+        resolvedPlantId = pRes.rows[0]?.id || null;
       }
 
       if (!resolvedPlantId) {
         throw new ValidationError("No Plant found to assign production order");
       }
 
-      // 4. Resolve Company (validate if provided)
-      let companyId = input.companyId || input.company_id || null;
-      if (companyId) {
-        const compCheck = await client.query(
-          `SELECT id FROM public.companies WHERE tenant_id = $2 AND (id::text = $1 OR code = $1);`,
-          [companyId, tenantId]
-        );
-        if (compCheck.rows.length === 0) {
-          throw new ValidationError("Selected Company does not exist");
-        }
-        companyId = compCheck.rows[0].id;
-      }
+      // 4. Resolve Company (strictly tenant-scoped; defaults to tenant's single active company if omitted)
+      const companyId = await this.resolveAuthorizedCompanyId(
+        client,
+        tenantId,
+        input.companyId || input.company_id || null,
+        { allowDefaultSingle: true }
+      );
 
       // 5. Validate APS Linkage (if provided)
       let resolvedApsScheduleId: string | null = null;
@@ -828,20 +882,11 @@ export class ProductionService {
 
       if (input.companyId !== undefined) {
         const rawCompanyId = input.companyId || null;
-        if (rawCompanyId) {
-          const compCheck = await client.query(
-            `SELECT id FROM public.companies WHERE tenant_id = $2 AND (id::text = $1 OR code = $1);`,
-            [rawCompanyId, tenantId]
-          );
-          if (compCheck.rows.length === 0) {
-            throw new ValidationError("Selected Company does not exist");
-          }
-          updates.push(`company_id = $${idx++}`);
-          values.push(compCheck.rows[0].id);
-        } else {
-          updates.push(`company_id = $${idx++}`);
-          values.push(null);
-        }
+        const authorizedCompanyId = rawCompanyId
+          ? await this.resolveAuthorizedCompanyId(client, tenantId, rawCompanyId, { allowDefaultSingle: false })
+          : null;
+        updates.push(`company_id = $${idx++}`);
+        values.push(authorizedCompanyId);
       }
 
       if (input.plantId) {
@@ -1948,16 +1993,44 @@ export class ProductionService {
     const tid = requireTenantId(tenantId);
     const scope = await this.pmPlantScope(tid, plantId);
     const res = await pool.query(
-      `SELECT id, shift_from as "shiftFrom", shift_to as "shiftTo",
+      `SELECT id, plant_id as "plantId", shift_from as "shiftFrom", shift_to as "shiftTo",
               handed_over_by as "handedOverBy", received_by as "receivedBy",
               units_produced as "unitsProduced", scrap_units as "scrapUnits",
-              notes, signature_status as "signatureStatus", created_at as "createdAt"
+              notes, signature_status as "signatureStatus", signature_status as "status",
+              TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') as "timestamp",
+              created_at as "createdAt"
          FROM pm_shift_handoffs
         WHERE tenant_id = $1 AND ($2::text IS NULL OR plant_id = $2::text)
         ORDER BY created_at DESC`,
       [tid, scope]
     );
     return res.rows;
+  }
+
+  async getShiftHandoffById(tenantId: string, id: string) {
+    const tid = requireTenantId(tenantId);
+    const trimmed = String(id || "").trim();
+    if (!trimmed) throw new ValidationError("Shift handoff ID is required.");
+    const res = await pool.query(
+      `SELECT id, plant_id as "plantId", shift_from as "shiftFrom", shift_to as "shiftTo",
+              handed_over_by as "handedOverBy", received_by as "receivedBy",
+              units_produced as "unitsProduced", scrap_units as "scrapUnits",
+              notes, signature_status as "signatureStatus", signature_status as "status",
+              TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') as "timestamp",
+              created_at as "createdAt"
+         FROM pm_shift_handoffs
+        WHERE tenant_id = $1 AND id = $2
+        LIMIT 1`,
+      [tid, trimmed]
+    );
+    if (!res.rows[0]) {
+      const foreign = await pool.query(`SELECT 1 FROM pm_shift_handoffs WHERE id = $1 LIMIT 1`, [trimmed]);
+      if (foreign.rows.length > 0) {
+        throw new ForbiddenError("You are not authorized to access a shift handoff belonging to another organization.");
+      }
+      throw new NotFoundError("Shift Handoff", `Shift handoff "${trimmed}" not found in your organization.`);
+    }
+    return res.rows[0];
   }
 
   async createShiftHandoff(tenantId: string, plantId: string | null | undefined, input: any, user?: { userId?: string; email?: string; name?: string }) {
@@ -1967,10 +2040,27 @@ export class ProductionService {
     const shiftFrom = String(input?.shiftFrom || "").trim();
     const shiftTo = String(input?.shiftTo || "").trim();
     const receivedBy = String(input?.receivedBy || "").trim();
+    const notes = String(input?.notes || "").trim();
     if (!shiftFrom || !shiftTo) throw new ValidationError("Outgoing and incoming shifts are required.");
+    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase()) {
+      throw new ValidationError("Incoming shift must be different from the outgoing shift.");
+    }
     if (!receivedBy) throw new ValidationError("The receiving shift lead is required.");
-    const handedOverBy = String(input?.handedOverBy || user?.name || user?.email || "").trim();
-    if (!handedOverBy) throw new ValidationError("The handing-over supervisor is required.");
+    if (!notes) throw new ValidationError("Shift handoff notes are required.");
+
+    let handedOverBy = String(input?.handedOverBy || user?.name || user?.email || "").trim();
+    if ((!handedOverBy || handedOverBy === "—") && user?.userId && isValidUuid(user.userId)) {
+      const uRow = (await pool.query(
+        `SELECT first_name, last_name, email FROM public.users WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+        [user.userId, tid]
+      )).rows[0];
+      if (uRow) {
+        handedOverBy = `${uRow.first_name || ""} ${uRow.last_name || ""}`.trim() || uRow.email || "";
+      }
+    }
+    if (!handedOverBy || handedOverBy === "—") {
+      throw new ValidationError("The handing-over supervisor or lead is required.");
+    }
 
     // Output defaults to what was actually logged on this plant today when not entered.
     let units = input?.unitsProduced;
@@ -1987,15 +2077,58 @@ export class ProductionService {
     if (!Number.isFinite(Number(units)) || Number(units) < 0 || !Number.isFinite(Number(scrap)) || Number(scrap) < 0) {
       throw new ValidationError("Units produced and scrap must be 0 or more.");
     }
-    const res = await pool.query(
-      `INSERT INTO pm_shift_handoffs (id, tenant_id, plant_id, shift_from, shift_to, handed_over_by, received_by, units_produced, scrap_units, notes, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-       RETURNING id, shift_from as "shiftFrom", shift_to as "shiftTo", handed_over_by as "handedOverBy", received_by as "receivedBy",
-                 units_produced as "unitsProduced", scrap_units as "scrapUnits", notes`,
-      [`SHF-${randomUUID().slice(0, 8).toUpperCase()}`, tid, scope, shiftFrom, shiftTo, handedOverBy, receivedBy,
-       Number(units), Number(scrap), String(input?.notes || "").trim() || null]
-    );
-    return res.rows[0];
+
+    // Electronic PIN signature verification when PIN is provided or required
+    const requirePin = Boolean(input?.requirePin) || input?.pin !== undefined;
+    let signatureStatus = "Digitally Signed";
+    if (requirePin) {
+      const pinStr = String(input?.pin ?? "").trim();
+      if (pinStr.length < 4) {
+        throw new ValidationError("Electronic signature PIN (at least 4 characters) is required to sign off shift handoff.");
+      }
+      if (!user?.userId || !isValidUuid(user.userId)) {
+        throw new UnauthorizedError("An authenticated user is required to sign off shift handoff.");
+      }
+      const pinOk = await verifySignature(user.userId, tid, pinStr);
+      if (!pinOk) {
+        throw new UnauthorizedError("Invalid electronic signature PIN for shift handoff.", "INVALID_SIGNATURE_PIN");
+      }
+      signatureStatus = "SIGNED OFF";
+    }
+
+    const handoffId = `SHF-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const res = await client.query(
+        `INSERT INTO pm_shift_handoffs (id, tenant_id, plant_id, shift_from, shift_to, handed_over_by, received_by, units_produced, scrap_units, notes, signature_status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+         RETURNING id, plant_id as "plantId", shift_from as "shiftFrom", shift_to as "shiftTo",
+                   handed_over_by as "handedOverBy", received_by as "receivedBy",
+                   units_produced as "unitsProduced", scrap_units as "scrapUnits",
+                   notes, signature_status as "signatureStatus", signature_status as "status",
+                   TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI') as "timestamp",
+                   created_at as "createdAt"`,
+        [handoffId, tid, scope, shiftFrom, shiftTo, handedOverBy, receivedBy,
+         Math.round(Number(units)), Math.round(Number(scrap)), notes, signatureStatus]
+      );
+
+      if (requirePin && user?.userId && isValidUuid(user.userId) && isValidUuid(scope)) {
+        await client.query(
+          `INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, 'SHIFT_HANDOFF', $4, 'SHIFT_HANDOVER_SIGNATURE', $5, NOW())`,
+          [tid, scope, user.userId, handoffId, notes]
+        );
+      }
+
+      await client.query("COMMIT");
+      return res.rows[0];
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async getShiftPerformance(tenantId: string, plantId?: string | null) {
