@@ -79,6 +79,7 @@ export function ForecastRun() {
       let totalCalculatedBase = 0;
       let totalCalculatedUplift = 0;
 
+      let lastApiRes = null;
       for (let idx = 0; idx < targetList.length; idx++) {
         const sku = targetList[idx];
         const d = skuDemandMap[sku.skuCode] || skuDemandMap[sku.skuId] || skuDemandMap[sku.id];
@@ -96,11 +97,13 @@ export function ForecastRun() {
           promoUpliftPercent: includePromotions ? Math.max(0, Number(promoUpliftPercent) || 0) : 0,
           period: `2026-W${36 + Number(horizon) + idx} (${sku.skuCode})`
         });
+        lastApiRes = apiRes;
         if (addForecast && apiRes) {
           addForecast(apiRes);
         }
       }
 
+      const lastRes = typeof lastApiRes === "object" && lastApiRes ? (lastApiRes.data || lastApiRes) : {};
       setLastRunStats({
         engine: modelType,
         period: `2026-W${36 + Number(horizon)}`,
@@ -109,8 +112,8 @@ export function ForecastRun() {
         baselineUnits: totalCalculatedBase,
         promoUpliftUnits: totalCalculatedUplift,
         finalForecastUnits: totalCalculatedBase + totalCalculatedUplift,
-        mapeAccuracy: "97.8%",
-        r2Score: "0.984"
+        mapeAccuracy: lastRes.mapeAccuracy ?? lastRes.accuracy ?? null,
+        r2Score: lastRes.r2Score ?? null
       });
 
       addToast(`Statistical forecast computed and saved to Database for ${targetList.length} SKUs!`, "success");
@@ -223,7 +226,7 @@ export function ForecastRun() {
         />
         <StatCard
           title="FORECAST ACCURACY"
-          value={lastRunStats?.mapeAccuracy || "0.0%"}
+          value={lastRunStats?.mapeAccuracy || "—"}
           unit="Accuracy Score"
           icon={CheckCircle2}
           colorVariant="amber"
@@ -363,18 +366,18 @@ export function ForecastRun() {
                   </div>
                   <div>
                     <span style={{ color: "var(--text-muted)" }}>Forecast Accuracy (MAPE):</span>
-                    <div style={{ fontWeight: 800, color: "#8B6914" }}>{lastRunStats.mapeAccuracy || "97.8%"}</div>
+                    <div style={{ fontWeight: 800, color: "#8B6914" }}>{lastRunStats.mapeAccuracy || "—"}</div>
                   </div>
                   <div>
                     <span style={{ color: "var(--text-muted)" }}>Baseline Demand:</span>
                     <div style={{ fontWeight: 700, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
-                      {(lastRunStats.baselineUnits || 185000).toLocaleString()} Units
+                      {lastRunStats.baselineUnits !== undefined && lastRunStats.baselineUnits !== null ? `${lastRunStats.baselineUnits.toLocaleString()} Units` : "—"}
                     </div>
                   </div>
                   <div>
                     <span style={{ color: "var(--text-muted)" }}>Projected Total:</span>
                     <div style={{ fontWeight: 800, color: "#8B6914", fontFamily: "var(--font-mono)" }}>
-                      {(lastRunStats.finalForecastUnits || 207200).toLocaleString()} Units
+                      {lastRunStats.finalForecastUnits !== undefined && lastRunStats.finalForecastUnits !== null ? `${lastRunStats.finalForecastUnits.toLocaleString()} Units` : "—"}
                     </div>
                   </div>
                 </div>

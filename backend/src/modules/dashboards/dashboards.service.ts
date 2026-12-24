@@ -4552,15 +4552,29 @@ export class DashboardsService {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
     try {
       const res = await db.execute(sql`
+        WITH ranked AS (
+          SELECT
+            checked_at,
+            to_char(checked_at, 'HH24:MI') AS time,
+            actual_value,
+            uom,
+            status,
+            ROW_NUMBER() OVER (PARTITION BY checked_at ORDER BY ccp_code ASC, id ASC) AS rn
+          FROM public.ccp_checks
+          WHERE tenant_id = ${validTenant}::uuid
+        )
         SELECT
-          to_char(checked_at, 'HH24:MI') as time,
-          MAX(CASE WHEN ccp_code = 'CCP-1' THEN actual_value::text || ' ' || COALESCE(uom, '°C') END) as brix,
-          MAX(CASE WHEN ccp_code = 'CCP-2' THEN actual_value::text || ' ' || COALESCE(uom, '°C') END) as ph,
-          MAX(CASE WHEN ccp_code = 'CCP-3' THEN actual_value::text || ' ' || COALESCE(uom, 'mbar') END) as torque,
-          CASE WHEN bool_and(status = 'PASS') THEN 'PASS' ELSE 'FAIL' END as seal
-        FROM public.ccp_checks
-        WHERE tenant_id = ${validTenant}::uuid
-        GROUP BY checked_at, to_char(checked_at, 'HH24:MI')
+          time,
+          MAX(CASE WHEN rn = 1 THEN actual_value::text || CASE WHEN COALESCE(uom, '') <> '' THEN ' ' || uom ELSE '' END END) AS brix,
+          MAX(CASE WHEN rn = 2 THEN actual_value::text || CASE WHEN COALESCE(uom, '') <> '' THEN ' ' || uom ELSE '' END END) AS ph,
+          MAX(CASE WHEN rn = 3 THEN actual_value::text || CASE WHEN COALESCE(uom, '') <> '' THEN ' ' || uom ELSE '' END END) AS torque,
+          CASE
+            WHEN bool_or(status = 'FAIL') THEN 'FAIL'
+            WHEN bool_and(status = 'PASS') THEN 'PASS'
+            ELSE 'RECORDED'
+          END AS seal
+        FROM ranked
+        GROUP BY checked_at, time
         ORDER BY checked_at DESC
         LIMIT 10
       `);
@@ -4570,7 +4584,7 @@ export class DashboardsService {
         brix: r.brix || "—",
         ph: r.ph || "—",
         torque: r.torque || "—",
-        seal: r.seal || "PASS"
+        seal: r.seal || "—"
       }));
     } catch (err: any) {
       console.warn("[getOperatorQualityChecks] Error reading ccp_checks:", err.message);
@@ -4578,7 +4592,18 @@ export class DashboardsService {
     }
   }
 
-  async submitQualityChecklist(tenantId: string, payload: { brix: string; ph: string; torque: string; sealPassed: boolean }, user?: OperatorUser) {
+  async submitQualityChecklist(
+    tenantId: string,
+    payload: {
+      brix?: string;
+      ph?: string;
+      torque?: string;
+      sealPassed?: boolean | null;
+      parameterName?: string;
+      readings?: Array<{ specId?: string; parameter?: string; value?: string | number; uom?: string }>;
+    },
+    user?: OperatorUser
+  ) {
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
 
     const lineRes = await db.execute(sql`SELECT id FROM public.production_lines WHERE tenant_id = ${validTenant}::uuid LIMIT 1`);
@@ -4590,9 +4615,136 @@ export class DashboardsService {
     const bRes = await db.execute(sql`SELECT id FROM public.batches WHERE tenant_id = ${validTenant}::uuid ORDER BY created_at DESC LIMIT 1`);
     const batchId = ((bRes as any)?.rows || [])[0]?.id || null;
 
-    const coreTempVal = parseFloat(payload.brix);
-    const chillTempVal = parseFloat(payload.ph);
-    const vacuumVal = parseFloat(payload.torque);
+    const timeString = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const nowTs = new Date();
+
+    // Spec-driven checklist submissions from operator QualityChecks.jsx
+    if (Array.isArray(payload.readings) && payload.readings.length > 0) {
+      const specsRes = await db.execute(sql`
+        SELECT id, spec_id, parameter, parameter_name, min_tolerance, max_tolerance, min, max, target_value, uom
+        FROM public.quality_specs
+        WHERE tenant_id = ${validTenant}::uuid
+      `);
+      const specRows = (specsRes as any)?.rows || (Array.isArray(specsRes) ? specsRes : []);
+      const specMap = new Map<string, any>();
+      for (const s of specRows) {
+        if (s.id) specMap.set(String(s.id), s);
+        if (s.spec_id) specMap.set(String(s.spec_id), s);
+      }
+
+      let hasAnyFailure = false;
+      let hasAnyEvaluated = false;
+
+      for (let i = 0; i < payload.readings.length; i++) {
+        const entry = payload.readings[i];
+        const actualVal = parseFloat(String(entry.value ?? ""));
+        if (Number.isNaN(actualVal)) {
+          const err: any = new Error("Please enter valid numeric readings for all quality parameters.");
+          err.statusCode = 400;
+          throw err;
+        }
+        const spec = entry.specId ? specMap.get(String(entry.specId)) : undefined;
+        const minRaw = spec?.min_tolerance ?? spec?.min;
+        const maxRaw = spec?.max_tolerance ?? spec?.max;
+        const targetRaw = spec?.target_value;
+        const hasMin = minRaw !== null && minRaw !== undefined && String(minRaw) !== "";
+        const hasMax = maxRaw !== null && maxRaw !== undefined && String(maxRaw) !== "";
+        const minNum = hasMin ? Number(minRaw) : null;
+        const maxNum = hasMax ? Number(maxRaw) : null;
+        const targetNum = targetRaw !== null && targetRaw !== undefined && String(targetRaw) !== "" ? Number(targetRaw) : null;
+
+        let rowStatus = "RECORDED";
+        if (hasMin || hasMax) {
+          hasAnyEvaluated = true;
+          const okMin = minNum === null || actualVal >= minNum;
+          const okMax = maxNum === null || actualVal <= maxNum;
+          rowStatus = okMin && okMax ? "PASS" : "FAIL";
+          if (rowStatus === "FAIL") hasAnyFailure = true;
+        }
+
+        const ccpCode = String(spec?.spec_id || `CCP-${i + 1}`).slice(0, 50);
+        const ccpName = String(spec?.parameter_name || spec?.parameter || entry.parameter || ccpCode).slice(0, 255);
+        const uomVal = String(spec?.uom || entry.uom || "").slice(0, 50);
+        const specUuid = spec?.id && isValidUuid(String(spec.id)) ? String(spec.id) : null;
+
+        await db.execute(sql`
+          INSERT INTO public.ccp_checks (
+            tenant_id, plant_id, line_id, batch_id, spec_id, ccp_code, ccp_name,
+            target_value, actual_value, critical_limit_min, critical_limit_max, uom, status, operator_id, checked_at
+          ) VALUES (
+            ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid,
+            ${batchId ? sql`${batchId}::uuid` : sql`NULL`},
+            ${specUuid ? sql`${specUuid}::uuid` : sql`NULL`},
+            ${ccpCode}, ${ccpName},
+            ${targetNum}, ${actualVal}, ${minNum}, ${maxNum}, ${uomVal}, ${rowStatus}, ${operatorId}::uuid, ${nowTs}
+          )
+        `);
+      }
+
+      if (hasAnyEvaluated && payload.sealPassed !== null && payload.sealPassed !== undefined) {
+        const sealOk = payload.sealPassed !== false;
+        if (!sealOk) hasAnyFailure = true;
+        await db.execute(sql`
+          INSERT INTO public.ccp_checks (
+            tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
+            target_value, actual_value, critical_limit_min, critical_limit_max, uom, status, operator_id, checked_at
+          ) VALUES (
+            ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid,
+            ${batchId ? sql`${batchId}::uuid` : sql`NULL`},
+            'VISUAL', 'Visual & Seal Check',
+            1.0, ${sealOk ? 1.0 : 0.0}, 1.0, 1.0, 'binary', ${sealOk ? 'PASS' : 'FAIL'}, ${operatorId}::uuid, ${nowTs}
+          )
+        `);
+      }
+
+      const result = !hasAnyEvaluated ? "RECORDED" : (hasAnyFailure ? "FAIL" : "PASS");
+      return {
+        time: timeString,
+        result,
+        message: result === "RECORDED"
+          ? "Quality reading saved without pass/fail result (no limits configured)."
+          : result === "PASS"
+            ? "Hourly quality parameter checklist saved to PostgreSQL."
+            : "Quality check failed configured specification limits! CCP Deviation logged."
+      };
+    }
+
+    // No-spec manual reading submission (saves reading without pass/fail result)
+    const hasOnlyFirst =
+      payload.brix !== undefined &&
+      String(payload.brix).trim() !== "" &&
+      String(payload.ph ?? "").trim() === "" &&
+      String(payload.torque ?? "").trim() === "";
+    if (payload.parameterName !== undefined || (hasOnlyFirst && payload.sealPassed === null)) {
+      const val = parseFloat(String(payload.brix ?? ""));
+      if (Number.isNaN(val)) {
+        const err: any = new Error("Please enter a valid numeric reading.");
+        err.statusCode = 400;
+        throw err;
+      }
+      const paramName = String(payload.parameterName || "Manual Reading").trim().slice(0, 255) || "Manual Reading";
+      await db.execute(sql`
+        INSERT INTO public.ccp_checks (
+          tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
+          actual_value, uom, status, operator_id, checked_at
+        ) VALUES (
+          ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid,
+          ${batchId ? sql`${batchId}::uuid` : sql`NULL`},
+          'MANUAL', ${paramName},
+          ${val}, '', 'RECORDED', ${operatorId}::uuid, ${nowTs}
+        )
+      `);
+      return {
+        time: timeString,
+        result: "RECORDED",
+        message: "Reading saved without pass/fail result (no quality specification set for this product)."
+      };
+    }
+
+    // Legacy 3-field checklist payload: store readings without hardcoded spec limits
+    const coreTempVal = parseFloat(String(payload.brix ?? ""));
+    const chillTempVal = parseFloat(String(payload.ph ?? ""));
+    const vacuumVal = parseFloat(String(payload.torque ?? ""));
     const sealOk = payload.sealPassed !== false;
 
     if (Number.isNaN(coreTempVal) || Number.isNaN(chillTempVal) || Number.isNaN(vacuumVal)) {
@@ -4601,64 +4753,43 @@ export class DashboardsService {
       throw err;
     }
 
-    const isCoreValid = coreTempVal >= 71.1 && coreTempVal <= 76.0;
-    const isChillValid = chillTempVal >= 0.0 && chillTempVal <= 4.0;
-    const isVacuumValid = vacuumVal >= 10 && vacuumVal <= 20;
+    const legacyReadings = [
+      { code: "CCP-1", name: "Reading 1", value: coreTempVal },
+      { code: "CCP-2", name: "Reading 2", value: chillTempVal },
+      { code: "CCP-3", name: "Reading 3", value: vacuumVal },
+    ];
+    for (const r of legacyReadings) {
+      await db.execute(sql`
+        INSERT INTO public.ccp_checks (
+          tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
+          actual_value, uom, status, operator_id, checked_at
+        ) VALUES (
+          ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid,
+          ${batchId ? sql`${batchId}::uuid` : sql`NULL`},
+          ${r.code}, ${r.name},
+          ${r.value}, '', 'RECORDED', ${operatorId}::uuid, ${nowTs}
+        )
+      `);
+    }
 
-    const timeString = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const nowTs = new Date();
-
-    // 1. Core Temp CCP check
     await db.execute(sql`
       INSERT INTO public.ccp_checks (
         tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
         target_value, actual_value, critical_limit_min, critical_limit_max, uom, status, operator_id, checked_at
       ) VALUES (
-        ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid, ${batchId ? sql`${batchId}::uuid` : sql`NULL`}, 'CCP-1', 'Core Temp (°C)',
-        72.5, ${coreTempVal}, 71.1, 76.0, '°C', ${isCoreValid ? 'PASS' : 'FAIL'}, ${operatorId}::uuid, ${nowTs}
-      )
-    `);
-
-    // 2. Chill Temp CCP check
-    await db.execute(sql`
-      INSERT INTO public.ccp_checks (
-        tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
-        target_value, actual_value, critical_limit_min, critical_limit_max, uom, status, operator_id, checked_at
-      ) VALUES (
-        ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid, ${batchId ? sql`${batchId}::uuid` : sql`NULL`}, 'CCP-2', 'Chill Temp (°C)',
-        2.0, ${chillTempVal}, 0.0, 4.0, '°C', ${isChillValid ? 'PASS' : 'FAIL'}, ${operatorId}::uuid, ${nowTs}
-      )
-    `);
-
-    // 3. Vacuum Seal Pressure check
-    await db.execute(sql`
-      INSERT INTO public.ccp_checks (
-        tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
-        target_value, actual_value, critical_limit_min, critical_limit_max, uom, status, operator_id, checked_at
-      ) VALUES (
-        ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid, ${batchId ? sql`${batchId}::uuid` : sql`NULL`}, 'CCP-3', 'Vacuum Seal (mbar)',
-        15.0, ${vacuumVal}, 10.0, 20.0, 'mbar', ${isVacuumValid ? 'PASS' : 'FAIL'}, ${operatorId}::uuid, ${nowTs}
-      )
-    `);
-
-    // 4. Metal Detector / Visual Seal check
-    await db.execute(sql`
-      INSERT INTO public.ccp_checks (
-        tenant_id, plant_id, line_id, batch_id, ccp_code, ccp_name,
-        target_value, actual_value, critical_limit_min, critical_limit_max, uom, status, operator_id, checked_at
-      ) VALUES (
-        ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid, ${batchId ? sql`${batchId}::uuid` : sql`NULL`}, 'CCP-4', 'Metal & Seal Check',
+        ${validTenant}::uuid, ${validPlant}::uuid, ${lineId}::uuid,
+        ${batchId ? sql`${batchId}::uuid` : sql`NULL`},
+        'VISUAL', 'Visual & Seal Check',
         1.0, ${sealOk ? 1.0 : 0.0}, 1.0, 1.0, 'binary', ${sealOk ? 'PASS' : 'FAIL'}, ${operatorId}::uuid, ${nowTs}
       )
     `);
 
-    const isOverallPass = isCoreValid && isChillValid && isVacuumValid && sealOk;
     return {
       time: timeString,
-      result: isOverallPass ? "PASS" : "FAIL",
-      message: isOverallPass
-        ? "Hourly quality parameter checklist saved to PostgreSQL."
-        : "Quality check failed limits! CCP Deviation logged in PostgreSQL."
+      result: sealOk ? "RECORDED" : "FAIL",
+      message: sealOk
+        ? "Quality readings saved without spec limits configured."
+        : "Visual & Seal check failed! CCP Deviation logged."
     };
   }
 

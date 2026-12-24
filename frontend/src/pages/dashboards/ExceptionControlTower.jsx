@@ -20,7 +20,7 @@ import { Modal } from "../../components/common/Modal";
 import { useExceptions } from "../../context/ExceptionContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 function formatExceptionTime(exc) {
   if (exc.status === "Resolved") {
@@ -69,6 +69,8 @@ export function ExceptionControlTower() {
   const { addToast } = useApp();
   const { currentRole } = useRole();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const targetExceptionId = searchParams.get("id");
 
   const [selectedSeverity, setSelectedSeverity] = useState("ALL");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
@@ -79,6 +81,14 @@ export function ExceptionControlTower() {
 
   // Drawer / Modal states
   const [activeDrawerException, setActiveDrawerException] = useState(null);
+
+  useEffect(() => {
+    if (!targetExceptionId || !Array.isArray(exceptions) || exceptions.length === 0) return;
+    const match = exceptions.find((e) => String(e.id) === String(targetExceptionId));
+    if (match) {
+      setActiveDrawerException(match);
+    }
+  }, [targetExceptionId, exceptions]);
   const [assignModalException, setAssignModalException] = useState(null);
   const [newOwner, setNewOwner] = useState("");
   const [newEscalation, setNewEscalation] = useState("Level 1 (Shift Supervisor)");

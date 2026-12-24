@@ -761,9 +761,6 @@ export function Sidebar() {
                       <NavLink to="/integrations/erp" end style={subNavItemStyle}>
                         <span>Accounting / ERP Sync</span>
                       </NavLink>
-                      <NavLink to="/integrations/barcode" end style={subNavItemStyle}>
-                        <span>Label & Barcode Scan</span>
-                      </NavLink>
                     </div>
                   )}
                 </div>

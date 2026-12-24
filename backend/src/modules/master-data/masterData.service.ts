@@ -2347,23 +2347,23 @@ export class MasterDataService {
         return res.rows.map((r: any) => ({
           id: r.id,
           targetId: r.targetId || r.id,
-          plantId: r.plantId || "PLT-01",
-          lineId: r.lineId || "LIN-01",
-          lineName: r.lineName || "Production Line",
-          skuId: r.skuId || "SKU-001",
-          skuCode: r.skuCode || "SKU-5001",
-          skuName: r.skuName || "Product",
-          shift: r.shift || "Morning Shift (A)",
-          targetQuantity: Number(r.targetQuantity) || 0,
-          targetHB: r.targetHB || `${Number(r.plannedUnitsPerHour || 36000).toLocaleString()} Units/Hour`,
-          stdRunRate: Number(r.stdRunRate) || 38000,
-          plannedOEE: Number(r.plannedOEE || r.oeeTargetPct) || 88.5,
-          oeeTargetPct: Number(r.oeeTargetPct || r.plannedOEE) || 88.5,
-          plannedUnitsPerHour: Number(r.plannedUnitsPerHour) || 36000,
-          plannedYieldPct: Number(r.plannedYieldPct) || 99.0,
-          changeoverTimeMin: Number(r.changeoverTimeMin) || 20,
+          plantId: r.plantId || null,
+          lineId: r.lineId || null,
+          lineName: r.lineName || null,
+          skuId: r.skuId || null,
+          skuCode: r.skuCode || null,
+          skuName: r.skuName || null,
+          shift: r.shift || null,
+          targetQuantity: r.targetQuantity !== null && r.targetQuantity !== undefined ? Number(r.targetQuantity) : null,
+          targetHB: r.targetHB || null,
+          stdRunRate: r.stdRunRate !== null && r.stdRunRate !== undefined ? Number(r.stdRunRate) : null,
+          plannedOEE: r.plannedOEE !== null && r.plannedOEE !== undefined ? Number(r.plannedOEE) : (r.oeeTargetPct !== null && r.oeeTargetPct !== undefined ? Number(r.oeeTargetPct) : null),
+          oeeTargetPct: r.oeeTargetPct !== null && r.oeeTargetPct !== undefined ? Number(r.oeeTargetPct) : (r.plannedOEE !== null && r.plannedOEE !== undefined ? Number(r.plannedOEE) : null),
+          plannedUnitsPerHour: r.plannedUnitsPerHour !== null && r.plannedUnitsPerHour !== undefined ? Number(r.plannedUnitsPerHour) : null,
+          plannedYieldPct: r.plannedYieldPct !== null && r.plannedYieldPct !== undefined ? Number(r.plannedYieldPct) : null,
+          changeoverTimeMin: r.changeoverTimeMin !== null && r.changeoverTimeMin !== undefined ? Number(r.changeoverTimeMin) : null,
           status: r.status || "Active",
-          effectiveDate: r.effectiveDate || "2024-01-01",
+          effectiveDate: r.effectiveDate || null,
           createdAt: r.createdAt,
           updatedAt: r.updatedAt,
         }));
@@ -2375,31 +2375,36 @@ export class MasterDataService {
   }
 
   async createLineTarget(tenantId: string | undefined, input: any) {
+    const skuCodeVal = String(input.skuCode || "").trim();
+    const skuNameVal = String(input.skuName || "").trim();
+    if (!skuCodeVal) throw new ValidationError("SKU code is required.");
+    if (!skuNameVal) throw new ValidationError("SKU name is required.");
+
     const targetIdVal = input.targetId || `TGT-${Date.now().toString().slice(-6)}`;
-    const plantIdVal = input.plantId || "PLT-01";
-    const lineIdVal = input.lineId || "LIN-01";
-    const lineNameVal = input.lineName || "High-Speed Bottling Line 1";
-    const skuIdVal = input.skuId || "SKU-001";
-    const skuCodeVal = input.skuCode || "SKU-5001";
-    const skuNameVal = input.skuName || "Citrus Burst Soda";
-    const shiftVal = input.shift || "Morning Shift (A)";
-    const targetQty = input.targetQuantity !== undefined && input.targetQuantity !== null && String(input.targetQuantity).trim() !== ""
-      ? Number(input.targetQuantity)
-      : 0;
+    const plantIdVal = input.plantId || null;
+    const lineIdVal = input.lineId || null;
+    const lineNameVal = input.lineName || null;
+    const skuIdVal = input.skuId || null;
+    const shiftVal = input.shift || null;
+
+    const hasTargetQty = input.targetQuantity !== undefined && input.targetQuantity !== null && String(input.targetQuantity).trim() !== "";
+    const hasRunRate = input.stdRunRate !== undefined && input.stdRunRate !== null && String(input.stdRunRate).trim() !== "";
+    if (!hasTargetQty && !hasRunRate) {
+      throw new ValidationError("Target quantity or standard run rate is required.");
+    }
+    const targetQty = hasTargetQty ? Number(input.targetQuantity) : 0;
     if (!Number.isFinite(targetQty) || targetQty < 0) {
       throw new ValidationError("Target quantity must be a non-negative number.");
     }
-    const targetHBVal = input.targetHB || "37,500 Bottles/Hour";
-    const runRate = input.stdRunRate !== undefined && input.stdRunRate !== null && String(input.stdRunRate).trim() !== ""
-      ? parsePositiveSpeed(input.stdRunRate, "Standard run rate")
-      : 38000;
+    const targetHBVal = input.targetHB || null;
+    const runRate = hasRunRate ? parsePositiveSpeed(input.stdRunRate, "Standard run rate") : null;
     if (input.targetRate !== undefined && input.targetRate !== null && String(input.targetRate).trim() !== "") {
       parsePositiveSpeed(input.targetRate, "Target rate");
     }
-    const oee = Number(input.oeeTargetPct || input.plannedOEE) || 88.5;
+    const oee = input.oeeTargetPct !== undefined || input.plannedOEE !== undefined ? Number(input.oeeTargetPct ?? input.plannedOEE) : null;
     const unitsPerHour = input.plannedUnitsPerHour !== undefined && input.plannedUnitsPerHour !== null && String(input.plannedUnitsPerHour).trim() !== ""
       ? parsePositiveSpeed(input.plannedUnitsPerHour, "Planned units per hour")
-      : (targetQty > 0 ? Math.round(targetQty / 8) : 36000);
+      : (targetQty > 0 ? Math.round(targetQty / 8) : null);
     const yieldPct = Number(input.plannedYieldPct) || 99.0;
     const coTime = Number(input.changeoverTimeMin) || 20;
     const stat = input.status || "Active";
@@ -2579,14 +2584,14 @@ export class MasterDataService {
       return rows.map((r: any) => ({
         id: r.id,
         matrixId: r.matrixId || r.id,
-        fromSkuId: r.fromSkuId || "SKU-001",
-        fromSkuCode: r.fromSkuCode || "SKU-5001",
-        fromFamily: r.fromFamily || "All Families",
-        toSkuId: r.toSkuId || "SKU-002",
-        toSkuCode: r.toSkuCode || "SKU-5002",
-        toFamily: r.toFamily || "All Families",
+        fromSkuId: r.fromSkuId || null,
+        fromSkuCode: r.fromSkuCode || null,
+        fromFamily: r.fromFamily || null,
+        toSkuId: r.toSkuId || null,
+        toSkuCode: r.toSkuCode || null,
+        toFamily: r.toFamily || null,
         changeoverDurationMin: Number(r.changeoverDurationMin) || 0,
-        sanitationClass: r.sanitationClass || "Standard Rinse",
+        sanitationClass: r.sanitationClass || null,
         allergenCleaningRequired: Boolean(r.allergenCleaningRequired),
         notes: r.notes || "",
         status: r.status || "Active",
@@ -2602,12 +2607,14 @@ export class MasterDataService {
   async createChangeoverRule(tenantId: string | undefined, input: any) {
     const rawId = input.id || input.matrixId || `CO-${Date.now().toString().slice(-6)}`;
     const matrixId = input.matrixId || input.id || rawId;
-    const fromSkuId = input.fromSkuId || "SKU-001";
-    const fromSkuCode = input.fromSkuCode || "SKU-5001";
-    const fromFamily = input.fromFamily || "All Families";
-    const toSkuId = input.toSkuId || "SKU-002";
-    const toSkuCode = input.toSkuCode || "SKU-5002";
-    const toFamily = input.toFamily || "All Families";
+    const fromSkuCode = String(input.fromSkuCode || "").trim();
+    const toSkuCode = String(input.toSkuCode || "").trim();
+    if (!fromSkuCode) throw new ValidationError("Origin SKU code (fromSkuCode) is required.");
+    if (!toSkuCode) throw new ValidationError("Target SKU code (toSkuCode) is required.");
+    const fromSkuId = input.fromSkuId || null;
+    const fromFamily = input.fromFamily || null;
+    const toSkuId = input.toSkuId || null;
+    const toFamily = input.toFamily || null;
     const duration = Number(input.changeoverDurationMin) || 0;
     const sanitation = input.sanitationClass || "Class B - Standard Rinse";
     const allergen = Boolean(input.allergenCleaningRequired);

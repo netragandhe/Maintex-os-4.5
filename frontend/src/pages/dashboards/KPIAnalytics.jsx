@@ -310,7 +310,7 @@ export function KPIAnalytics() {
                 <td style={{ fontWeight: 600, color: "#FFFFFF" }}>On-Time In-Full Delivery (OTIF)</td>
                 <td>Logistics</td>
                 <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#10B981" }}>98.4%</td>
-                <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#10B981" }}>97.8%</td>
+                <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#10B981" }}>—</td>
                 <td>97.0%</td>
                 <td><Badge variant="emerald">+1.1% Above</Badge></td>
                 <td><span style={{ color: "#34D399", fontWeight: 600 }}>↑ On Schedule</span></td>

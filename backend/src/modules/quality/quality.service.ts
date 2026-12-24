@@ -1804,9 +1804,11 @@ export class QualityService {
   }
 
   async reviewQualityHold(tenantId: string, plantId: string, input: any, userId: string) {
+    if (String(input?.action || "").trim().toUpperCase() === "RELEASE") {
+      return this.releaseQualityHold(tenantId, plantId, input, userId);
+    }
     const holdIdentifier = input.holdId || input.id;
-    const isRelease = input.action === "RELEASE";
-    const nextStatus = isRelease ? "RELEASED" : input.action === "REWORK" ? "REWORK_SCHEDULED" : "UNDER_REVIEW";
+    const nextStatus = input.action === "REWORK" ? "REWORK_SCHEDULED" : "UNDER_REVIEW";
 
     let updatedHold: any = null;
     if (isValidUuid(holdIdentifier)) {
@@ -1814,7 +1816,6 @@ export class QualityService {
         .set({
           status: nextStatus,
           notes: input.notes || "Reviewed by QA Lead",
-          releasedAt: isRelease ? new Date() : undefined,
           updatedAt: new Date()
         })
         .where(and(eq(qualityHolds.tenantId, tenantId), eq(qualityHolds.id, holdIdentifier)))
@@ -1825,7 +1826,6 @@ export class QualityService {
         .set({
           status: nextStatus,
           notes: input.notes || "Reviewed by QA Lead",
-          releasedAt: isRelease ? new Date() : undefined,
           updatedAt: new Date()
         })
         .where(and(eq(qualityHolds.tenantId, tenantId), eq(qualityHolds.holdId, holdIdentifier)))
@@ -1840,13 +1840,13 @@ export class QualityService {
       await this.syncWarehouseHoldStatus(tenantId, plantId, {
         lotNumber: updatedHold.lotNumber,
         batchNumber: updatedHold.batch || "",
-        holdStatus: isRelease ? "RELEASED" : input.action === "REWORK" ? "REWORK" : "HOLD",
+        holdStatus: input.action === "REWORK" ? "REWORK" : "HOLD",
         reason: updatedHold.reason,
       });
       await this.appendQaAudit(tenantId, plantId, {
         userName: userId || "QA Lead",
         actionText: `Reviewed Quality Hold ${holdIdentifier}: ${nextStatus}`,
-        entityType: isRelease ? "RELEASE" : "HOLD",
+        entityType: "HOLD",
         entityId: String(updatedHold.batch || updatedHold.lotNumber || holdIdentifier),
       });
     }
@@ -1861,24 +1861,120 @@ export class QualityService {
     };
   }
 
-  async releaseQualityHold(tenantId: string, plantId: string, input: any, userId: string) {
+  async releaseQualityHold(
+    tenantId: string,
+    plantId: string,
+    input: any,
+    userId: string,
+    auditMeta?: { ipAddress?: string | null; userAgent?: string | null }
+  ) {
     if (!isValidUuid(tenantId)) throw new ValidationError("Organization context is required.");
+    if (!userId || !isValidUuid(userId)) {
+      throw new UnauthorizedError("An authenticated user is required to release a quality hold.");
+    }
+    const pin = String(input?.signaturePin ?? input?.digitalPin ?? input?.pin ?? "").trim();
+    if (!pin) {
+      throw new UnauthorizedError(
+        "Electronic signature PIN is required to release a quality hold.",
+        "SIGNATURE_PIN_REQUIRED"
+      );
+    }
+    const pinOk = await verifySignature(userId, tenantId, pin);
+    if (!pinOk) {
+      throw new UnauthorizedError(
+        "Invalid e-signature PIN. If you have not set a signature PIN yet, set it from your profile before signing.",
+        "INVALID_SIGNATURE_PIN"
+      );
+    }
+
     const holdIdentifier = String(input.holdId || input.id || "").trim();
     if (!holdIdentifier) throw new ValidationError("Hold ID is required.");
-    if (!String(input.reason || input.comments || input.notes || "").trim()) {
+    const reasonText = String(input.reason || input.comments || input.notes || "").trim();
+    if (!reasonText) {
       throw new ValidationError("A release justification is required to lift a quality hold.");
     }
 
-    // Company-scoped: a hold can only be released by its own company (was a global update by id/hold code).
-    const [releasedHold] = await db.update(qualityHolds)
-      .set({ status: "RELEASED", releasedAt: new Date(), updatedAt: new Date(), notes: String(input.reason || input.comments || input.notes) })
-      .where(and(
-        eq(qualityHolds.tenantId, tenantId),
-        isValidUuid(holdIdentifier) ? eq(qualityHolds.id, holdIdentifier) : eq(qualityHolds.holdId, holdIdentifier),
-        sql`UPPER(${qualityHolds.status}) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')`
-      ))
-      .returning();
-    if (!releasedHold) throw new NotFoundError("Quality Hold", `Active hold "${holdIdentifier}" was not found for this company.`);
+    const client = await pool.connect();
+    let releasedHold: any = null;
+    let signer: { id: string; fullName: string; email: string };
+    try {
+      await client.query("BEGIN");
+      signer = await this.resolveAuthenticatedSigner(client, tenantId, userId);
+
+      const whereField = isValidUuid(holdIdentifier) ? "id" : "hold_id";
+      const prevRes = await client.query(
+        `SELECT id, hold_id, lot_number, batch, reason, status, plant_id
+           FROM public.quality_holds
+          WHERE tenant_id = $1::uuid
+            AND ${whereField} = $2
+            AND UPPER(status) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+          LIMIT 1
+          FOR UPDATE`,
+        [tenantId, holdIdentifier]
+      );
+      const prevHold = prevRes.rows[0];
+      if (!prevHold) {
+        throw new NotFoundError("Quality Hold", `Active hold "${holdIdentifier}" was not found for this company.`);
+      }
+
+      const updRes = await client.query(
+        `UPDATE public.quality_holds
+            SET status = 'RELEASED',
+                released_at = NOW(),
+                updated_at = NOW(),
+                notes = $3
+          WHERE id = $1::uuid
+            AND tenant_id = $2::uuid
+          RETURNING id, hold_id AS "holdId", lot_number AS "lotNumber", batch, reason, status, plant_id AS "plantId", released_at AS "releasedAt"`,
+        [prevHold.id, tenantId, reasonText]
+      );
+      releasedHold = updRes.rows[0];
+
+      const effectivePlantId =
+        releasedHold.plantId && isValidUuid(String(releasedHold.plantId))
+          ? String(releasedHold.plantId)
+          : plantId && isValidUuid(plantId)
+            ? plantId
+            : null;
+
+      await this.recordDigitalSignature(client, {
+        tenantId,
+        plantId: effectivePlantId,
+        userId: signer.id,
+        entityType: "QUALITY_HOLD_RELEASE",
+        entityId: String(releasedHold.id),
+        meaning: "QUALITY_HOLD_RELEASE_APPROVED",
+        comments: `Hold ${releasedHold.holdId || releasedHold.id} released: ${reasonText}`,
+      });
+
+      await client.query(
+        `INSERT INTO public.audit_logs (
+           id, tenant_id, plant_id, user_id, action, entity_type, entity_id,
+           old_values, new_values, ip_address, user_agent, created_at
+         ) VALUES (
+           gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid,
+           'RELEASE_QUALITY_HOLD', 'QualityHold', $4,
+           $5::jsonb, $6::jsonb, $7, $8, NOW()
+         )`,
+        [
+          tenantId,
+          effectivePlantId,
+          signer.id,
+          String(releasedHold.holdId || releasedHold.id),
+          JSON.stringify({ status: prevHold.status, lotNumber: prevHold.lot_number, batch: prevHold.batch }),
+          JSON.stringify({ status: "RELEASED", reason: reasonText, releasedBy: signer.fullName, lotNumber: releasedHold.lotNumber, batch: releasedHold.batch }),
+          auditMeta?.ipAddress || null,
+          auditMeta?.userAgent || null,
+        ]
+      );
+
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
 
     if (releasedHold) {
       await this.syncWarehouseHoldStatus(tenantId, plantId, {
@@ -1887,14 +1983,14 @@ export class QualityService {
         holdStatus: "RELEASED",
       });
       await this.appendQaAudit(tenantId, plantId, {
-        userName: userId || "QA Lead",
-        actionText: `Released Quality Hold ${holdIdentifier} (${releasedHold.batch || releasedHold.lotNumber})`,
+        userName: signer.fullName,
+        actionText: `Released Quality Hold ${holdIdentifier} (${releasedHold.batch || releasedHold.lotNumber}, e-signed)`,
         entityType: "RELEASE",
         entityId: String(releasedHold.batch || releasedHold.lotNumber || holdIdentifier),
       });
       await this.pushQaAlert(tenantId, plantId, {
         title: `Quality Hold Released — ${releasedHold.batch || releasedHold.lotNumber}`,
-        msg: `Hold ${holdIdentifier} released by QA. Inventory unlocked for Warehouse use/dispatch.`,
+        msg: `Hold ${holdIdentifier} released by ${signer.fullName}. Inventory unlocked for Warehouse use/dispatch.`,
         path: "/quality/events/holds",
         severity: "INFO",
         targetRole: "WAREHOUSE",
@@ -1906,8 +2002,9 @@ export class QualityService {
       success: true,
       holdId: holdIdentifier,
       status: "RELEASED",
-      releasedAt: new Date().toISOString(),
-      releasedBy: userId || ""
+      releasedAt: releasedHold?.releasedAt ? new Date(releasedHold.releasedAt).toISOString() : new Date().toISOString(),
+      releasedBy: signer.fullName,
+      releasedByUserId: signer.id,
     };
   }
 

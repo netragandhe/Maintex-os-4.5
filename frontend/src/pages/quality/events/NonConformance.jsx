@@ -451,7 +451,7 @@ export function NonConformance() {
                   </label>
                   <input 
                     type="text"
-                    placeholder="e.g. LOT-ORG-442"
+                    placeholder="Enter lot number"
                     value={formLot}
                     onChange={(e) => setFormLot(e.target.value)}
                     style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}

@@ -152,7 +152,7 @@ export function DispositionRelease() {
                     {h.batch}
                   </strong>
                   <div style={{ fontSize: "12px", color: "#8B6914", marginTop: "2px", fontWeight: 600 }}>
-                    Lot: {h.lotNumber || "LOT-ORG-442"}
+                    Lot: {h.lotNumber || "—"}
                   </div>
                 </div>
 

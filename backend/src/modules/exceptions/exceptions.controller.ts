@@ -11,7 +11,8 @@ export class ExceptionsController {
   }
 
   async getException(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
-    const data = await exceptionsService.getException(request.params.id);
+    const tenantId = (request.user as any)?.tenantId;
+    const data = await exceptionsService.getException(request.params.id, tenantId);
     return reply.send(formatSuccess(data));
   }
 

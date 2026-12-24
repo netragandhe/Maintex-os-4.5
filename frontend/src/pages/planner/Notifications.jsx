@@ -13,49 +13,28 @@ export function Notifications() {
 
   const [activeTab, setActiveTab] = useState("All");
 
-  const [notifications, setNotifications] = useState([
-    { 
-      id: "1", 
-      title: "MRP Safety Stock Alert", 
-      msg: "Aseptic orange caps safety stock level projected to violate Safety Buffer in Week 2.", 
-      time: "10 min ago", 
-      path: "/planner/mrp/shortages",
-      type: "danger",
-      badge: "SHORTAGE",
-      read: false
-    },
-    { 
-      id: "2", 
-      title: "APS Schedule Validation", 
-      msg: "Model sequence checks completed for version V4.2. Ready for review.", 
-      time: "1 hour ago", 
-      path: "/planner/aps/validation",
-      type: "primary",
-      badge: "SYSTEM",
-      read: false
-    }
-  ]);
+  const [notifications, setNotifications] = useState([]);
 
   // Load live notifications on mount
   useEffect(() => {
     async function loadNotifications() {
       try {
         const data = await notificationsService.list();
-        if (Array.isArray(data) && data.length > 0) {
-          const mapped = data.map((n, idx) => ({
-            id: n.id || String(idx + 1),
-            title: n.title,
-            msg: n.message || n.msg,
-            time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Just now",
-            path: n.linkUrl || "/planner/aps/validation",
-            type: n.severity === "CRITICAL" ? "danger" : n.severity === "WARNING" ? "warning" : "primary",
-            badge: n.category || "SYSTEM",
-            read: Boolean(n.isRead)
-          }));
-          setNotifications(mapped);
-        }
+        const list = Array.isArray(data) ? data : [];
+        const mapped = list.map((n, idx) => ({
+          id: n.id || String(idx + 1),
+          title: n.title,
+          msg: n.message || n.msg,
+          time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Just now",
+          path: n.linkUrl || "/planner/aps/validation",
+          type: n.severity === "CRITICAL" ? "danger" : n.severity === "WARNING" ? "warning" : "primary",
+          badge: n.category || "SYSTEM",
+          read: Boolean(n.isRead)
+        }));
+        setNotifications(mapped);
       } catch (err) {
         console.warn("Notifications load fallback:", err.message);
+        setNotifications([]);
       }
     }
     loadNotifications();
@@ -192,7 +171,7 @@ export function Notifications() {
           <div style={{ padding: "16px", backgroundColor: "rgba(200, 149, 71, 0.1)", borderRadius: "50%" }}>
             <Bell size={32} color="#C89547" />
           </div>
-          <span style={{ fontSize: "15px", color: "var(--text-secondary)", fontWeight: 500 }}>No notifications found in this view.</span>
+          <span style={{ fontSize: "15px", color: "var(--text-secondary)", fontWeight: 500 }}>No notifications</span>
         </Card>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>

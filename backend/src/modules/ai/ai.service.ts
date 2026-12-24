@@ -24,7 +24,7 @@ export class AIService {
     {
       id: "ai-ins-3",
       category: "Schedule Attainment",
-      title: "Line 1 Speed Calibration for Citrus Batch",
+      title: "Line 1 Speed Calibration for Active Batch",
       impact: "Recovers 12 minutes lost to morning micro-stops",
       confidence: "88.6%",
       action: "Increase BPH throttling by +3.5% for final 2 hours of Shift A",

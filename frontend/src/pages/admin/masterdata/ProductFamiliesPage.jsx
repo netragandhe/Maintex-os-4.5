@@ -74,7 +74,7 @@ export function ProductFamiliesPage() {
     description: "",
     plantId: plants[0]?.id || activePlantId || "",
     allergenRisk: "None",
-    standardMargin: "55.0%",
+    standardMargin: "",
     effectiveFrom: new Date().toISOString().substring(0, 10),
     effectiveTo: "2030-12-31"
   });
@@ -94,7 +94,7 @@ export function ProductFamiliesPage() {
       description: "",
       plantId: defaultPlant,
       allergenRisk: "None",
-      standardMargin: "55.0%",
+      standardMargin: "",
       effectiveFrom: new Date().toISOString().substring(0, 10),
       effectiveTo: "2030-12-31"
     });
@@ -163,7 +163,7 @@ export function ProductFamiliesPage() {
       description: "",
       plantId: plants[0]?.id || activePlantId || "",
       allergenRisk: "None",
-      standardMargin: "55.0%",
+      standardMargin: "",
       effectiveFrom: new Date().toISOString().substring(0, 10),
       effectiveTo: "2030-12-31"
     });
@@ -414,7 +414,7 @@ export function ProductFamiliesPage() {
                         )}
                       </td>
                       <td style={{ padding: "12px 16px", fontFamily: "var(--font-mono)", fontWeight: 700, color: "#D97706" }}>
-                        {f.standardMargin || "55%"}
+                        {f.standardMargin || "—"}
                       </td>
                       <td style={{ padding: "12px 16px" }}>
                         <button
@@ -838,7 +838,7 @@ export function ProductFamiliesPage() {
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Target Gross Margin</div>
                   <div style={{ fontSize: "14px", fontWeight: 800, color: "#D97706", fontFamily: "var(--font-mono)", marginTop: "4px" }}>
-                    {viewingFamily.standardMargin || "55.0%"}
+                    {viewingFamily.standardMargin || "—"}
                   </div>
                 </div>
               </div>

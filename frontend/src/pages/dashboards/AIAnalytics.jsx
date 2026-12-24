@@ -45,14 +45,7 @@ export function AIAnalytics() {
       })
       .catch(() => {});
   }, []);
-  const [chatMessages, setChatMessages] = useState([
-    {
-      sender: "AI",
-      text: "Hello! I am your MaintenX OS Manufacturing Operations Assistant. You can ask me questions about line downtime, equipment FFT vibration anomalies, recipe yields, or shortage risks.",
-      time: "10:45 AM",
-      tag: null
-    }
-  ]);
+  const [chatMessages, setChatMessages] = useState([]);
   const [inputQuery, setInputQuery] = useState("");
   const [isTyping, setIsTyping] = useState(false);
 
@@ -142,6 +135,25 @@ export function AIAnalytics() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+      <div
+        role="status"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          padding: "12px 16px",
+          borderRadius: "10px",
+          backgroundColor: "rgba(217, 119, 6, 0.12)",
+          border: "1px solid rgba(217, 119, 6, 0.35)",
+          color: "#92400E",
+          fontSize: "13px",
+          fontWeight: 700,
+        }}
+      >
+        <AlertTriangle size={18} />
+        <span>Demo feature – not connected to live data</span>
+      </div>
+
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
         <div>
@@ -327,6 +339,11 @@ export function AIAnalytics() {
             gap: "12px"
           }}
         >
+          {chatMessages.length === 0 && (
+            <div style={{ margin: "auto", fontSize: "13px", color: "var(--text-muted)", textAlign: "center" }}>
+              Ask a question below to start a conversation with the assistant.
+            </div>
+          )}
           {chatMessages.map((msg, i) => {
             const isUser = msg.sender === "User";
 

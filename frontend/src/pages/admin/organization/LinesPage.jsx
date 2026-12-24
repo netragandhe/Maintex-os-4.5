@@ -823,7 +823,7 @@ export function LinesPage() {
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>OEE Target / Health</div>
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-secondary)", marginTop: "4px" }}>
-                    {viewingLine.ratedOEE || "85.0% Standard"} {viewingLine.healthScore ? `(${viewingLine.healthScore}% Health)` : ""}
+                    {viewingLine.ratedOEE || "—"} {viewingLine.healthScore ? `(${viewingLine.healthScore}% Health)` : ""}
                   </div>
                 </div>
               </div>

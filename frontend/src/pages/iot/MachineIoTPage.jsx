@@ -30,21 +30,13 @@ export function MachineIoTPage() {
   const navigate = useNavigate();
 
   const [selectedMachine, setSelectedMachine] = useState("FM-001");
-  const [telemetryHistory, setTelemetryHistory] = useState([
-    { label: "14:40:00", value: 2.0 },
-    { label: "14:40:10", value: 2.1 },
-    { label: "14:40:20", value: 2.3 },
-    { label: "14:40:30", value: 2.2 },
-    { label: "14:40:40", value: 2.1 },
-    { label: "14:40:50", value: 2.4 },
-    { label: "14:41:00", value: iotTelemetry.vibration || 2.1 }
-  ]);
+  const [telemetryHistory, setTelemetryHistory] = useState([]);
 
   // Push new point when telemetry updates
   useEffect(() => {
     if (isLiveTelemetryStreaming) {
       setTelemetryHistory((prev) => {
-        const next = [...prev.slice(1), { label: new Date().toLocaleTimeString().substring(3, 8), value: iotTelemetry.vibration }];
+        const next = [...prev.slice(-19), { label: new Date().toLocaleTimeString().substring(3, 8), value: iotTelemetry.vibration }];
         return next;
       });
     }
@@ -57,6 +49,25 @@ export function MachineIoTPage() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+      <div
+        role="status"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          padding: "12px 16px",
+          borderRadius: "10px",
+          backgroundColor: "rgba(217, 119, 6, 0.12)",
+          border: "1px solid rgba(217, 119, 6, 0.35)",
+          color: "#92400E",
+          fontSize: "13px",
+          fontWeight: 700,
+        }}
+      >
+        <AlertTriangle size={18} />
+        <span>Demo feature – not connected to live data</span>
+      </div>
+
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
         <div>

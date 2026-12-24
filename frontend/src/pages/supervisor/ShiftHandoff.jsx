@@ -6,18 +6,25 @@ import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
-import { Users, Send, ShieldCheck, Lock } from "lucide-react";
+import { Users, Send, ShieldCheck, Lock, AlertTriangle } from "lucide-react";
 import { dashboardService } from "../../services/dashboardService";
+import masterDataService from "../../services/masterDataService";
+import { normalizeShiftsResponse, getNextShiftInfo, getCurrentShift } from "../../utils/shiftHelper";
 
 export function ShiftHandoff() {
   const { shiftHandoffs, addShiftHandoff } = useProduction();
   const { currentRole } = useRole() || {};
   const { addToast } = useApp();
   const currentUserName = currentRole?.user?.name || "—";
+  const userPlantId = currentRole?.user?.plantId || "";
 
   const [stage, setStage] = useState("PROCESSING"); // PROCESSING | PACKAGING | UNIFIED
-  const [shiftFrom, setShiftFrom] = useState("Shift A (Day)");
-  const [shiftTo, setShiftTo] = useState("Shift B (Evening)");
+  const [shifts, setShifts] = useState([]);
+  const [shiftsLoaded, setShiftsLoaded] = useState(false);
+  const [plantTimezone, setPlantTimezone] = useState("");
+  const [shiftFrom, setShiftFrom] = useState("");
+  const [shiftTo, setShiftTo] = useState("");
+  const [isNextDayWrap, setIsNextDayWrap] = useState(false);
   const [incomingSuper, setIncomingSuper] = useState("");
   const [notes, setNotes] = useState("");
 
@@ -40,8 +47,54 @@ export function ShiftHandoff() {
       });
   }, [shiftHandoffs]);
 
+  useEffect(() => {
+    let cancelled = false;
+    Promise.allSettled([
+      masterDataService.getPlants(),
+      masterDataService.getShifts(userPlantId || undefined),
+    ]).then(([plantsRes, shiftsRes]) => {
+      if (cancelled) return;
+      const plantsList = plantsRes.status === "fulfilled"
+        ? (Array.isArray(plantsRes.value) ? plantsRes.value : (Array.isArray(plantsRes.value?.data) ? plantsRes.value.data : []))
+        : [];
+      const userPlant = plantsList.find((p) => p.id === userPlantId || p.plantId === userPlantId) || plantsList[0] || null;
+      const tz = userPlant?.timezone || "";
+      setPlantTimezone(tz);
+
+      const normalized = shiftsRes.status === "fulfilled" ? normalizeShiftsResponse(shiftsRes.value) : [];
+      setShifts(normalized);
+      if (normalized.length > 0) {
+        const currentShift = getCurrentShift(normalized, tz);
+        const initialFrom = currentShift?.name || normalized[0].name;
+        const next = getNextShiftInfo(normalized, initialFrom);
+        setShiftFrom(initialFrom);
+        setShiftTo(next.shift?.name || "");
+        setIsNextDayWrap(next.nextDay);
+      } else {
+        setShiftFrom("");
+        setShiftTo("");
+        setIsNextDayWrap(false);
+      }
+      setShiftsLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userPlantId]);
+
+  const handleShiftFromChange = (val) => {
+    setShiftFrom(val);
+    const next = getNextShiftInfo(shifts, val);
+    setShiftTo(next.shift?.name || "");
+    setIsNextDayWrap(next.nextDay);
+  };
+
   const handleOpenSignModal = (e) => {
     e.preventDefault();
+    if (shifts.length === 0 || !shiftFrom || !shiftTo) {
+      addToast("No shifts configured – add shifts in Admin → Organization → Shifts", "warning");
+      return;
+    }
     if (!notes) {
       addToast("Please enter shift performance notes before signing off.", "warning");
       return;
@@ -88,7 +141,26 @@ export function ShiftHandoff() {
 
       <form onSubmit={handleOpenSignModal} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <Card style={{ display: "flex", flexDirection: "column", gap: "14px", backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
-          
+          {shiftsLoaded && shifts.length === 0 && (
+            <div
+              role="alert"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "10px 14px",
+                borderRadius: "6px",
+                backgroundColor: "rgba(217, 119, 6, 0.1)",
+                border: "1px solid rgba(217, 119, 6, 0.3)",
+                color: "#92400E",
+                fontSize: "13px",
+                fontWeight: 600,
+              }}
+            >
+              <AlertTriangle size={16} />
+              <span>No shifts configured – add shifts in Admin → Organization → Shifts</span>
+            </div>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px" }}>
             <div>
               <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
@@ -108,31 +180,60 @@ export function ShiftHandoff() {
 
             <div>
               <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
-                My Outgoing Shift
+                My Outgoing Shift{plantTimezone ? ` (${plantTimezone.split(/[\s(]/)[0]})` : ""}
               </label>
               <select
                 value={shiftFrom}
-                onChange={(e) => setShiftFrom(e.target.value)}
+                onChange={(e) => handleShiftFromChange(e.target.value)}
                 className="input-field"
                 style={{ width: "100%" }}
+                disabled={!shiftsLoaded || shifts.length === 0}
+                required
               >
-                <option value="Shift A (Day)">Shift A (Day)</option>
-                <option value="Shift B (Evening)">Shift B (Evening)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured – add shifts in Admin → Organization → Shifts</option>
+                ) : (
+                  shifts.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>
+                      {s.label}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
             <div>
               <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
-                Incoming Shift
+                Incoming Shift {isNextDayWrap && shifts.length > 0 ? "(Next Day)" : ""}
               </label>
               <select
                 value={shiftTo}
-                onChange={(e) => setShiftTo(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setShiftTo(val);
+                  const fromIdx = shifts.findIndex((s) => s.name === shiftFrom);
+                  const toIdx = shifts.findIndex((s) => s.name === val);
+                  setIsNextDayWrap(fromIdx !== -1 && toIdx !== -1 && toIdx <= fromIdx);
+                }}
                 className="input-field"
                 style={{ width: "100%" }}
+                disabled={!shiftsLoaded || shifts.length === 0}
+                required
               >
-                <option value="Shift B (Evening)">Shift B (Evening)</option>
-                <option value="Shift C (Night)">Shift C (Night)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured – add shifts in Admin → Organization → Shifts</option>
+                ) : (
+                  shifts.map((s) => {
+                    const fromIdx = shifts.findIndex((item) => item.name === shiftFrom);
+                    const sIdx = shifts.findIndex((item) => item.name === s.name);
+                    const wraps = fromIdx !== -1 && sIdx !== -1 && sIdx <= fromIdx;
+                    return (
+                      <option key={s.id || s.name} value={s.name}>
+                        {wraps ? `${s.label} (Next Day)` : s.label}
+                      </option>
+                    );
+                  })
+                )}
               </select>
             </div>
 
@@ -169,7 +270,12 @@ export function ShiftHandoff() {
           </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <Button type="submit" variant="primary" icon={Lock}>
+            <Button
+              type="submit"
+              variant="primary"
+              icon={Lock}
+              disabled={!shiftsLoaded || shifts.length === 0}
+            >
               Sign & Lock {stage} Stage Handoff
             </Button>
           </div>

@@ -24,48 +24,24 @@ export function ServiceRisk() {
 
   const [mitigations, setMitigations] = useState({});
   const [loadingMitigation, setLoadingMitigation] = useState({});
-  const [riskList, setRiskList] = useState([
-    {
-      id: "RSK-01",
-      customer: "Crestview Mid-Atlantic",
-      orderRef: "PO-KR-99321",
-      riskTitle: "28mm Tamper-Evident HDPE Cap Shortage Risk",
-      potentialPenalty: "$14,500 (OTIF SLA Clause 4.2)",
-      financialExposure: 14500,
-      severity: "High Risk",
-      impact: "Late Delivery on 24,000 Bottles Tonic Water",
-      recommendation: "Authorize expedited air-freight shipment from secondary packaging vendor.",
-      isMitigated: false
-    },
-    {
-      id: "RSK-02",
-      customer: "Oakridge Fresh Market",
-      orderRef: "PO-WF-88901",
-      riskTitle: "Line 1 High-Capacity Scheduling Compression",
-      potentialPenalty: "$8,200",
-      financialExposure: 8200,
-      severity: "Medium Risk",
-      impact: "Potential 6-hour delay during Friday changeover window",
-      recommendation: "Pre-stage sterile wash CIP fluids 2 hours before run completion.",
-      isMitigated: false
-    }
-  ]);
+  const [riskList, setRiskList] = useState([]);
 
   useEffect(() => {
     async function loadRisks() {
       try {
         const res = await planningService.getServiceRisks();
-        const data = res?.data || res;
-        if (Array.isArray(data) && data.length > 0) {
-          setRiskList(data);
-          const mitMap = {};
-          data.forEach((r) => {
-            if (r.isMitigated) mitMap[r.id] = true;
-          });
-          setMitigations(mitMap);
-        }
+        const data = res?.data ?? res;
+        const list = Array.isArray(data) ? data : [];
+        setRiskList(list);
+        const mitMap = {};
+        list.forEach((r) => {
+          if (r.isMitigated) mitMap[r.id] = true;
+        });
+        setMitigations(mitMap);
       } catch (err) {
         console.warn("Service risks API fallback:", err.message);
+        setRiskList([]);
+        setMitigations({});
       }
     }
     loadRisks();
@@ -125,7 +101,11 @@ export function ServiceRisk() {
         />
         <StatCard
           title="Penalty at Risk"
-          value={`$${riskList.filter((r) => !mitigations[r.id]).reduce((sum, r) => sum + (r.financialExposure || 0), 0).toLocaleString()}`}
+          value={
+            riskList.length === 0
+              ? "—"
+              : `$${riskList.filter((r) => !mitigations[r.id]).reduce((sum, r) => sum + (r.financialExposure || 0), 0).toLocaleString()}`
+          }
           unit="Possible Late Fees"
           icon={DollarSign}
           colorVariant="amber"
@@ -134,7 +114,11 @@ export function ServiceRisk() {
 
       {/* Service Risk Cards List */}
       <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-        {riskList.map((r) => {
+        {riskList.length === 0 ? (
+          <Card style={{ padding: "40px 24px", textAlign: "center", color: "var(--text-muted)", fontSize: "14px" }}>
+            No service risks found
+          </Card>
+        ) : riskList.map((r) => {
           const isMitigated = mitigations[r.id];
 
           return (

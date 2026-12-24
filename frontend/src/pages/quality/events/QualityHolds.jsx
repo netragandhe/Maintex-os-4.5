@@ -1,18 +1,25 @@
 import React, { useState, useEffect, useRef } from "react";
 import { 
   AlertOctagon, Plus, Search, ShieldAlert, FileSpreadsheet, 
-  RefreshCw, X, Info, CheckCircle2, ShieldCheck, ArrowRight, Trash2
+  RefreshCw, X, Info, CheckCircle2, ShieldCheck, ArrowRight, Trash2, Lock
 } from "lucide-react";
 import { Card } from "../../../components/common/Card";
 import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
 import { useApp } from "../../../context/AppContext";
+import { useRole } from "../../../context/RoleContext";
 import { qualityService } from "../../../services/qualityService";
 import { useNavigate } from "react-router-dom";
 
 export function QualityHolds() {
   const { addToast } = useApp();
+  const { currentRole } = useRole() || {};
   const navigate = useNavigate();
+  const signedInReleaser =
+    currentRole?.user?.name ||
+    currentRole?.user?.email ||
+    currentRole?.label ||
+    "Authenticated User";
 
   const [holds, setHolds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +41,8 @@ export function QualityHolds() {
   // Review State
   const [reviewAction, setReviewAction] = useState("RELEASE");
   const [reviewNotes, setReviewNotes] = useState("");
+  const [releasePin, setReleasePin] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const fetchHolds = async () => {
     setLoading(true);
@@ -103,21 +112,48 @@ export function QualityHolds() {
     e.preventDefault();
     if (!selectedHold) return;
 
+    const isRelease = reviewAction === "RELEASE";
+    const cleanNotes = reviewNotes.trim();
+    const cleanPin = releasePin.trim();
+
+    if (isRelease) {
+      if (!cleanNotes) {
+        addToast("Please enter release justification notes.", "warning");
+        return;
+      }
+      if (!/^\d{4,6}$/.test(cleanPin)) {
+        addToast("Please enter your 4–6 digit electronic signature PIN to release this hold.", "warning");
+        return;
+      }
+    }
+
+    setSubmittingReview(true);
     try {
-      const isRelease = reviewAction === "RELEASE";
       if (isRelease) {
-        await qualityService.releaseHold({ holdId: selectedHold.id });
+        await qualityService.releaseHold({
+          holdId: selectedHold.id,
+          reason: cleanNotes,
+          notes: cleanNotes,
+          signaturePin: cleanPin,
+        });
       } else {
-        await qualityService.reviewHold({ holdId: selectedHold.id, action: reviewAction, notes: reviewNotes });
+        await qualityService.reviewHold({ holdId: selectedHold.id, action: reviewAction, notes: cleanNotes });
       }
 
       await fetchHolds();
-      addToast(`Hold ${selectedHold.id} updated: ${isRelease ? "Released" : reviewAction}.`, "success");
+      addToast(`Hold ${selectedHold.id} updated: ${isRelease ? "Released (e-signed)" : reviewAction}.`, "success");
       setShowReviewModal(false);
       setSelectedHold(null);
+      setReviewNotes("");
+      setReleasePin("");
     } catch (err) {
       console.error(err);
-      addToast("Failed to update hold disposition", "error");
+      addToast(
+        err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to update hold disposition",
+        "error"
+      );
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -389,6 +425,9 @@ export function QualityHolds() {
                             icon={ShieldAlert} 
                             onClick={() => {
                               setSelectedHold(h);
+                              setReviewAction("RELEASE");
+                              setReviewNotes("");
+                              setReleasePin("");
                               setShowReviewModal(true);
                             }}
                           >
@@ -485,7 +524,7 @@ export function QualityHolds() {
                   </label>
                   <input 
                     type="text"
-                    placeholder="e.g. LOT-ORG-442"
+                    placeholder="Enter lot number"
                     value={formLot}
                     onChange={(e) => setFormLot(e.target.value)}
                     style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
@@ -574,6 +613,7 @@ export function QualityHolds() {
                 onClick={() => {
                   setShowReviewModal(false);
                   setSelectedHold(null);
+                  setReleasePin("");
                 }}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
               >
@@ -604,7 +644,19 @@ export function QualityHolds() {
 
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  QA Authorization Notes
+                  Authorized Releaser (Read-Only)
+                </label>
+                <input
+                  type="text"
+                  value={signedInReleaser}
+                  readOnly
+                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#6B5B4E", backgroundColor: "#FAF8F5", fontWeight: 600, boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                  {reviewAction === "RELEASE" ? "QA Release Justification *" : "QA Authorization Notes"}
                 </label>
                 <textarea
                   placeholder="Enter lab verification reference number, secondary test results..."
@@ -612,8 +664,43 @@ export function QualityHolds() {
                   onChange={(e) => setReviewNotes(e.target.value)}
                   rows={3}
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
+                  required={reviewAction === "RELEASE"}
                 />
               </div>
+
+              {reviewAction === "RELEASE" && (
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: "#2B1D11" }}>
+                    <Lock size={14} color="#B27E33" />
+                    <span>Electronic Signature PIN (4–6 Digits) *</span>
+                  </label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="Enter your PIN"
+                    value={releasePin}
+                    onChange={(e) => setReleasePin(e.target.value.replace(/\D/g, ""))}
+                    required
+                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #D8CBBA", fontSize: "14px", fontWeight: 700, color: "#261603", outline: "none", boxSizing: "border-box" }}
+                  />
+                  <div style={{ fontSize: "11px", color: "#6B5B4E", lineHeight: 1.4 }}>
+                    Need to set or update your signature PIN? Configure it in{" "}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowReviewModal(false);
+                        setSelectedHold(null);
+                        setReleasePin("");
+                        navigate("/quality/profile");
+                      }}
+                      style={{ background: "none", border: "none", padding: 0, color: "#B27E33", fontWeight: 700, cursor: "pointer", textDecoration: "underline", fontSize: "11px" }}
+                    >
+                      Quality Profile
+                    </button>.
+                  </div>
+                </div>
+              )}
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
                 <Button 
@@ -622,12 +709,13 @@ export function QualityHolds() {
                   onClick={() => {
                     setShowReviewModal(false);
                     setSelectedHold(null);
+                    setReleasePin("");
                   }}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary">
-                  Submit Disposition
+                <Button type="submit" variant="primary" disabled={submittingReview}>
+                  {submittingReview ? "Verifying..." : reviewAction === "RELEASE" ? "Sign & Release Hold" : "Submit Disposition"}
                 </Button>
               </div>
             </form>
@@ -706,11 +794,16 @@ export function QualityHolds() {
                 <Button variant="outline" onClick={() => setSelectedHold(null)}>
                   Close
                 </Button>
-                {selectedHold.status === "Active" && (
+                {(selectedHold.status === "Active" || selectedHold.status === "ACTIVE_HOLD") && (
                   <Button 
                     variant="primary" 
                     icon={ShieldCheck}
-                    onClick={() => setShowReviewModal(true)}
+                    onClick={() => {
+                      setReviewAction("RELEASE");
+                      setReviewNotes("");
+                      setReleasePin("");
+                      setShowReviewModal(true);
+                    }}
                   >
                     Review & Release
                   </Button>

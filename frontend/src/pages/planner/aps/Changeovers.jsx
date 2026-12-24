@@ -29,58 +29,26 @@ export function Changeovers() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [matrixRules, setMatrixRules] = useState([
-    {
-      id: "CHG-001",
-      fromSku: "500ml Sparkling Citrus Soda (SKU-5001)",
-      toSku: "1L Tonic Water Natural Quinine (SKU-5002)",
-      line: "High-Speed Bottling Line 1",
-      durationMins: 60,
-      protocol: "CIP-04 Hot Sanitization & Quinine Allergen Flush",
-      mechanicalChanges: "Starwheel guide swap (500ml → 1L bottle profile)",
-      impact: "High Downtime (+1.0 hr)"
-    },
-    {
-      id: "CHG-002",
-      fromSku: "1L Tonic Water Natural Quinine (SKU-5002)",
-      toSku: "500ml Sparkling Citrus Soda (SKU-5001)",
-      line: "High-Speed Bottling Line 1",
-      durationMins: 45,
-      protocol: "CIP-02 Ambient Caustic Wash Rinse",
-      mechanicalChanges: "Filler nozzle height adjust + Guide plate return",
-      impact: "Moderate Downtime (+0.75 hr)"
-    },
-    {
-      id: "CHG-003",
-      fromSku: "330ml Organic Ginger Beer (SKU-5003)",
-      toSku: "330ml Organic Ginger Beer (SKU-5003)",
-      line: "Canning & Seaming Line 2",
-      durationMins: 0,
-      protocol: "Continuous Same-SKU Run (Zero Breakdown)",
-      mechanicalChanges: "None",
-      impact: "Zero Loss (0 min)"
-    }
-  ]);
+  const [matrixRules, setMatrixRules] = useState([]);
 
   const [newRule, setNewRule] = useState({
-    fromSku: "500ml Sparkling Citrus Soda (SKU-5001)",
-    toSku: "330ml Organic Ginger Beer (SKU-5003)",
-    line: "High-Speed Bottling Line 1",
-    durationMins: 45,
-    protocol: "CIP-02 Ambient Sanitization Flush",
-    mechanicalChanges: "Guide rails adjustment and labeler feed swap"
+    fromSku: "",
+    toSku: "",
+    line: "",
+    durationMins: "",
+    protocol: "",
+    mechanicalChanges: ""
   });
 
   const fetchChangeovers = async () => {
     try {
       setLoading(true);
       const res = await planningService.getChangeovers();
-      const data = res?.data || res;
-      if (data && Array.isArray(data) && data.length > 0) {
-        setMatrixRules(data);
-      }
+      const data = res?.data ?? res;
+      setMatrixRules(Array.isArray(data) ? data : []);
     } catch (err) {
       console.warn("Changeovers API fetch fallback:", err.message);
+      setMatrixRules([]);
     } finally {
       setLoading(false);
     }
@@ -90,13 +58,42 @@ export function Changeovers() {
     fetchChangeovers();
   }, []);
 
+  const validateDuration = (val) => {
+    const str = String(val ?? "").trim();
+    if (!str) return "Duration is required.";
+    const num = Number(str);
+    if (!Number.isFinite(num) || !Number.isInteger(num) || num <= 0) {
+      return "Duration must be a whole number greater than 0.";
+    }
+    return "";
+  };
+
+  const durationError = validateDuration(newRule.durationMins);
+  const lineError = !String(newRule.line || "").trim() ? "Work center line is required." : "";
+
   const handleCreateRule = async (e) => {
     e.preventDefault();
+    if (!String(newRule.fromSku || "").trim() || !String(newRule.toSku || "").trim()) {
+      addToast("Origin and target SKUs are required.", "warning");
+      return;
+    }
+    if (lineError) {
+      addToast(lineError, "warning");
+      return;
+    }
+    if (durationError) {
+      addToast(durationError, "warning");
+      return;
+    }
+    const cleanDuration = Number(String(newRule.durationMins).trim());
     setSaving(true);
     const item = {
       ...newRule,
-      durationMins: Number(newRule.durationMins),
-      impact: `${newRule.durationMins} min downtime`
+      fromSku: String(newRule.fromSku).trim(),
+      toSku: String(newRule.toSku).trim(),
+      line: String(newRule.line).trim(),
+      durationMins: cleanDuration,
+      impact: `${cleanDuration} min downtime`
     };
 
     try {
@@ -105,6 +102,7 @@ export function Changeovers() {
       if (!created?.id) throw new Error("The server did not confirm the changeover rule.");
       setMatrixRules((prev) => [{ ...item, ...created }, ...prev]);
       addToast(`Changeover rule ${created.id} saved.`, "success");
+      setNewRule({ fromSku: "", toSku: "", line: "", durationMins: "", protocol: "", mechanicalChanges: "" });
       setIsModalOpen(false);
     } catch (err) {
       console.warn("Create changeover error:", err.message);
@@ -220,7 +218,7 @@ export function Changeovers() {
                   matrixRules.reduce((sum, r) => sum + (Number(r.durationMins) || 0), 0) /
                     matrixRules.length
                 )} Mins`
-              : "0 Mins"
+              : "—"
           }
           unit="Across All Lines"
           icon={Clock}
@@ -254,7 +252,13 @@ export function Changeovers() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: "36px 14px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+                    No changeover rules yet
+                  </td>
+                </tr>
+              ) : filtered.map((r) => (
                 <tr
                   key={r.id}
                   style={{
@@ -366,9 +370,10 @@ export function Changeovers() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Work Center Line</label>
+                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Work Center Line *</label>
                   <input
                     type="text"
+                    required
                     value={newRule.line}
                     onChange={(e) => setNewRule({ ...newRule, line: e.target.value })}
                     className="form-input"
@@ -376,15 +381,22 @@ export function Changeovers() {
                   />
                 </div>
                 <div>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Duration (Minutes)</label>
+                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Duration (Minutes) *</label>
                   <input
                     type="number"
-                    min="0"
+                    required
+                    min="1"
+                    step="1"
                     value={newRule.durationMins}
                     onChange={(e) => setNewRule({ ...newRule, durationMins: e.target.value })}
                     className="form-input"
-                    style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", outline: "none", backgroundColor: "#FAF8F5" }}
+                    style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: `1px solid ${String(newRule.durationMins).trim() !== "" && durationError ? "#DC2626" : "#D1C7BA"}`, outline: "none", backgroundColor: "#FAF8F5" }}
                   />
+                  {String(newRule.durationMins).trim() !== "" && durationError && (
+                    <div style={{ fontSize: "11px", color: "#DC2626", fontWeight: 600, marginTop: "4px" }}>
+                      {durationError}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -416,7 +428,7 @@ export function Changeovers() {
                 </Button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || Boolean(lineError) || Boolean(durationError)}
                   style={{
                     padding: "8px 18px",
                     borderRadius: "8px",
@@ -425,7 +437,8 @@ export function Changeovers() {
                     color: "#261603",
                     fontSize: "13px",
                     fontWeight: 700,
-                    cursor: saving ? "not-allowed" : "pointer",
+                    cursor: saving || lineError || durationError ? "not-allowed" : "pointer",
+                    opacity: saving || lineError || durationError ? 0.6 : 1,
                     boxShadow: "0 2px 6px rgba(200, 149, 71, 0.3)"
                   }}
                 >

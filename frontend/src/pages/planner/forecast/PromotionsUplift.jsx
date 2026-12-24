@@ -32,13 +32,7 @@ export function PromotionsUplift() {
     return fg.length > 0 ? fg : skus;
   }, [skus]);
 
-  const defaultSku = availableSkus[0] || {
-    id: "SKU-001",
-    skuId: "SKU-001",
-    skuCode: "SKU-5001",
-    name: "500ml Sparkling Citrus Soda",
-    uom: "Bottles"
-  };
+  const defaultSku = availableSkus[0] || null;
 
   const [promos, setPromos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -48,7 +42,7 @@ export function PromotionsUplift() {
 
   const [newPromo, setNewPromo] = useState({
     name: "",
-    skuId: defaultSku.id || defaultSku.skuId,
+    skuId: defaultSku ? (defaultSku.id || defaultSku.skuId || "") : "",
     upliftPercent: 10,
     incrementalUnits: "",
     duration: "2026-09-15 to 2026-09-30",
@@ -103,6 +97,10 @@ export function PromotionsUplift() {
     }
 
     const targetSku = skus.find((s) => (s.id || s.skuId) === newPromo.skuId) || defaultSku;
+    if (!targetSku) {
+      addToast("Add a finished-goods SKU in Master Data first", "warning");
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -298,6 +296,8 @@ export function PromotionsUplift() {
 
           <button
             onClick={() => setIsModalOpen(true)}
+            disabled={availableSkus.length === 0}
+            title={availableSkus.length === 0 ? "Add a finished-goods SKU in Master Data first" : undefined}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -309,7 +309,8 @@ export function PromotionsUplift() {
               color: "#261603",
               fontSize: "13px",
               fontWeight: 700,
-              cursor: "pointer",
+              cursor: availableSkus.length === 0 ? "not-allowed" : "pointer",
+              opacity: availableSkus.length === 0 ? 0.6 : 1,
               boxShadow: "0 2px 6px rgba(200, 149, 71, 0.3)"
             }}
           >
@@ -318,6 +319,12 @@ export function PromotionsUplift() {
           </button>
         </div>
       </div>
+
+      {availableSkus.length === 0 && (
+        <div style={{ padding: "12px 16px", borderRadius: "10px", backgroundColor: "rgba(217, 119, 6, 0.08)", border: "1px solid rgba(217, 119, 6, 0.3)", color: "#92400E", fontSize: "13px", fontWeight: 600 }}>
+          Add a finished-goods SKU in Master Data first
+        </div>
+      )}
 
       {/* KPI Tickers */}
       <div
@@ -622,7 +629,7 @@ export function PromotionsUplift() {
                 </Button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || availableSkus.length === 0}
                   style={{
                     padding: "8px 18px",
                     borderRadius: "8px",
@@ -631,7 +638,8 @@ export function PromotionsUplift() {
                     color: "#261603",
                     fontSize: "13px",
                     fontWeight: 700,
-                    cursor: isSubmitting ? "not-allowed" : "pointer",
+                    cursor: isSubmitting || availableSkus.length === 0 ? "not-allowed" : "pointer",
+                    opacity: isSubmitting || availableSkus.length === 0 ? 0.6 : 1,
                     boxShadow: "0 2px 6px rgba(200, 149, 71, 0.3)"
                   }}
                 >

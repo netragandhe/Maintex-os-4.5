@@ -20,23 +20,31 @@ import { useQuality } from "../../context/QualityContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import qualityService from "../../services/qualityService";
+import masterDataService from "../../services/masterDataService";
 
 export function QualityStatusPage() {
   const { qualityChecks = [], addQualityCheck } = useQuality();
   const { addToast } = useApp();
   const { currentRole } = useRole() || {};
   const signedInName = currentRole?.user?.name || currentRole?.user?.email || currentRole?.label || "";
+  const [qualitySpecs, setQualitySpecs] = useState([]);
 
   useEffect(() => {
     qualityService.getCCPChecks().catch((err) => console.warn("Quality CCP load:", err.message));
+    masterDataService.getQualitySpecs()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setQualitySpecs(list);
+      })
+      .catch((err) => console.warn("Quality specs load:", err.message));
   }, []);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [formData, setFormData] = useState({
-    parameter: "Brix Sugar Level",
-    line: "Fill Head #6 Discharge",
+    parameter: "",
+    line: "",
     readingValue: "",
     specRange: "",
     status: "PASS",
@@ -324,32 +332,57 @@ export function QualityStatusPage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: "12px" }}>
                 <div>
                   <label className="form-label">Quality Parameter *</label>
-                  <select
-                    className="form-select"
-                    value={formData.parameter}
-                    onChange={(e) => setFormData({ ...formData, parameter: e.target.value })}
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="Brix Sugar Level">Brix Sugar Level (°Bx)</option>
-                    <option value="Cap Seal Torque">Cap Seal Torque (in-lbs)</option>
-                    <option value="pH Value">pH Acidity Level</option>
-                    <option value="Fill Volume">Fill Volume Net (ml)</option>
-                    <option value="Pasteurizer Hold Temp">Pasteurizer Hold Temp (°C)</option>
-                  </select>
+                  {qualitySpecs.length > 0 ? (
+                    <select
+                      className="form-select"
+                      value={formData.parameter}
+                      required
+                      onChange={(e) => {
+                        const selected = qualitySpecs.find(
+                          (s) => (s.parameterName || s.parameter || s.specId) === e.target.value
+                        );
+                        const min = selected?.minTolerance ?? selected?.min;
+                        const max = selected?.maxTolerance ?? selected?.max;
+                        const uom = selected?.uom ? ` ${selected.uom}` : "";
+                        const range = min != null && max != null ? `${min} – ${max}${uom}` : "";
+                        setFormData({ ...formData, parameter: e.target.value, specRange: range });
+                      }}
+                      style={{ backgroundColor: "#FFFFFF" }}
+                    >
+                      <option value="">-- Select Parameter --</option>
+                      {qualitySpecs.map((spec, idx) => {
+                        const name = spec.parameterName || spec.parameter || spec.specId;
+                        return (
+                          <option key={spec.id || idx} value={name}>
+                            {name}{spec.uom ? ` (${spec.uom})` : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      placeholder="No specs configured — enter parameter"
+                      value={formData.parameter}
+                      onChange={(e) => setFormData({ ...formData, parameter: e.target.value })}
+                      className="form-input"
+                      style={{ backgroundColor: "#FFFFFF" }}
+                    />
+                  )}
                 </div>
 
                 <div>
                   <label className="form-label">Sample Location *</label>
-                  <select
-                    className="form-select"
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter sample location"
                     value={formData.line}
                     onChange={(e) => setFormData({ ...formData, line: e.target.value })}
+                    className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="Fill Head #6 Discharge">Fill Head #6 Discharge Conveyor</option>
-                    <option value="Pasteurizer Sample Port">Pasteurizer Outlet Sample Port</option>
-                    <option value="Capping Outfeed">Capping Outfeed Conveyor</option>
-                  </select>
+                  />
                 </div>
               </div>
 

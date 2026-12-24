@@ -87,7 +87,6 @@ import { StorageTypesPage } from "./pages/admin/masterdata/StorageTypesPage";
 // 6. Integrations
 import { ERPIntegrationPage } from "./pages/admin/integrations/ERPIntegrationPage";
 import { IoTIntegrationPage } from "./pages/admin/integrations/IoTIntegrationPage";
-import { BarcodeIntegrationPage } from "./pages/admin/integrations/BarcodeIntegrationPage";
 import { APIsIntegrationPage } from "./pages/admin/integrations/APIsIntegrationPage";
 
 // 7. Data Health
@@ -134,7 +133,6 @@ import { Profile as OperatorProfile } from "./pages/operator/Profile";
 import { LineLeadDashboard } from "./pages/linelead/LineLeadDashboard";
 import { HBManagement as LineLeadHBManagement } from "./pages/linelead/HBManagement";
 import { ProductionOrders as LineLeadProductionOrders } from "./pages/linelead/ProductionOrders";
-import { LineSchedule as LineLeadLineSchedule } from "./pages/linelead/LineSchedule";
 import { DowntimeLoss as LineLeadDowntimeLoss } from "./pages/linelead/DowntimeLoss";
 import { Changeover as LineLeadChangeover } from "./pages/linelead/Changeover";
 import { Staffing as LineLeadStaffing } from "./pages/linelead/Staffing";
@@ -337,19 +335,13 @@ import { ProfilePage } from "./pages/profile/ProfilePage";
 // ==========================================
 import { CommandCenter } from "./pages/dashboards/CommandCenter";
 import { OEEPerformance } from "./pages/dashboards/OEEPerformance";
-import { KPIAnalytics } from "./pages/dashboards/KPIAnalytics";
 import { AIAnalytics } from "./pages/dashboards/AIAnalytics";
 import { ExceptionControlTower } from "./pages/dashboards/ExceptionControlTower";
 
 // Other Plant Manager sub-pages
-import { HBManagementPage } from "./pages/performance/HBManagementPage";
-import { KPIAnalyticsPage } from "./pages/performance/KPIAnalyticsPage";
 import { OEEPage } from "./pages/performance/OEEPage";
-import { ProductionPerformancePage } from "./pages/performance/ProductionPerformancePage";
-// SchedulePage (sample data only) is no longer routed; the file is kept.
-import { CapacityPage } from "./pages/planning/CapacityPage";
-import { ConstraintsPage } from "./pages/planning/ConstraintsPage";
-import { RecoveryPage } from "./pages/planning/RecoveryPage";
+// Sample-only pages (ConstraintsPage, CapacityPage, RecoveryPage, HBManagementPage,
+// KPIAnalyticsPage, KPIAnalytics, ProductionPerformancePage, SchedulePage) are no longer routed; files kept.
 import { ProductionOrdersPage } from "./pages/production/ProductionOrdersPage";
 import { ProductionDashboard } from "./pages/production/ProductionDashboard";
 import { BatchesPage } from "./pages/production/BatchesPage";
@@ -550,7 +542,6 @@ export function AppContent() {
           <Route path="/integrations" element={<Navigate to="/integrations/erp" replace />} />
           <Route path="/integrations/erp" element={<ERPIntegrationPage />} />
           <Route path="/integrations/iot" element={<IoTIntegrationPage />} />
-          <Route path="/integrations/barcode" element={<BarcodeIntegrationPage />} />
           <Route path="/integrations/apis" element={<APIsIntegrationPage />} />
 
           {/* Data Health */}
@@ -650,22 +641,15 @@ export function AppContent() {
           {/* ========================================================= */}
           <Route path="/command-center" element={<RoleProtectedRoute><CommandCenter /></RoleProtectedRoute>} />
           <Route path="/oee-performance" element={<RoleProtectedRoute><OEEPerformance /></RoleProtectedRoute>} />
-          <Route path="/kpi-analytics" element={<RoleProtectedRoute><KPIAnalytics /></RoleProtectedRoute>} />
           <Route path="/ai-analytics" element={<RoleProtectedRoute><AIAnalytics /></RoleProtectedRoute>} />
           <Route path="/exception-control-tower" element={<RoleProtectedRoute><ExceptionControlTower /></RoleProtectedRoute>} />
           <Route path="/exceptions" element={<RoleProtectedRoute><ExceptionControlTower /></RoleProtectedRoute>} />
           <Route path="/control-tower" element={<RoleProtectedRoute><ExceptionControlTower /></RoleProtectedRoute>} />
 
           <Route path="/performance/oee" element={<RoleProtectedRoute><OEEPage /></RoleProtectedRoute>} />
-          <Route path="/performance/hb-management" element={<RoleProtectedRoute><HBManagementPage /></RoleProtectedRoute>} />
-          <Route path="/performance/kpi-analytics" element={<RoleProtectedRoute><KPIAnalyticsPage /></RoleProtectedRoute>} />
-          <Route path="/performance/production-performance" element={<RoleProtectedRoute><ProductionPerformancePage /></RoleProtectedRoute>} />
 
           {/* SchedulePage held only sample rows; the real scheduler is the APS page. */}
           <Route path="/planning/schedule" element={<Navigate to="/planner/aps/scheduler" replace />} />
-          <Route path="/planning/capacity" element={<RoleProtectedRoute><CapacityPage /></RoleProtectedRoute>} />
-          <Route path="/planning/constraints" element={<RoleProtectedRoute><ConstraintsPage /></RoleProtectedRoute>} />
-          <Route path="/planning/recovery" element={<RoleProtectedRoute><RecoveryPage /></RoleProtectedRoute>} />
 
           <Route path="/production" element={<RoleProtectedRoute><ProductionDashboard /></RoleProtectedRoute>} />
           <Route path="/production/orders" element={<RoleProtectedRoute><ProductionOrdersPage /></RoleProtectedRoute>} />
@@ -724,7 +708,6 @@ export function AppContent() {
           <Route path="/linelead/dashboard" element={<RoleProtectedRoute><LineLeadDashboard /></RoleProtectedRoute>} />
           <Route path="/linelead/hb-management" element={<RoleProtectedRoute><LineLeadHBManagement /></RoleProtectedRoute>} />
           <Route path="/linelead/production-orders" element={<RoleProtectedRoute><LineLeadProductionOrders /></RoleProtectedRoute>} />
-          <Route path="/linelead/line-schedule" element={<RoleProtectedRoute><LineLeadLineSchedule /></RoleProtectedRoute>} />
           <Route path="/linelead/downtime-loss" element={<RoleProtectedRoute><LineLeadDowntimeLoss /></RoleProtectedRoute>} />
           <Route path="/linelead/changeover" element={<RoleProtectedRoute><LineLeadChangeover /></RoleProtectedRoute>} />
           <Route path="/linelead/staffing" element={<RoleProtectedRoute><LineLeadStaffing /></RoleProtectedRoute>} />

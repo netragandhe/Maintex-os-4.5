@@ -20,6 +20,8 @@ import {
   createPurchaseRequisitionSchema,
   expediteShortageSchema,
   updateSafetyStockPolicySchema,
+  createChangeoverSchema,
+  createDemandHistorySchema,
 } from "./planning.schema.js";
 import { formatSuccess } from "../../shared/utils/responseFormatter.js";
 import { resolvePlantId, isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
@@ -84,7 +86,8 @@ export class PlanningController {
   }
 
   async createDemandHistory(request: FastifyRequest, reply: FastifyReply) {
-    const data = await planningService.createDemandHistory(request.user.tenantId, request.body);
+    const input = createDemandHistorySchema.parse(request.body);
+    const data = await planningService.createDemandHistory(request.user.tenantId, input);
     return reply.status(201).send(formatSuccess(data, "Demand history record created successfully"));
   }
 
@@ -226,7 +229,8 @@ export class PlanningController {
   }
 
   async createChangeover(request: FastifyRequest, reply: FastifyReply) {
-    const data = await planningService.createChangeover(request.user.tenantId, request.body);
+    const input = createChangeoverSchema.parse(request.body);
+    const data = await planningService.createChangeover(request.user.tenantId, input);
     return reply.status(201).send(formatSuccess(data, "Changeover matrix rule created successfully"));
   }
 

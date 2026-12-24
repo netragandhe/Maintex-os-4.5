@@ -379,7 +379,7 @@ export function CommandCenter() {
         {(() => {
           const actions = [];
           if (Number(hbTransactions?.total?.netVariance || 0) < 0) {
-            actions.push({ label: `Hourly Output behind target (${Number(hbTransactions.total.netVariance).toLocaleString()} units)`, path: "/performance/hb-management" });
+            actions.push({ label: `Hourly Output behind target (${Number(hbTransactions.total.netVariance).toLocaleString()} units)`, path: "/supervisor/hb-management" });
           }
           if (pillarsData?.qualityYield?.status === "warning") {
             actions.push({ label: "Quality pass rate requires review", path: "/quality/events/holds" });
@@ -769,7 +769,7 @@ export function CommandCenter() {
                     <div style={{ backgroundColor: "var(--bg-card-subtle)", padding: "8px 10px", borderRadius: "6px", fontSize: "12px", display: "flex", flexDirection: "column", gap: "4px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                         <span style={{ color: "var(--text-secondary)" }}>Packaging Order:</span>
-                        <strong style={{ fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>{m.currentOrder || "PO-2026-8801"}</strong>
+                        <strong style={{ fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>{m.currentOrder || "—"}</strong>
                       </div>
                       <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                         <span style={{ color: "var(--text-secondary)" }}>Speed / Throughput:</span>
@@ -1076,7 +1076,7 @@ export function CommandCenter() {
             <h3 style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
               Shift Time-Window Log (Target vs Actual)
             </h3>
-            <Button variant="secondary" size="sm" onClick={() => navigate("/performance/hb-management")} style={{ fontSize: "11px", padding: "5px 10px" }}>
+            <Button variant="secondary" size="sm" onClick={() => navigate("/supervisor/hb-management")} style={{ fontSize: "11px", padding: "5px 10px" }}>
               Detailed Logs
             </Button>
           </div>

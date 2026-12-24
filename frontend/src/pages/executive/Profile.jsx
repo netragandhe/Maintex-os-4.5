@@ -21,11 +21,8 @@ export function Profile() {
     employeeId: "EMP-0001"
   });
 
-  const [certifications, setCertifications] = useState([
-    { name: "Global ERP Access (SAP Sync)", desc: "Full administrative read/write capability for ERP module.", level: "Active", variant: "emerald" },
-    { name: "HACCP Compliance Oversight Authority", desc: "Executive level quality and compliance override.", level: "Active", variant: "emerald" },
-    { name: "CAPEX Capital Expenditure Sign-off Limit: $250K", desc: "Authorized to independently approve capital expenses.", level: "Active", variant: "emerald" }
-  ]);
+  const [certifications, setCertifications] = useState([]);
+  const [permissions, setPermissions] = useState([]);
 
   const fetchProfile = async () => {
     try {
@@ -42,8 +39,11 @@ export function Profile() {
           name: data.name || "Enterprise Operator",
           employeeId: data.employeeId || "EMP-0001"
         });
-        if (data.certifications) {
+        if (Array.isArray(data.certifications)) {
           setCertifications(data.certifications);
+        }
+        if (Array.isArray(data.permissions)) {
+          setPermissions(data.permissions);
         }
       }
     } catch (err) {
@@ -143,31 +143,59 @@ export function Profile() {
 
           <Card>
             <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "8px", marginBottom: "16px" }}>
-              <ShieldCheck size={18} color="#D97706" /> Enterprise Security Credentials
+              <ShieldCheck size={18} color="#D97706" /> Role & Permissions
             </h3>
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {certifications.map((cert, idx) => (
-                <div
-                  key={idx}
-                  className="mobile-flex-col"
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "12px 16px",
-                    borderRadius: "6px",
-                    backgroundColor: "var(--bg-card-subtle)",
-                    border: "1px solid var(--border-subtle)",
-                    gap: "12px"
-                  }}
-                >
-                  <div>
-                    <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", display: "block" }}>{cert.name}</span>
-                    <span style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>{cert.desc}</span>
+              {permissions.length > 0 ? (
+                permissions.map((perm, idx) => (
+                  <div
+                    key={idx}
+                    className="mobile-flex-col"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "12px 16px",
+                      borderRadius: "6px",
+                      backgroundColor: "var(--bg-card-subtle)",
+                      border: "1px solid var(--border-subtle)",
+                      gap: "12px"
+                    }}
+                  >
+                    <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
+                      {typeof perm === "string" ? perm : perm.name || perm.code || "—"}
+                    </span>
+                    <Badge variant="emerald">Active</Badge>
                   </div>
-                  <Badge variant={cert.variant}>{cert.level}</Badge>
+                ))
+              ) : certifications.length > 0 ? (
+                certifications.map((cert, idx) => (
+                  <div
+                    key={idx}
+                    className="mobile-flex-col"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: "12px 16px",
+                      borderRadius: "6px",
+                      backgroundColor: "var(--bg-card-subtle)",
+                      border: "1px solid var(--border-subtle)",
+                      gap: "12px"
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", display: "block" }}>{cert.name}</span>
+                      <span style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px", display: "block" }}>{cert.desc}</span>
+                    </div>
+                    <Badge variant={cert.variant}>{cert.level}</Badge>
+                  </div>
+                ))
+              ) : (
+                <div style={{ padding: "12px 16px", borderRadius: "6px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", fontSize: "13px", color: "var(--text-muted)" }}>
+                  Role: <strong style={{ color: "var(--text-primary)" }}>{profileData.role || "—"}</strong> (no granular permissions listed)
                 </div>
-              ))}
+              )}
             </div>
           </Card>
         </>

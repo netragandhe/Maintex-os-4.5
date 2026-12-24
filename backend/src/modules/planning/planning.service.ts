@@ -357,9 +357,9 @@ export class PlanningService {
         period: f.period,
         plantId: f.plantId,
         skuId: f.skuId,
-        productCode: sku?.skuCode || "SKU-5001",
-        productName: sku?.name || "Master Product SKU",
-        uom: sku?.uom || "Units",
+        productCode: sku?.skuCode || null,
+        productName: sku?.name || null,
+        uom: sku?.uom || null,
         historicalDemand: Number(f.baselineDemand || 0) * 0.95,
         baselineForecast: Number(f.baselineDemand || 0),
         baselineDemand: Number(f.baselineDemand || 0),
@@ -519,13 +519,19 @@ export class PlanningService {
     const varianceStr = input.variance || input.variancePercent || `${varVal >= 0 ? "+" : ""}${varVal.toFixed(1)}%`;
     const accStr = input.modelAccuracy || input.accuracyRate || `${Math.min(100, Math.max(80, 100 - Math.abs(varVal))).toFixed(1)}%`;
 
+    const skuId = String(input?.skuId || "").trim() || null;
+    const productCode = String(input?.productCode || input?.skuCode || "").trim() || null;
+    if (!skuId && !productCode) {
+      throw new ValidationError("skuId or productCode is required to create a demand history record.");
+    }
+
     const newRecord = {
       id: `DH-${randomUUID().slice(0, 6).toUpperCase()}`,
-      period: input.period || "2026-09 (September 2026)",
-      skuId: input.skuId || "SKU-001",
-      productCode: input.productCode || input.skuCode || "SKU-5001",
-      productName: input.productName || "500ml Sparkling Citrus Soda",
-      uom: input.uom || "Bottles",
+      period: input.period ? String(input.period).trim() : null,
+      skuId,
+      productCode,
+      productName: input.productName ? String(input.productName).trim() : null,
+      uom: input.uom ? String(input.uom).trim() : null,
       forecastedVolume: fVol,
       forecastedQty: fVol,
       actualShippedVolume: aVol,
@@ -1926,15 +1932,28 @@ export class PlanningService {
   }
 
   async createChangeover(tenantId: string, input: any) {
+    const fromSku = String(input?.fromSku || "").trim();
+    const toSku = String(input?.toSku || "").trim();
+    const line = String(input?.line || "").trim();
+    const rawDuration = input?.durationMins;
+    const durationMins = rawDuration === "" || rawDuration === null || rawDuration === undefined ? NaN : Number(rawDuration);
+
+    if (!fromSku) throw new ValidationError("Origin (From SKU) is required.");
+    if (!toSku) throw new ValidationError("Target (To SKU) is required.");
+    if (!line) throw new ValidationError("Work center line is required.");
+    if (!Number.isFinite(durationMins) || !Number.isInteger(durationMins) || durationMins <= 0) {
+      throw new ValidationError("Duration (minutes) must be a whole number greater than 0.");
+    }
+
     const newRule = {
       id: `CHG-${randomUUID().slice(0, 6).toUpperCase()}`,
-      fromSku: input.fromSku || "500ml Sparkling Citrus Soda (SKU-5001)",
-      toSku: input.toSku || "1L Tonic Water Natural Quinine (SKU-5002)",
-      line: input.line || "High-Speed Bottling Line 1",
-      durationMins: Number(input.durationMins) || 30,
-      protocol: input.protocol || "CIP-02 Ambient Caustic Wash Rinse",
-      mechanicalChanges: input.mechanicalChanges || "Starwheel guide swap",
-      impact: input.impact || `${input.durationMins || 30} min downtime`
+      fromSku,
+      toSku,
+      line,
+      durationMins,
+      protocol: String(input?.protocol || "").trim(),
+      mechanicalChanges: String(input?.mechanicalChanges || "").trim(),
+      impact: input?.impact ? String(input.impact).trim() : `${durationMins} min downtime`
     };
     mem(tenantId).changeoversStore = [newRule, ...mem(tenantId).changeoversStore];
     return newRule;
@@ -3021,7 +3040,7 @@ export class PlanningService {
     const lower = (promptText || "").toLowerCase();
     let reply = "";
     if (lower.includes("changeover") || lower.includes("line 1")) {
-      reply = "Analysis of Line 1: Sequencing '500ml Sparkling Citrus Soda' directly before '1L Tonic Water' merges clean-in-place CIP-04 washout cycles, saving 45 minutes of mechanical swap time and 1,200 Liters of sanitization fluids.";
+      reply = "Review the changeover matrix for your selected line to merge compatible washout cycles and minimize swap downtime.";
     } else if (lower.includes("shortage") || lower.includes("cap")) {
       reply = "MRP Shortage Alert: 28mm HDPE Caps (PKG-2001) has a net deficit of 10,240 units. Authorizing an expedited LTL delivery from secondary vendor 'Summit Packaging' will arrive by Thursday 08:00, preventing a 12-hour Line 1 stoppage.";
     } else if (lower.includes("crestview") || lower.includes("shift") || lower.includes("tuesday")) {

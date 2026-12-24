@@ -124,6 +124,16 @@ export function ExecutiveDashboard() {
       console.warn("Export report error:", err);
     }
 
+    const plantRows = (dashboardData?.plants || plantPerformance || [])
+      .map((p) => `   - ${p.name}: ${p.achievement || "—"} Attainment (${p.status || "—"})`)
+      .join("\n");
+    const recRows = Array.isArray(dashboardData?.recommendations) && dashboardData.recommendations.length > 0
+      ? dashboardData.recommendations.map((r) => `   - Recommendation: ${typeof r === "string" ? r : r.title || r.text || "—"}`).join("\n")
+      : "   - Recommendations: None recorded";
+    const riskRows = Array.isArray(dashboardData?.risks) && dashboardData.risks.length > 0
+      ? dashboardData.risks.map((r) => `   - Strategic Risk: ${typeof r === "string" ? r : r.title || r.text || "—"}`).join("\n")
+      : "   - Strategic Risks: None recorded";
+
     const reportContent = `=====================================================
 MAINTENX MANUFACTURING CLOUD - EXECUTIVE BOARD REPORT
 Quarterly Enterprise Operations & Financial Intelligence
@@ -133,17 +143,17 @@ Generated At: ${new Date().toISOString()}
 Author: ${authorName}
 -----------------------------------------------------
 1. EXECUTIVE PERFORMANCE SUMMARY
-   - Production Attainment: ${dashboardData?.productionAttainment || '88.4%'}
-   - Fleet MTBF: ${dashboardData?.fleetMTBF || fleetMTBF + 'h'}
-   - Realized CI Savings: ${dashboardData?.realizedSavingsTotal || '$64.6K'}
-   - Manufacturing Cost (MTD): ${dashboardData?.manufacturingCostMTD || '$273.4K'}
+   - Production Attainment: ${dashboardData?.productionAttainment || "—"}
+   - Fleet MTBF: ${dashboardData?.fleetMTBF || (fleetMTBF != null && fleetMTBF !== "" ? `${fleetMTBF}h` : "—")}
+   - Realized CI Savings: ${dashboardData?.realizedSavingsTotal || "—"}
+   - Manufacturing Cost (MTD): ${dashboardData?.manufacturingCostMTD || "—"}
 -----------------------------------------------------
 2. ACTIVE PLANT PERFORMANCE PORTFOLIO
-   - Plant 1 - Meat Processing & Smokehouse Facility: 88.4% Attainment (Optimal)
+${plantRows || "   - No plants recorded"}
 -----------------------------------------------------
 3. STRATEGIC RISKS & AI RECOMMENDATIONS
-   - Recommendation: Schedule Smokehouse #3 damper seal preventative inspection
-   - Strategic Risk: Apex packaging film lead time variance (+2.1%)
+${recRows}
+${riskRows}
 =====================================================`;
 
     const blob = new Blob([reportContent], { type: "text/plain" });
@@ -207,11 +217,11 @@ Author: ${authorName}
         achievement: pAch + "%",
         activeCI,
         status,
-        lines: plant.lines || 4,
+        lines: plant.lines ?? "—",
         oee: plant.oee || "—",
-        cost: plant.cost || "$142.5K",
-        scrapRate: plant.scrapRate || "0.4%",
-        mtbf: plant.mtbf || "142 hrs"
+        cost: plant.cost || "—",
+        scrapRate: plant.scrapRate || "—",
+        mtbf: plant.mtbf || "—"
       };
     });
   }, [activePlants, productionOrders, ciProjects]);
@@ -246,20 +256,6 @@ Author: ${authorName}
         bg: "rgba(217, 119, 6, 0.06)",
         border: "rgba(217, 119, 6, 0.15)",
         link: "/quality"
-      });
-    }
-
-    // Default Opportunity (if no critical alerts)
-    if (alerts.length === 0) {
-      alerts.push({
-        type: "Opportunity",
-        title: "OEE Optimization Opportunity",
-        desc: "Implement PM on critical assets to gain projected 1.8% OEE lift.",
-        icon: Zap,
-        color: "#059669",
-        bg: "rgba(16, 185, 129, 0.06)",
-        border: "rgba(16, 185, 129, 0.15)",
-        link: "/ci/reliability"
       });
     }
 
@@ -503,7 +499,7 @@ Author: ${authorName}
           <SectionHeading eyebrow="Operational risks" title="Losses and alerts" description="Prioritize the exceptions requiring management attention." />
           <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {executiveAlerts.map((alert, idx) => (
+              {executiveAlerts.length > 0 ? executiveAlerts.map((alert, idx) => (
                 <div key={`${alert.title}-${idx}`} onClick={() => navigate(alert.link)} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "10px 12px", borderRadius: "8px", backgroundColor: alert.bg, border: `1px solid ${alert.border}`, cursor: "pointer" }}>
                   <alert.icon size={17} color={alert.color} />
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -512,7 +508,11 @@ Author: ${authorName}
                   </div>
                   <ChevronRight size={15} color="var(--text-muted)" />
                 </div>
-              ))}
+              )) : (
+                <div style={{ padding: "12px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+                  No alerts
+                </div>
+              )}
             </div>
           </Card>
 

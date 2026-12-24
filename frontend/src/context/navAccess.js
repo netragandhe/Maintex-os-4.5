@@ -337,7 +337,6 @@ export const TAB_GROUPS = {
 export const CARD_ONLY_PATHS = {
   line_lead: [
     "/linelead/production-orders",
-    "/linelead/line-schedule",
     "/linelead/staffing",
     "/linelead/production-performance",
   ],
@@ -359,6 +358,8 @@ export const CARD_ONLY_PATHS = {
     "/maintenance/calibration",
     "/maintenance/asset-health",
     "/machine-iot",
+    "/exceptions",
+    "/exception-control-tower",
   ],
   executive: [
     "/production",
@@ -370,7 +371,7 @@ export const CARD_ONLY_PATHS = {
   plant_manager: [
     "/production/orders",
     "/production/batches",
-    "/performance/hb-management",
+    "/supervisor/hb-management",
     "/inventory",
     "/maintenance/asset-health",
     "/ci/loss/production",

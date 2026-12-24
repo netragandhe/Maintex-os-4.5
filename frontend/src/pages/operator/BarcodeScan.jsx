@@ -142,10 +142,14 @@ export function BarcodeScan() {
   // ─── Attach Lot -> POST /api/v1/dashboards/operator/barcode-scan/attach-lot
   const handleAttachLotSubmit = async (e) => {
     e.preventDefault();
+    if (!scanResult?.id) {
+      addToast("Scan a valid lot tag before attaching to a batch.", "warning");
+      return;
+    }
     setAttachingLot(true);
     try {
       const res = await dashboardService.attachLotToBatch({
-        lotId: scanResult?.id || "LOT-ORG-442",
+        lotId: scanResult.id,
         batchId: activeBatchId
       });
       addToast(res?.message || `Lot Tag ${scanResult?.id} verified and attached to Active Batch ${activeBatchId}. Traceability record updated.`, "success");
@@ -298,14 +302,6 @@ export function BarcodeScan() {
           <Button
             variant="secondary"
             icon={Scan}
-            onClick={() => simulateScan("LOT-ORG-442", "lot")}
-            style={{ justifyContent: "center", padding: "10px 14px", fontWeight: 700 }}
-          >
-            Scan Ingredient Lot QR
-          </Button>
-          <Button
-            variant="secondary"
-            icon={Scan}
             onClick={() => simulateScan("PAL-2026-990", "pallet")}
             style={{ justifyContent: "center", padding: "10px 14px", fontWeight: 700 }}
           >
@@ -341,7 +337,7 @@ export function BarcodeScan() {
         <form onSubmit={handleManualSubmit} style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
           <input
             type="text"
-            placeholder="Enter serial number (e.g. LOT-ORG-442, PAL-2026-990, FM-001)..."
+            placeholder="Enter lot, pallet, or asset tag..."
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
             className="input-field"

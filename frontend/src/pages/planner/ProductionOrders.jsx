@@ -311,10 +311,10 @@ export function ProductionOrders() {
       productName: selectedSku?.name || selectedSku?.productName || "Finished Goods",
       producedQuantity: 0,
       targetQuantity: payload.targetQuantity,
-      unit: selectedSku?.uom || "Bottles",
+      unit: selectedSku?.uom || "—",
       status: formData.status || "SCHEDULED",
-      line: selectedLine?.name || selectedLine?.lineName || "Line 1",
-      plant: selectedLine?.plantName || "Main Bottling Plant",
+      line: selectedLine?.name || selectedLine?.lineName || "—",
+      plant: selectedLine?.plantName || "—",
       startTime: `${formData.plannedStartDate} 06:00`,
       estimatedEndTime: `${formData.plannedStartDate} 18:00`,
       skuId: payload.skuId,
@@ -598,17 +598,17 @@ export function ProductionOrders() {
                               {typeof po.productName === "string" ? po.productName : (po.sku?.name || "Finished Product")}
                             </div>
                             <div style={{ fontSize: "11px", color: "#8C5B23", fontFamily: "var(--font-mono)", fontWeight: 700 }}>
-                              {typeof po.productCode === "string" ? po.productCode : (po.sku?.skuCode || po.skuId || "SKU-5001")}
+                              {typeof po.productCode === "string" ? po.productCode : (po.sku?.skuCode || po.skuId || "—")}
                             </div>
                           </td>
                           <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                             <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-primary)" }}>
-                              {typeof po.line === "object" ? (po.line?.name || "Line 1") : (po.line || "Line 1")}
+                              {typeof po.line === "object" ? (po.line?.name || "—") : (po.line || "—")}
                             </div>
                           </td>
                           <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                             <span style={{ fontSize: "13px", fontWeight: 800, fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>
-                              {Number(po.targetQuantity || 0).toLocaleString()} {typeof po.unit === "object" ? (po.unit?.name || "Bottles") : (po.unit || "Bottles")}
+                              {Number(po.targetQuantity || 0).toLocaleString()} {typeof po.unit === "object" ? (po.unit?.name || po.uom || "—") : (po.unit || po.uom || "—")}
                             </span>
                           </td>
                           <td style={{ padding: "12px 14px", minWidth: "140px" }}>
@@ -799,7 +799,7 @@ export function ProductionOrders() {
                         <div>
                           <strong style={{ fontFamily: "var(--font-mono)", fontSize: "13px" }}>{po.orderNumber}</strong>
                           <span style={{ fontSize: "12px", color: "var(--text-muted)", marginLeft: "12px" }}>
-                            Target Output: {po.targetQuantity} Bottles
+                            Target Output: {po.targetQuantity} {po.uom || (typeof po.unit === "object" ? po.unit?.name : po.unit) || "—"}
                           </span>
                         </div>
                         <Badge variant="purple">{po.status || "SCHEDULED"}</Badge>
@@ -832,11 +832,13 @@ export function ProductionOrders() {
               </div>
               <div>
                 <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Assigned Processing Vessel / Tank</label>
-                <select className="form-input" value={batchFormData.tankNumber} onChange={(e) => setBatchFormData({ ...batchFormData, tankNumber: e.target.value })}>
-                  <option value="Tank-01">Tank-01 (Mixing Vessel 5,000L)</option>
-                  <option value="Tank-02">Tank-02 (Aseptic Holding Tank 10,000L)</option>
-                  <option value="Vessel-03">Vessel-03 (Cooker Kettle 3,500L)</option>
-                </select>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter vessel / tank identifier"
+                  value={batchFormData.tankNumber}
+                  onChange={(e) => setBatchFormData({ ...batchFormData, tankNumber: e.target.value })}
+                />
               </div>
               <div>
                 <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Target Bulk Volume (Liters)</label>
@@ -869,7 +871,7 @@ export function ProductionOrders() {
                   <option value="">-- Choose Packaging Order --</option>
                   {orders.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.orderNumber || o.id} — {typeof o.productName === "string" ? o.productName : "Product"} ({o.targetQuantity} Bottles)
+                      {o.orderNumber || o.id} — {typeof o.productName === "string" ? o.productName : "Product"} ({o.targetQuantity} {o.uom || (typeof o.unit === "object" ? o.unit?.name : o.unit) || "—"})
                     </option>
                   ))}
                 </select>

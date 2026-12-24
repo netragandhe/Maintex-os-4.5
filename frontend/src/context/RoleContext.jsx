@@ -230,6 +230,7 @@ export function RoleProvider({ children }) {
               ...role.user,
               id: data.user.id,
               email: data.user.email,
+              plantId: data.user.plantId || null,
               name: data.user.name || `${data.user.firstName || ""} ${data.user.lastName || ""}`.trim(),
               avatar: initialsOf(data.user.name || `${data.user.firstName || ""} ${data.user.lastName || ""}`),
               role: data.user.roleName || role.label,
@@ -402,6 +403,7 @@ export function RoleProvider({ children }) {
           id: userObj.id,
           name: `${userObj.firstName || ""} ${userObj.lastName || ""}`.trim() || userObj.name || "",
           email: userObj.email || "",
+          plantId: userObj.plantId || null,
           role: userObj.roleName || found.label || backendRoleCode,
           avatar: initialsOf(`${userObj.firstName || ""} ${userObj.lastName || ""}`.trim() || userObj.name || userObj.email),
           plant: tenantName || "",
@@ -705,7 +707,6 @@ export function RoleProvider({ children }) {
       p.startsWith("/executive") ||
       p.startsWith("/command-center") ||
       p.startsWith("/oee-performance") ||
-      p.startsWith("/kpi-analytics") ||
       p.startsWith("/ai-analytics")
     )
       return "intelligence";

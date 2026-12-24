@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { masterDataService } from "./masterData.service.js";
-import { createSkuSchema, createRoutingSchema, updateRoutingSchema } from "./masterData.schema.js";
+import { createSkuSchema, createRoutingSchema, updateRoutingSchema, createLineTargetSchema, createChangeoverRuleSchema } from "./masterData.schema.js";
 import { formatSuccess } from "../../shared/utils/responseFormatter.js";
 
 export class MasterDataController {
@@ -305,7 +305,8 @@ export class MasterDataController {
   }
 
   async createLineTarget(request: FastifyRequest, reply: FastifyReply) {
-    const data = await masterDataService.createLineTarget(request.user?.tenantId, request.body);
+    const input = createLineTargetSchema.parse(request.body);
+    const data = await masterDataService.createLineTarget(request.user?.tenantId, input);
     return reply.status(201).send(formatSuccess(data, "Line target created successfully"));
   }
 
@@ -330,7 +331,8 @@ export class MasterDataController {
   }
 
   async createChangeoverRule(request: FastifyRequest, reply: FastifyReply) {
-    const data = await masterDataService.createChangeoverRule(request.user?.tenantId, request.body);
+    const input = createChangeoverRuleSchema.parse(request.body);
+    const data = await masterDataService.createChangeoverRule(request.user?.tenantId, input);
     return reply.status(201).send(formatSuccess(data, "Changeover matrix rule created successfully"));
   }
 

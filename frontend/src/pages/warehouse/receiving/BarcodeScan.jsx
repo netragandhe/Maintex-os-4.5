@@ -356,7 +356,7 @@ export function BarcodeScan() {
       targetBin: "Inbound Staging - Bay 01",
       expiryDate: "2027-12-31",
       qaStatus: scanQaStatus || "Pending Inspection",
-      confidence: isImgOnly ? "IMAGE ATTACHED" : "99.5%",
+      confidence: isImgOnly ? "IMAGE ATTACHED" : "—",
       previewImageUrl: previewImageUrl || null,
       isImageSubmission: isImgOnly,
       imageFileName: options.imageFileName || null

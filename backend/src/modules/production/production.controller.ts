@@ -45,7 +45,11 @@ export class ProductionController {
   async updateOrderStatus(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const { status } = request.body as any;
     const tenantId = requireTenantId((request as any).user?.tenantId);
-    const data = await productionService.updateOrderStatus(tenantId, request.params.id, status);
+    const data = await productionService.updateOrderStatus(tenantId, request.params.id, status, {
+      userId: (request as any).user?.userId || (request as any).user?.id || null,
+      ipAddress: request.ip,
+      userAgent: request.headers["user-agent"] as string | undefined,
+    });
     return reply.send(formatSuccess(data, `Order status advanced to ${status}`));
   }
 

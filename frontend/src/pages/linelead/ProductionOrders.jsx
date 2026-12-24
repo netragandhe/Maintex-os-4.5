@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
 import { useProduction } from "../../context/ProductionContext";
 import { useApp } from "../../context/AppContext";
+import { productionService } from "../../services/productionService";
 import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
@@ -9,12 +10,34 @@ import { Play, Pause, CheckSquare, Factory } from "lucide-react";
 export function ProductionOrders() {
   const { productionOrders, setProductionOrders } = useProduction();
   const { addToast } = useApp();
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
 
-  const handleUpdateStatus = (orderId, newStatus) => {
-    setProductionOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
-    );
-    addToast(`Order ${orderId} status set to ${newStatus}.`, "info");
+  const handleUpdateStatus = async (orderId, newStatus) => {
+    setUpdatingOrderId(orderId);
+    try {
+      const res = await productionService.updateOrderStatus(orderId, newStatus);
+      const updated = res?.data || res;
+      const confirmedStatus = updated?.status || newStatus;
+      setProductionOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                ...(updated && typeof updated === "object" ? updated : {}),
+                status: confirmedStatus,
+              }
+            : o
+        )
+      );
+      addToast(`Order ${updated?.orderNumber || orderId} status updated to ${confirmedStatus}.`, "success");
+    } catch (err) {
+      addToast(
+        err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to update production order status.",
+        "error"
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
   };
 
   return (
@@ -28,9 +51,16 @@ export function ProductionOrders() {
 
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         {(Array.isArray(productionOrders) ? productionOrders : []).map((order) => {
-          const isRunning = order.status === "Running" || order.status === "RUNNING";
-          const isPaused = typeof order.status === "string" && order.status.toLowerCase().startsWith("pause");
-          const isCompleted = order.status === "Completed" || order.status === "COMPLETED";
+          const upperStatus = String(order.status || "").toUpperCase();
+          const isPlanned = upperStatus === "PLANNED" || upperStatus === "SCHEDULED";
+          const isRunning = upperStatus === "RUNNING" || upperStatus === "IN_PROGRESS";
+          const isPaused = upperStatus.startsWith("PAUSE");
+          const isCompleted =
+            upperStatus === "COMPLETED" ||
+            upperStatus === "CLOSED" ||
+            upperStatus === "QA_PENDING" ||
+            upperStatus === "RELEASED_TO_WAREHOUSE";
+          const isBusy = updatingOrderId === order.id;
 
           const lineName = typeof order.line === "object" && order.line !== null
             ? (order.line.name || order.line.code || "—")
@@ -73,15 +103,27 @@ export function ProductionOrders() {
 
                 {/* Compact Action Buttons */}
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", alignItems: "center" }}>
+                  {isPlanned && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => handleUpdateStatus(order.id, "Released")}
+                      style={{ padding: "5px 12px", fontSize: "11px", height: "30px", fontWeight: 700 }}
+                    >
+                      Release
+                    </Button>
+                  )}
                   {!isRunning && !isCompleted && (
                     <Button
                       variant="success"
                       size="sm"
                       icon={Play}
+                      disabled={isBusy}
                       onClick={() => handleUpdateStatus(order.id, "Running")}
                       style={{ padding: "5px 12px", fontSize: "11px", height: "30px", fontWeight: 700 }}
                     >
-                      Resume Run
+                      {isPaused ? "Resume Run" : "Start Run"}
                     </Button>
                   )}
                   {isRunning && (
@@ -89,17 +131,19 @@ export function ProductionOrders() {
                       variant="secondary"
                       size="sm"
                       icon={Pause}
+                      disabled={isBusy}
                       onClick={() => handleUpdateStatus(order.id, "Paused")}
                       style={{ padding: "5px 12px", fontSize: "11px", height: "30px", fontWeight: 700 }}
                     >
                       Pause Run
                     </Button>
                   )}
-                  {!isCompleted && (
+                  {!isCompleted && !isPlanned && (
                     <Button
                       variant="primary"
                       size="sm"
                       icon={CheckSquare}
+                      disabled={isBusy}
                       onClick={() => handleUpdateStatus(order.id, "Completed")}
                       style={{ padding: "5px 12px", fontSize: "11px", height: "30px", fontWeight: 700 }}
                     >

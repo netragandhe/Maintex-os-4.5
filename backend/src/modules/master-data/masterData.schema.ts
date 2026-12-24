@@ -105,3 +105,66 @@ export type CreateRoutingInput = z.infer<typeof createRoutingSchema>;
 export type UpdateRoutingInput = z.infer<typeof updateRoutingSchema>;
 export type RoutingStepInput = z.infer<typeof routingStepSchema>;
 
+const optionalPositiveNumber = (msg: string) =>
+  z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce.number().finite().positive(msg).optional()
+  );
+
+const optionalNumber = () =>
+  z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce.number().finite().optional()
+  );
+
+export const createLineTargetSchema = z.object({
+  targetId: z.string().trim().optional(),
+  plantId: z.string().trim().optional(),
+  lineId: z.string().trim().optional(),
+  lineName: z.string().trim().optional(),
+  skuId: z.string().trim().optional(),
+  skuCode: z.string().trim().min(1, "SKU code is required."),
+  skuName: z.string().trim().min(1, "SKU name is required."),
+  shift: z.string().trim().optional(),
+  targetQuantity: optionalPositiveNumber("Target quantity must be greater than 0."),
+  stdRunRate: optionalPositiveNumber("Standard run rate must be greater than 0."),
+  targetHB: z.string().trim().optional(),
+  targetRate: z.union([z.string(), z.number()]).optional(),
+  oeeTargetPct: optionalNumber(),
+  plannedOEE: optionalNumber(),
+  plannedUnitsPerHour: optionalPositiveNumber("Planned units per hour must be greater than 0."),
+  plannedYieldPct: optionalNumber(),
+  changeoverTimeMin: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? undefined : val),
+    z.coerce.number().finite().min(0).optional()
+  ),
+  status: z.string().trim().optional(),
+  effectiveDate: z.string().trim().optional(),
+}).passthrough().refine(
+  (data) => data.targetQuantity !== undefined || data.stdRunRate !== undefined,
+  {
+    message: "Target quantity or standard run rate is required.",
+    path: ["targetQuantity"],
+  }
+);
+
+export type CreateLineTargetInput = z.infer<typeof createLineTargetSchema>;
+
+export const createChangeoverRuleSchema = z.object({
+  id: z.string().trim().optional(),
+  matrixId: z.string().trim().optional(),
+  fromSkuId: z.string().trim().optional(),
+  fromSkuCode: z.string().trim().min(1, "Origin SKU code (fromSkuCode) is required."),
+  fromFamily: z.string().trim().optional(),
+  toSkuId: z.string().trim().optional(),
+  toSkuCode: z.string().trim().min(1, "Target SKU code (toSkuCode) is required."),
+  toFamily: z.string().trim().optional(),
+  changeoverDurationMin: z.coerce.number().finite().min(0).default(0),
+  sanitationClass: z.string().trim().optional(),
+  allergenCleaningRequired: z.boolean().optional(),
+  notes: z.string().optional(),
+  status: z.string().trim().optional(),
+}).passthrough();
+
+export type CreateChangeoverRuleInput = z.infer<typeof createChangeoverRuleSchema>;
+

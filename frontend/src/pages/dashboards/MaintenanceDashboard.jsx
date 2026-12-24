@@ -53,6 +53,7 @@ export function MaintenanceDashboard() {
   const navigate = useNavigate();
   const [loadError, setLoadError] = React.useState("");
   const [loading, setLoading] = React.useState(true);
+  const [openExceptions, setOpenExceptions] = React.useState([]);
 
   useEffect(() => {
     Promise.allSettled([
@@ -81,6 +82,11 @@ export function MaintenanceDashboard() {
   // Fetch CMMS Dashboard Telemetry & Reliability on mount
   useEffect(() => {
     dashboardService.getCommandCenterOverview()
+      .then((res) => {
+        const payload = res?.data || res;
+        const rawExceptions = Array.isArray(payload?.recentExceptions) ? payload.recentExceptions : [];
+        setOpenExceptions(rawExceptions);
+      })
       .catch(err => {
         console.warn("[MaintenanceDashboard] Telemetry fetch warning:", err.message);
         setLoadError("Live maintenance telemetry could not be loaded. Showing available CMMS data.");
@@ -111,6 +117,12 @@ export function MaintenanceDashboard() {
     return s !== "closed" && s !== "completed" && s !== "verified";
   });
   const criticalWOs = activeWOs.filter((w) => w.priority?.includes("P1"));
+  const activeP1Exceptions = openExceptions.filter(
+    (e) =>
+      String(e?.severity || "").toUpperCase() === "P1" &&
+      String(e?.status || "").toUpperCase() !== "RESOLVED"
+  );
+  const p1AlarmCount = criticalWOs.length + activeP1Exceptions.length;
 
   const pmDueCount = pmSchedules.filter((p) => p.status === "Due Today" || p.status === "Upcoming").length;
   const pmOverdueCount = pmSchedules.filter((p) => p.status === "Overdue").length;
@@ -198,6 +210,16 @@ export function MaintenanceDashboard() {
           onClick={() => navigate("/maintenance/work-orders")}
         />
 
+        {/* P1 Critical Alarms (P1 Work Orders + Open P1 Exceptions) */}
+        <StatCard
+          title="P1 Critical Alarms"
+          value={p1AlarmCount.toString()}
+          unit={activeP1Exceptions.length > 0 ? `${criticalWOs.length} WO + ${activeP1Exceptions.length} Exc` : "WO + Exceptions"}
+          icon={AlertTriangle}
+          colorVariant={p1AlarmCount > 0 ? "rose" : "emerald"}
+          onClick={() => navigate(activeP1Exceptions.length > 0 ? "/exceptions" : "/maintenance/work-orders")}
+        />
+
         {/* Active Breakdowns */}
         <StatCard
           title="Active Breakdowns"
@@ -249,6 +271,12 @@ export function MaintenanceDashboard() {
           activeBDs.slice(0, 2).forEach((b) => {
             actions.push({ label: `Breakdown: ${b.assetName || b.assetId || b.id} — ${b.symptom || b.title || "Open"}`, path: b.id ? `/maintenance/breakdowns/${b.id}` : "/maintenance/breakdowns" });
           });
+          activeP1Exceptions.slice(0, 3).forEach((exc) => {
+            actions.push({
+              label: `P1 Exception: ${exc.title || exc.id}${exc.assetOrOrder && exc.assetOrOrder !== "N/A" ? ` — ${exc.assetOrOrder}` : ""}`,
+              path: exc.id ? `/exceptions?id=${encodeURIComponent(exc.id)}` : "/exceptions"
+            });
+          });
           criticalWOs.slice(0, 2).forEach((w) => {
             actions.push({ label: `P1 Work Order: ${w.title || w.woNumber || w.id}`, path: w.id ? `/maintenance/work-orders/${w.id}` : "/maintenance/work-orders" });
           });
@@ -278,7 +306,40 @@ export function MaintenanceDashboard() {
         })()}
       </Card>
 
-      <SectionHeading eyebrow="Critical breakdowns" title="Immediate attention" description="Open failures and high-priority work requiring maintenance response." />
+      <SectionHeading eyebrow="Critical breakdowns" title="Immediate attention" description="Open failures, P1 exceptions, and high-priority work requiring maintenance response." />
+      {activeP1Exceptions.length > 0 && (
+        <Card style={{ padding: "14px 16px", borderLeft: "4px solid #DC2626", backgroundColor: "rgba(220, 38, 38, 0.035)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <AlertTriangle size={17} color="#DC2626" />
+              <strong style={{ color: "var(--text-primary)", fontSize: "13px" }}>
+                {activeP1Exceptions.length} open P1 exception{activeP1Exceptions.length === 1 ? "" : "s"}
+              </strong>
+            </div>
+            <Button variant="outline" size="sm" icon={ExternalLink} onClick={() => navigate("/exceptions")}>View Exceptions</Button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "10px" }}>
+            {activeP1Exceptions.map((exc) => (
+              <div
+                key={exc.id}
+                onClick={() => navigate(exc.id ? `/exceptions?id=${encodeURIComponent(exc.id)}` : "/exceptions")}
+                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap", padding: "7px 9px", borderRadius: "7px", backgroundColor: "#FFFFFF", cursor: "pointer" }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
+                  <span style={{ fontSize: "12px", color: "var(--text-primary)", fontWeight: 700 }}>{exc.title || exc.id}</span>
+                  <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                    {exc.id}{exc.category ? ` • ${exc.category}` : ""}{exc.assetOrOrder && exc.assetOrOrder !== "N/A" ? ` • ${exc.assetOrOrder}` : ""}
+                  </span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Badge variant="rose">{exc.severity || "P1"}</Badge>
+                  <span style={{ fontSize: "11px", color: "#B27E33", fontWeight: 700 }}>Open →</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       {activeBDs.length > 0 && (
         <Card style={{ padding: "14px 16px", borderLeft: "4px solid #DC2626", backgroundColor: "rgba(220, 38, 38, 0.035)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>

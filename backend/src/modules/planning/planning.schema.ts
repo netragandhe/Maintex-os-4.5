@@ -507,4 +507,49 @@ export const createShipmentSchema = z.object({
 
 export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;
 
+export const createChangeoverSchema = z.object({
+  fromSku: z.string().trim().min(1, "Origin (From SKU) is required."),
+  toSku: z.string().trim().min(1, "Target (To SKU) is required."),
+  line: z.string().trim().min(1, "Work center line is required."),
+  durationMins: z.preprocess(
+    (val) => (val === "" || val === null || val === undefined ? NaN : Number(val)),
+    z
+      .number({ invalid_type_error: "Duration must be a whole number greater than 0." })
+      .finite("Duration must be a whole number greater than 0.")
+      .int("Duration must be a whole number of minutes.")
+      .positive("Duration must be greater than 0.")
+  ),
+  protocol: z.string().trim().optional().default(""),
+  mechanicalChanges: z.string().trim().optional().default(""),
+  impact: z.string().trim().optional(),
+});
+
+export type CreateChangeoverInput = z.infer<typeof createChangeoverSchema>;
+
+export const createDemandHistorySchema = z.object({
+  period: z.string().trim().optional(),
+  skuId: z.string().trim().optional(),
+  productCode: z.string().trim().optional(),
+  skuCode: z.string().trim().optional(),
+  productName: z.string().trim().optional(),
+  uom: z.string().trim().optional(),
+  forecastedVolume: z.coerce.number().optional(),
+  forecastedQty: z.coerce.number().optional(),
+  actualShippedVolume: z.coerce.number().optional(),
+  actualShippedQty: z.coerce.number().optional(),
+  variance: z.string().optional(),
+  variancePercent: z.string().optional(),
+  modelAccuracy: z.string().optional(),
+  accuracyRate: z.string().optional(),
+  otifCompliance: z.string().optional().nullable(),
+}).passthrough().refine(
+  (data) => Boolean((data.skuId || data.productCode || data.skuCode || "").trim()),
+  {
+    message: "skuId or productCode is required.",
+    path: ["skuId"],
+  }
+);
+
+export type CreateDemandHistoryInput = z.infer<typeof createDemandHistorySchema>;
+
 

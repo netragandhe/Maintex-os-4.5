@@ -350,7 +350,13 @@ export class QualityController {
 
   async releaseQualityHold(request: FastifyRequest, reply: FastifyReply) {
     const plantId = await resolvePlantId(request.user.tenantId, request.user.plantId);
-    const data = await qualityService.releaseQualityHold(request.user.tenantId, plantId, request.body, request.user.userId);
+    const data = await qualityService.releaseQualityHold(
+      request.user.tenantId,
+      plantId,
+      request.body,
+      request.user.userId,
+      { ipAddress: request.ip, userAgent: request.headers["user-agent"] as string | undefined }
+    );
     return reply.send(formatSuccess(data, "Lot released from quarantine hold"));
   }
 

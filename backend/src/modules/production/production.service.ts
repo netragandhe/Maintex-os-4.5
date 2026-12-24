@@ -1465,18 +1465,24 @@ export class ProductionService {
     return this.getOrderById(tenantId, updated.id);
   }
 
-  async updateOrderStatus(tenantId: string, orderId: string, newStatus: string) {
+  async updateOrderStatus(
+    tenantId: string,
+    orderId: string,
+    newStatus: string,
+    actor?: { userId?: string | null; ipAddress?: string | null; userAgent?: string | null }
+  ) {
+    const validTenant = requireTenantId(tenantId);
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(orderId || ""));
     const [order] = isUuid
       ? await db
           .select()
           .from(productionOrders)
-          .where(and(eq(productionOrders.tenantId, tenantId), eq(productionOrders.id, orderId)))
+          .where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, orderId)))
           .limit(1)
       : await db
           .select()
           .from(productionOrders)
-          .where(and(eq(productionOrders.tenantId, tenantId), eq(productionOrders.orderNumber, orderId)))
+          .where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.orderNumber, orderId)))
           .limit(1);
 
     if (!order) {
@@ -1492,10 +1498,11 @@ export class ProductionService {
     const ALLOWED_TRANSITIONS: Record<string, string[]> = {
       PLANNED: ["PLANNED", "SCHEDULED", "RELEASED", "IN_PROGRESS", "RUNNING", "CANCELLED"],
       SCHEDULED: ["SCHEDULED", "RELEASED", "IN_PROGRESS", "RUNNING", "CANCELLED"],
-      RELEASED: ["RELEASED", "IN_PROGRESS", "RUNNING", "PARTIAL", "CANCELLED"],
-      IN_PROGRESS: ["IN_PROGRESS", "RUNNING", "PARTIAL", "COMPLETED", "QA_PENDING", "CANCELLED"],
-      RUNNING: ["RUNNING", "IN_PROGRESS", "PARTIAL", "COMPLETED", "QA_PENDING", "CANCELLED"],
-      PARTIAL: ["PARTIAL", "IN_PROGRESS", "RUNNING", "COMPLETED", "QA_PENDING", "CANCELLED"],
+      RELEASED: ["RELEASED", "IN_PROGRESS", "RUNNING", "PAUSED", "PARTIAL", "CANCELLED"],
+      IN_PROGRESS: ["IN_PROGRESS", "RUNNING", "PAUSED", "PARTIAL", "COMPLETED", "QA_PENDING", "CANCELLED"],
+      RUNNING: ["RUNNING", "IN_PROGRESS", "PAUSED", "PARTIAL", "COMPLETED", "QA_PENDING", "CANCELLED"],
+      PAUSED: ["PAUSED", "IN_PROGRESS", "RUNNING", "PARTIAL", "COMPLETED", "CANCELLED"],
+      PARTIAL: ["PARTIAL", "IN_PROGRESS", "RUNNING", "PAUSED", "COMPLETED", "QA_PENDING", "CANCELLED"],
       COMPLETED: ["COMPLETED", "QA_PENDING", "RELEASED_TO_WAREHOUSE"],
       QA_PENDING: ["QA_PENDING", "RELEASED_TO_WAREHOUSE"],
       RELEASED_TO_WAREHOUSE: ["RELEASED_TO_WAREHOUSE"],
@@ -1522,18 +1529,37 @@ export class ProductionService {
       if (!order.actualEnd) updateData.actualEnd = new Date();
     }
 
-    const [updated] = await db
-      .update(productionOrders)
-      .set(updateData)
-      .where(and(eq(productionOrders.tenantId, tenantId), eq(productionOrders.id, order.id)))
-      .returning();
+    const validUserId = actor?.userId && isValidUuid(actor.userId) ? actor.userId : null;
+
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(productionOrders)
+        .set(updateData)
+        .where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, order.id)))
+        .returning();
+
+      await tx.insert(auditLogs).values({
+        tenantId: validTenant,
+        plantId: row.plantId || null,
+        userId: validUserId,
+        action: "UPDATE_ORDER_STATUS",
+        entityType: "ProductionOrder",
+        entityId: String(row.id),
+        oldValues: { status: fromStatus, orderNumber: order.orderNumber },
+        newValues: { status: toStatus, orderNumber: row.orderNumber },
+        ipAddress: actor?.ipAddress || null,
+        userAgent: actor?.userAgent || null,
+      });
+
+      return row;
+    });
 
     if (["COMPLETED", "QA_PENDING", "RELEASED_TO_WAREHOUSE"].includes(toStatus) && Number(updated.producedQuantity || 0) > 0) {
-      const fullOrder = await this.getOrderById(tenantId, updated.id);
-      await this.syncProducedOutputToFinishedGoods(tenantId, fullOrder, Number(updated.producedQuantity));
+      const fullOrder = await this.getOrderById(validTenant, updated.id);
+      await this.syncProducedOutputToFinishedGoods(validTenant, fullOrder, Number(updated.producedQuantity));
     }
 
-    return this.getOrderById(tenantId, updated.id);
+    return this.getOrderById(validTenant, updated.id);
   }
 
   async deleteOrder(tenantId: string, orderId: string) {

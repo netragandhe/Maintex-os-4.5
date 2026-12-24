@@ -2036,7 +2036,7 @@ export function Asset360() {
                   {linkedWOs[0]?.actualHours || linkedWOs[0]?.actual_hours || "0.0"} hrs
                 </div>
                 <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
-                  {linkedWOs[0]?.assignedTechnician || "—"} ({linkedWOs[0]?.id || "WO-2026-001"})
+                  {linkedWOs[0]?.assignedTechnician || "—"} ({linkedWOs[0]?.id || "—"})
                 </div>
               </div>
 
@@ -2357,12 +2357,16 @@ export function Asset360() {
                           <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{bd.title || bd.failureDescription || "Spindle misalignment"}</div>
                         </td>
                         <td>
-                          <span
-                            onClick={() => navigate(`/maintenance/work-orders/${bd.workOrderId || "WO-2026-001"}`)}
-                            style={{ fontFamily: "var(--font-mono)", color: "#38BDF8", cursor: "pointer", textDecoration: "underline" }}
-                          >
-                            {bd.workOrderId || "WO-2026-001"}
-                          </span>
+                          {bd.workOrderId ? (
+                            <span
+                              onClick={() => navigate(`/maintenance/work-orders/${bd.workOrderId}`)}
+                              style={{ fontFamily: "var(--font-mono)", color: "#38BDF8", cursor: "pointer", textDecoration: "underline" }}
+                            >
+                              {bd.workOrderId}
+                            </span>
+                          ) : (
+                            <span style={{ fontFamily: "var(--font-mono)", color: "var(--text-muted)" }}>—</span>
+                          )}
                         </td>
                         <td>
                           <Badge variant={bd.status === "Resolved" || bd.status === "Closed" ? "emerald" : "rose"}>

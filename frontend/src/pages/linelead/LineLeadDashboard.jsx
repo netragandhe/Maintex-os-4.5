@@ -293,15 +293,6 @@ export function LineLeadDashboard() {
             color="#B27E33"
           />
         </div>
-        <div onClick={() => navigate("/linelead/line-schedule")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="Line Schedule"
-            value={changeoverData?.toSKU || "Schedule"}
-            description="View shift line schedule"
-            icon={Clock}
-            color="#6366F1"
-          />
-        </div>
         <div onClick={() => navigate("/linelead/staffing")} style={{ cursor: "pointer" }}>
           <StatCard
             title="Line Staffing"

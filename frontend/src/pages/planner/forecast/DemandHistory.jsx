@@ -25,14 +25,14 @@ export function DemandHistory() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [newRecord, setNewRecord] = useState({
-    period: "2026-08 (August 2026)",
-    skuId: "SKU-001",
-    productCode: "SKU-5001",
-    productName: "500ml Sparkling Citrus Soda",
-    uom: "Bottles",
-    forecastedVolume: 180000,
-    actualShippedVolume: 184500,
-    otifCompliance: "98.5%"
+    period: "",
+    skuId: "",
+    productCode: "",
+    productName: "",
+    uom: "",
+    forecastedVolume: "",
+    actualShippedVolume: "",
+    otifCompliance: ""
   });
 
   // Dynamically compute historical demand and forecast accuracy directly from real database orders
@@ -55,16 +55,17 @@ export function DemandHistory() {
       const monthName = isNaN(d.getMonth()) ? "September" : monthNames[d.getMonth()];
       const periodKey = `${year}-${monthNum} (${monthName} ${year})`;
 
-      const skuKey = o.productCode || o.skuId || "SKU-5001";
+      const skuKey = o.productCode || o.skuId;
+      if (!skuKey) return;
       const groupKey = `${periodKey}__${skuKey}`;
 
       if (!groups[groupKey]) {
         groups[groupKey] = {
           id: `DH-${periodKey}-${skuKey}`,
           period: periodKey,
-          skuCode: o.productCode || "SKU-5001",
-          productName: o.productName || "Master SKU Product",
-          uom: o.uom || "Units",
+          skuCode: o.productCode || "—",
+          productName: o.productName || "—",
+          uom: o.uom || "—",
           actualShippedQty: 0,
           ordersCount: 0,
           skuId: o.skuId
@@ -156,9 +157,9 @@ export function DemandHistory() {
       ...h,
       forecastedQty: Number(h.forecastedQty ?? h.forecastedVolume ?? 0),
       actualShippedQty: Number(h.actualShippedQty ?? h.actualShippedVolume ?? 0),
-      variancePercent: h.variancePercent ?? h.variance ?? "0.0%",
-      accuracyRate: h.accuracyRate ?? h.modelAccuracy ?? "100%",
-      otifCompliance: h.otifCompliance ?? "98.0%"
+      variancePercent: h.variancePercent ?? h.variance ?? "—",
+      accuracyRate: h.accuracyRate ?? h.modelAccuracy ?? "—",
+      otifCompliance: h.otifCompliance ?? "—"
     }));
     if (mappedServer.length > 0 && computedHistoryRecords.length > 0) {
       return [...mappedServer, ...computedHistoryRecords];
@@ -222,10 +223,10 @@ export function DemandHistory() {
       period: record.period,
       skuCode: record.skuCode || record.productCode,
       productName: record.productName,
-      uom: record.uom || "Bottles",
+      uom: record.uom || "—",
       forecastedQty: record.forecastedQty ?? record.forecastedVolume ?? 0,
       actualShippedQty: record.actualShippedQty ?? record.actualShippedVolume ?? 0,
-      otifCompliance: record.otifCompliance || "98.5%"
+      otifCompliance: record.otifCompliance || "—"
     });
     setIsEditModalOpen(true);
   };
@@ -287,7 +288,10 @@ export function DemandHistory() {
       >
         <StatCard
           title="AVG FORECAST ACCURACY"
-          value={historyRecords.length > 0 ? `${(historyRecords.reduce((acc, h) => acc + parseFloat(h.accuracyRate || "95"), 0) / historyRecords.length).toFixed(1)}%` : "0.0%"}
+          value={(() => {
+            const valid = historyRecords.map((h) => parseFloat(h.accuracyRate)).filter((v) => Number.isFinite(v));
+            return valid.length > 0 ? `${(valid.reduce((acc, v) => acc + v, 0) / valid.length).toFixed(1)}%` : "—";
+          })()}
           unit="Across All SKUs"
           icon={TrendingUp}
           colorVariant="gold"

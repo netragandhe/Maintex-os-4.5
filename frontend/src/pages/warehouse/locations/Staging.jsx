@@ -109,7 +109,12 @@ export function Staging() {
     try {
       await warehouseService.scanBarcode(scanModalLot.lotNumber);
       setVerifiedLots(prev => ({ ...prev, [scanModalLot.lotNumber]: true }));
-      addToast(`Barcode Scan Validated! GS1-128 Lot ${scanModalLot.lotNumber} verified against PO ${scanModalLot.poNumber || "PO-2026-0881"}.`, "success");
+      addToast(
+        scanModalLot.poNumber
+          ? `Barcode Scan Validated! GS1-128 Lot ${scanModalLot.lotNumber} verified against PO ${scanModalLot.poNumber}.`
+          : `Barcode Scan Validated! GS1-128 Lot ${scanModalLot.lotNumber} verified.`,
+        "success"
+      );
       setScanModalLot(null);
     } catch (e) {
       console.warn("scanBarcode err:", e);
@@ -408,7 +413,7 @@ export function Staging() {
                     </span>
 
                     <span style={{ fontSize: "12px", color: "#6B5B4E", fontFamily: "var(--font-mono, monospace)" }}>
-                      PO: <strong>{lot.poNumber || "PO-2026-0881"}</strong>
+                      PO: <strong>{lot.poNumber || "—"}</strong>
                     </span>
 
                     {isScanned && (

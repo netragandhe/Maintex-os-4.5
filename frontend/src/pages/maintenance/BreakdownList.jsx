@@ -1058,7 +1058,7 @@ export function BreakdownList() {
               Cancel
             </Button>
             <Button variant="danger" type="submit" icon={AlertOctagon}>
-              Report Breakdown & Halt Line
+              {/critical|p1/i.test(String(newForm.severity || "")) ? "Report Breakdown & Halt Line" : "Report Breakdown"}
             </Button>
           </div>
         </form>

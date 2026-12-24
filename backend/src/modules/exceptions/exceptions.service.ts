@@ -65,7 +65,8 @@ export class ExceptionsService {
     }
   }
 
-  async getException(id: string) {
+  async getException(id: string, tenantId?: string) {
+    if (!tenantId || !isValidUuid(tenantId)) return undefined;
     const client = await pool.connect();
     try {
       const res = await client.query(`
@@ -76,8 +77,8 @@ export class ExceptionsService {
                status, resolution_notes as "resolutionNotes",
                resolved_at as "resolvedAt", created_at as "createdAt"
         FROM pm_exceptions
-        WHERE id = $1;
-      `, [id]);
+        WHERE id = $1 AND tenant_id = $2::uuid;
+      `, [id, tenantId]);
       return res.rows[0];
     } finally {
       client.release();
