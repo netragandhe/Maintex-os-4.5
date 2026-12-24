@@ -10,7 +10,7 @@ import { useApp } from "../../context/AppContext";
 import { dashboardService } from "../../services/dashboardService";
 
 export function ReportIssue() {
-  const { addException } = useExceptions();
+  const { refreshExceptions } = useExceptions() || {};
   const { assets } = useCMMS();
   const { workCenters = [], lines = [] } = useMasterData() || {};
   const { addToast } = useApp();
@@ -98,19 +98,9 @@ export function ReportIssue() {
         description
       });
 
-      const newException = {
-        severity,
-        category: issueType === "Mechanical breakdown" ? "Downtime" : "Quality Hold",
-        title: `${issueType}: ${selectedAsset.name}`,
-        location: `${selectedAsset.line || "Line 1"} - ${selectedAsset.department || "Packaging"}`,
-        details: description,
-        owner: "Unassigned",
-        escalationLevel: severity === "P1" ? "Immediate Dispatch" : "Monitor Only",
-        workOrder: null
-      };
-
-      addException(newException);
-      addToast(res?.message || `Critical ${severity} Exception Ticket logged for ${selectedAsset.name}.`, "danger");
+      await refreshExceptions?.();
+      const ticketLabel = res?.ticketId || res?.id || "";
+      addToast(res?.message || `Critical ${severity} Exception Ticket ${ticketLabel} logged for ${selectedAsset.name}.`, "danger");
       setDescription("");
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || "Failed to log exception ticket.", "error");
@@ -125,7 +115,9 @@ export function ReportIssue() {
     setTriggeringEmergency(true);
     try {
       const res = await dashboardService.triggerEmergencyCall({ hazardType });
-      addToast(res?.message || `EMERGENCY ALERT: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${hazardType}".`, "danger");
+      await refreshExceptions?.();
+      const ticketLabel = res?.ticketId || res?.id || "";
+      addToast(res?.message || `EMERGENCY ALERT ${ticketLabel}: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${hazardType}".`, "danger");
       setIsEmergencyModalOpen(false);
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || "Failed to dispatch emergency alert.", "error");

@@ -1,57 +1,69 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import exceptionService from "../services/exceptionService";
+import { useRole } from "./RoleContext";
 
 const ExceptionContext = createContext();
 
 export function ExceptionProvider({ children }) {
+  const { authReady, isAuthenticated, currentRole } = useRole() || {};
   const [exceptions, setExceptions] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
 
-  // Sync with live backend exceptions on mount
+  const tenantId = currentRole?.user?.tenantId || currentRole?.user?.tenant?.id || "";
+  const userId = currentRole?.user?.id || "";
+  const roleId = currentRole?.id || "";
+  const plantId = currentRole?.user?.plantId || "";
+
+  const mapException = useCallback((e) => ({
+    id: e.id,
+    title: e.title,
+    severity: e.severity,
+    category: e.category,
+    stage: e.stage || (e.title?.toLowerCase().includes("smokehouse") || e.title?.toLowerCase().includes("mixer") ? "PROCESSING" : "PACKAGING"),
+    assetOrOrder: e.assetOrOrder || e.asset_or_order || "N/A",
+    description: e.impactDescription || e.impact_description || e.description || e.title,
+    impact: e.impactDescription || e.impact_description || e.description || e.title,
+    owner: e.owner || "Unassigned",
+    escalationLevel: e.escalationLevel || e.escalation_level || "Level 1 (Shift Supervisor)",
+    status: e.status || "Active",
+    resolutionNotes: e.resolutionNotes || e.resolution_notes || "",
+    resolvedAt: e.resolvedAt || e.resolved_at || null,
+    createdAt: e.createdAt || e.created_at || new Date().toISOString(),
+    discoveredAt: e.createdAt ? new Date(e.createdAt).toISOString().replace("T", " ").substring(0, 16) : "Just now"
+  }), []);
+
+  const refreshExceptions = useCallback(async () => {
+    if (!authReady) return;
+    if (!isAuthenticated) {
+      setExceptions([]);
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const params = plantId ? { plantId } : {};
+      const res = await exceptionService.getExceptions(params);
+      const list = res?.data?.data || res?.data || res;
+      if (Array.isArray(list)) {
+        setExceptions(list.map(mapException));
+      } else {
+        setExceptions([]);
+      }
+    } catch (err) {
+      console.warn("Could not load backend exceptions:", err.message);
+      setExceptions([]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [authReady, isAuthenticated, tenantId, userId, roleId, plantId, mapException]);
+
+  // Sync with live backend exceptions after login and whenever tenant/role/user/plant changes
   useEffect(() => {
-    let isMounted = true;
-
     // Purge any stale mock storage
     localStorage.removeItem("flowstate_exceptions");
-
-    async function loadBackendExceptions() {
-      setIsLoading(true);
-      try {
-        const res = await exceptionService.getExceptions({ plantId: "PLT-01" });
-        const list = res?.data?.data || res?.data || res;
-        if (Array.isArray(list) && isMounted && list.length > 0) {
-          // Normalize fields from live PostgreSQL pm_exceptions
-          const mapped = list.map((e) => ({
-            id: e.id,
-            title: e.title,
-            severity: e.severity,
-            category: e.category,
-            stage: e.stage || (e.title?.toLowerCase().includes("smokehouse") || e.title?.toLowerCase().includes("mixer") ? "PROCESSING" : "PACKAGING"),
-            assetOrOrder: e.assetOrOrder || e.asset_or_order || "N/A",
-            description: e.impactDescription || e.impact_description || e.description || e.title,
-            impact: e.impactDescription || e.impact_description || e.description || e.title,
-            owner: e.owner || "Unassigned",
-            escalationLevel: e.escalationLevel || e.escalation_level || "Level 1 (Shift Supervisor)",
-            status: e.status === "Active" ? "Open" : e.status,
-            resolutionNotes: e.resolutionNotes || e.resolution_notes || "",
-            resolvedAt: e.resolvedAt || e.resolved_at || null,
-            createdAt: e.createdAt || e.created_at || new Date().toISOString(),
-            discoveredAt: e.createdAt ? new Date(e.createdAt).toISOString().replace("T", " ").substring(0, 16) : "Just now"
-          }));
-          setExceptions(mapped);
-        } else if (isMounted) {
-          setExceptions([]);
-        }
-      } catch (err) {
-        console.warn("Could not load backend exceptions:", err.message);
-        if (isMounted) setExceptions([]);
-      } finally {
-        if (isMounted) setIsLoading(false);
-      }
-    }
-    loadBackendExceptions();
-    return () => { isMounted = false; };
-  }, []);
+    refreshExceptions();
+  }, [refreshExceptions]);
 
   const addException = async (exc) => {
     try {
@@ -78,7 +90,7 @@ export function ExceptionProvider({ children }) {
         impact: created.impactDescription || exc.impactDescription || "",
         owner: created.owner || exc.owner || "Unassigned",
         escalationLevel: created.escalationLevel || exc.escalationLevel || "Level 1 (Shift Supervisor)",
-        status: created.status === "Active" ? "Open" : created.status || "Open",
+        status: created.status || "Active",
         resolutionNotes: "",
         resolvedAt: null,
         createdAt: created.createdAt || nowIso,
@@ -149,6 +161,8 @@ export function ExceptionProvider({ children }) {
       value={{
         exceptions,
         setExceptions,
+        isLoading,
+        refreshExceptions,
         addException,
         updateExceptionStatus,
         assignException

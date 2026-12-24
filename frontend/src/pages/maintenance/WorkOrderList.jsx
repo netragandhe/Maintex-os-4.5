@@ -33,6 +33,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { useMasterData } from "../../context/MasterDataContext";
+import { useExceptions } from "../../context/ExceptionContext";
 import maintenanceService from "../../services/maintenanceService";
 
 export function WorkOrderList() {
@@ -51,6 +52,7 @@ export function WorkOrderList() {
     completeWorkOrder,
     assets = []
   } = useCMMS();
+  const { exceptions = [], refreshExceptions } = useExceptions() || {};
   const { addToast } = useApp();
   const navigate = useNavigate();
   const tableRef = useRef(null);
@@ -103,7 +105,8 @@ export function WorkOrderList() {
     if (refreshWorkOrders) {
       refreshWorkOrders();
     }
-  }, [refreshWorkOrders]);
+    refreshExceptions?.();
+  }, [refreshWorkOrders, refreshExceptions]);
 
   // Forms State
   const [createForm, setCreateForm] = useState({
@@ -135,10 +138,16 @@ export function WorkOrderList() {
     actualHours: 2.5
   });
 
-  // KPI Calculations
+  // KPI Calculations (include open P1 exceptions as single source of truth alongside open P1 work orders)
   const openCount = workOrders.filter((w) => w.status === "Open" || w.status === "Assigned").length;
   const inProgressCount = workOrders.filter((w) => w.status === "In Progress").length;
-  const criticalCount = workOrders.filter((w) => w.priority?.includes("P1")).length;
+  const openP1WorkOrders = workOrders.filter(
+    (w) => w.priority?.includes("P1") && !["Completed", "Verified", "Closed", "Cancelled"].includes(w.status)
+  );
+  const openP1Exceptions = (exceptions || []).filter(
+    (e) => e.severity === "P1" && !["Resolved", "RESOLVED", "Closed", "CLOSED"].includes(e.status)
+  );
+  const criticalCount = openP1WorkOrders.length + openP1Exceptions.length;
   const completedCount = workOrders.filter((w) => w.status === "Completed" || w.status === "Verified" || w.status === "Closed").length;
   const processingCount = workOrders.filter((w) => getWoStage(w) === "PROCESSING").length;
   const packagingCount = workOrders.filter((w) => getWoStage(w) === "PACKAGING").length;
@@ -674,9 +683,9 @@ export function WorkOrderList() {
           onClick={() => { setPriorityFilter("ALL"); setStatusFilter((prev) => (prev === "In Progress" ? "ALL" : "In Progress")); scrollToTable(); }}
         />
         <StatCard
-          title="Urgent (P1) Orders"
+          title="Urgent (P1) Alerts"
           value={`${criticalCount}`}
-          unit="urgent"
+          unit={`${openP1WorkOrders.length} WO + ${openP1Exceptions.length} P1`}
           icon={AlertOctagon}
           colorVariant={criticalCount > 0 ? "rose" : "emerald"}
           style={priorityFilter === "P1" ? { border: "2px solid #DC2626" } : undefined}
@@ -692,6 +701,53 @@ export function WorkOrderList() {
           onClick={() => { setPriorityFilter("ALL"); setStatusFilter((prev) => (prev === "Completed" ? "ALL" : "Completed")); scrollToTable(); }}
         />
       </div>
+
+      {/* Open P1 Exception & Emergency Alarms (single source of truth from pm_exceptions) */}
+      {openP1Exceptions.length > 0 && (
+        <Card style={{ padding: "14px 18px", borderLeft: "4px solid #DC2626" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", marginBottom: "10px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <AlertOctagon size={16} color="#DC2626" />
+              <span style={{ fontSize: "13px", fontWeight: 800, color: "var(--text-primary)" }}>
+                Active P1 Emergency & Exception Alarms ({openP1Exceptions.length})
+              </span>
+            </div>
+            <Button variant="secondary" size="sm" icon={ExternalLink} onClick={() => navigate("/exception-control-tower")}>
+              Open Control Tower
+            </Button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {openP1Exceptions.map((ex) => (
+              <div
+                key={ex.id}
+                onClick={() => navigate("/exception-control-tower")}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  backgroundColor: "rgba(220, 38, 38, 0.04)",
+                  border: "1px solid #FECACA",
+                  cursor: "pointer"
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <Badge variant="rose">{ex.severity}</Badge>
+                  <span style={{ fontSize: "12px", fontWeight: 700, fontFamily: "var(--font-mono)", color: "#DC2626" }}>{ex.id}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{ex.title}</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Badge variant={(ex.stage || "").toUpperCase() === "SAFETY" ? "rose" : "amber"}>{ex.stage || "SAFETY"}</Badge>
+                  <Badge variant="amber">{ex.status}</Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Filters Toolbar */}
       <Card style={{ padding: "14px 18px" }}>
