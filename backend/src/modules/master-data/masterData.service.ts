@@ -444,10 +444,11 @@ export class MasterDataService {
   async createCompany(tenantId: string | undefined, input: any) {
     const resolvedTenantId = requireTenantId(tenantId);
     const code = (input.code || `CMP-${Date.now().toString().slice(-4)}`).toUpperCase();
-    const name = String(input.name || "Company").trim();
-    const taxId = input.taxId || "TAX-001";
+    const name = String(input.name || "").trim();
+    if (name.length < 2) throw new ValidationError("Company legal name is required.");
+    const taxId = String(input.taxId || "").trim() || null;
     const currency = input.currency || "USD ($)";
-    const hqLocation = input.hqLocation || input.headquarters || "Corporate Headquarters";
+    const hqLocation = String(input.hqLocation || input.headquarters || "").trim() || null;
     const fiscalYearStart = input.fiscalYearStart || "January";
     const status = input.status || "Active";
 
@@ -3302,7 +3303,7 @@ export class MasterDataService {
       name,
       category: cat,
       uom,
-      standardCost: isNaN(Number(costRaw)) ? "0" : costRaw,
+      standardCost: costRaw === "" || isNaN(Number(costRaw)) ? "0" : costRaw,
       shelfLifeDays,
       familyId,
       isActive: (input.status || "Active") !== "Inactive",
@@ -3346,7 +3347,7 @@ export class MasterDataService {
     }
     if (input.stdCost !== undefined || input.standardCost !== undefined) {
       const raw = String(input.stdCost ?? input.standardCost ?? "0").replace(/[^\d.]/g, "");
-      updates.standardCost = isNaN(Number(raw)) ? "0" : raw;
+      updates.standardCost = raw === "" || isNaN(Number(raw)) ? "0" : raw;
     }
     // DB skus table has no 'status' column — map to is_active boolean
     if (input.status !== undefined) updates.isActive = (input.status === "Active" || input.status === "ACTIVE" || input.status === true);
@@ -4049,27 +4050,26 @@ export class MasterDataService {
         rows = await db.select().from(assets).where(eq(assets.tenantId, tId)).orderBy(desc(assets.createdAt));
       }
 
-      if (!rows || rows.length === 0) {
-        rows = await db.select().from(assets).orderBy(desc(assets.createdAt));
-      }
+      // Never fall back to other tenants' assets: an empty tenant must see an empty list.
+      if (!rows || rows.length === 0) return [];
 
-      const linesList = await db.select({ id: productionLines.id, name: productionLines.name, code: productionLines.code }).from(productionLines);
+      const linesList = await db.select({ id: productionLines.id, name: productionLines.name, code: productionLines.code }).from(productionLines).where(eq(productionLines.tenantId, tId));
       const lineMap = new Map<string, string>();
       linesList.forEach(l => {
         lineMap.set(l.id, l.name);
       });
 
-      const plantsList = await db.select({ id: plants.id, name: plants.name, code: plants.code }).from(plants);
+      const plantsList = await db.select({ id: plants.id, name: plants.name, code: plants.code }).from(plants).where(eq(plants.tenantId, tId));
       const plantMap = new Map<string, string>();
       plantsList.forEach(p => {
         plantMap.set(p.id, p.name);
       });
 
       return rows.map((r) => {
-        const plantName = r.plantName || (r.plantId && plantMap.get(r.plantId)) || "Plant 1 - Meat Processing & Smokehouse Facility";
-        const lineName = r.lineName || (r.lineId && lineMap.get(r.lineId)) || "Line 1 - Smokehouse & Grinder Line";
-        const rawStatus = (r.status || "Operational").trim();
-        const formattedStatus = rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase();
+        const plantName = r.plantName || (r.plantId && plantMap.get(r.plantId)) || "";
+        const lineName = r.lineName || (r.lineId && lineMap.get(r.lineId)) || "";
+        const rawStatus = (r.status || "").trim();
+        const formattedStatus = rawStatus ? rawStatus.charAt(0).toUpperCase() + rawStatus.slice(1).toLowerCase() : "";
         const rawCrit = (r.criticalLevel || r.criticality || "Medium").replace(/^CRITICAL_/i, "").replace(/_P[1-3]$/i, "");
         const criticality = rawCrit.charAt(0).toUpperCase() + rawCrit.slice(1).toLowerCase();
 

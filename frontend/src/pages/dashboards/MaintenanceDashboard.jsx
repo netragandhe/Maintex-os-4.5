@@ -36,6 +36,7 @@ import { BarChart } from "../../components/charts/BarChart";
 import { ParetoChart } from "../../components/charts/ParetoChart";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
+import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import { useNavigate } from "react-router-dom";
 
 function SectionHeading({ eyebrow, title, description }) {
@@ -50,15 +51,19 @@ function SectionHeading({ eyebrow, title, description }) {
 
 export function MaintenanceDashboard() {
   const { addToast, setIsQuickActionOpen, selectedPlant } = useApp();
+  const currentPlantName = useCurrentPlantName();
   const navigate = useNavigate();
   const [loadError, setLoadError] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [openExceptions, setOpenExceptions] = React.useState([]);
 
+  const cmms = useCMMS();
+  // Reload into CMMS context on every visit, so a WO raised by another role in this session is counted.
   useEffect(() => {
     Promise.allSettled([
-      maintenanceService.getWorkOrders(),
-      maintenanceService.getPMSchedules()
+      cmms.refreshWorkOrders ? cmms.refreshWorkOrders() : maintenanceService.getWorkOrders(),
+      cmms.refreshPMSchedules ? cmms.refreshPMSchedules() : maintenanceService.getPMSchedules(),
+      cmms.refreshAssets ? cmms.refreshAssets() : Promise.resolve()
     ]).then((results) => {
       if (results.some((result) => result.status === "rejected")) {
         setLoadError("Some maintenance data could not be loaded. Showing available CMMS data.");
@@ -152,7 +157,7 @@ export function MaintenanceDashboard() {
             </h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px", color: "var(--text-secondary)", fontSize: "12px" }}>
-            <span>{selectedPlant?.name || "Selected plant"}</span>
+            <span>{currentPlantName || "Plant not assigned"}</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>
             <span>{iotTelemetry?.lastUpdated ? `Machine data updated ${iotTelemetry.lastUpdated}` : "Current maintenance period"}</span>
           </div>

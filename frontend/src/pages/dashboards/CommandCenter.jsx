@@ -47,6 +47,7 @@ import { useInventory } from "../../context/InventoryContext";
 import { useException } from "../../context/ExceptionContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { useApp } from "../../context/AppContext";
+import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import dashboardService from "../../services/dashboardService";
 import { ciService } from "../../services/ciService";
 
@@ -63,6 +64,7 @@ function SectionHeading({ id, eyebrow, title, description }) {
 export function CommandCenter() {
   const navigate = useNavigate();
   const { addToast, setIsQuickActionOpen, selectedPlant } = useApp();
+  const currentPlantName = useCurrentPlantName();
   const { skus = [], boms = [], lines = [], assets = [], employees = [], qualitySpecs = [] } = useMasterData();
 
   const { productionOrders = [], batches = [] } = useProduction() || {};
@@ -311,7 +313,7 @@ export function CommandCenter() {
           </h1>
           <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap", marginTop: "7px", color: "var(--text-secondary)", fontSize: "12px" }}>
             <Building2 size={14} color="#B27E33" />
-            <span>{selectedPlant?.name || "Selected plant"}</span>
+            <span>{currentPlantName || "Plant not assigned"}</span>
             {apiData?.plantCode && <Badge variant="slate">{apiData.plantCode}</Badge>}
             <span style={{ color: "var(--text-muted)" }}>Live operating view</span>
           </div>

@@ -76,9 +76,9 @@ export function CompaniesPage() {
   const [newComp, setNewComp] = useState({
     code: "",
     name: "",
-    taxId: "US-EIN-94821039",
+    taxId: "",
     currency: "USD ($)",
-    hqLocation: "Austin, Texas, USA",
+    hqLocation: "",
     fiscalYearStart: "January",
     status: "Active"
   });
@@ -98,9 +98,9 @@ export function CompaniesPage() {
       setNewComp({
         code: "",
         name: "",
-        taxId: "US-EIN-94821039",
+        taxId: "",
         currency: "USD ($)",
-        hqLocation: "Austin, Texas, USA",
+        hqLocation: "",
         fiscalYearStart: "January",
         status: "Active"
       });
