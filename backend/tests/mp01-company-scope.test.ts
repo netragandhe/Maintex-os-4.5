@@ -51,6 +51,15 @@ describe("MP-01 (Bug 2): Company Scope & Tenant Data Isolation", () => {
       throw new Error(`Refusing to run MP-01 write tests against non-test database "${dbName}"`);
     }
 
+    // Re-runnable: remove only this suite's own production orders from a previous run
+    // (fixed order numbers would otherwise conflict with 409 on the second run).
+    await pool.query(
+      `DELETE FROM public.production_orders
+        WHERE tenant_id IN ($1::uuid, $2::uuid, $3::uuid)
+          AND order_number LIKE 'PO-MP01-%'`,
+      [TENANT_DEMO, TENANT_QA, TENANT_EMPTY]
+    );
+
     app = await buildApp();
     await app.ready();
 

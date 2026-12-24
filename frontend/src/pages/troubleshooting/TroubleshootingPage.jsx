@@ -497,7 +497,7 @@ export function TroubleshootingPage() {
                     onChange={(e) => setFormData({ ...formData, assetType: e.target.value })}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="Packaging & Bottling">Packaging</option>
+                    <option value="Processing & Packaging">Processing &amp; Packaging</option>
                     <option value="Thermal Processing">Thermal Processing</option>
                     <option value="Conveying">Conveying</option>
                     <option value="Utilities">Utilities</option>

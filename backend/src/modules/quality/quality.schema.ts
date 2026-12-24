@@ -113,15 +113,36 @@ export const reviewHoldSchema = z.object({
   notes: z.string().optional(),
 });
 
-export const releaseQualityHoldSchema = z.object({
-  holdId: z.string().trim().min(1).optional(),
-  id: z.string().trim().min(1).optional(),
-  reason: z.string().trim().min(1, "A release justification is required to lift a quality hold."),
-  signaturePin: z.string().trim().min(1, "Electronic signature PIN is required to release a quality hold."),
-}).refine((data) => Boolean(data.holdId || data.id), {
-  message: "Hold ID is required.",
-  path: ["holdId"],
-});
+// Older clients send the PIN as `pin` / `digitalPin` and the justification as `comments` / `notes`.
+// Map those aliases onto the canonical fields; a PIN and a reason are still both required.
+const normalizeHoldReleaseBody = (raw: unknown) => {
+  if (!raw || typeof raw !== "object") return raw;
+  const body = { ...(raw as Record<string, unknown>) };
+  const firstText = (...vals: unknown[]) => {
+    for (const v of vals) {
+      if (v !== undefined && v !== null && String(v).trim() !== "") return String(v);
+    }
+    return undefined;
+  };
+  body.signaturePin = firstText(body.signaturePin, body.pin, body.digitalPin);
+  body.reason = firstText(body.reason, body.comments, body.notes);
+  return body;
+};
+
+export const releaseQualityHoldSchema = z.preprocess(
+  normalizeHoldReleaseBody,
+  z.object({
+    holdId: z.string().trim().min(1).optional(),
+    id: z.string().trim().min(1).optional(),
+    reason: z.string({ required_error: "A release justification is required to lift a quality hold." })
+      .trim().min(1, "A release justification is required to lift a quality hold."),
+    signaturePin: z.string({ required_error: "Electronic signature PIN is required to release a quality hold." })
+      .trim().min(1, "Electronic signature PIN is required to release a quality hold."),
+  }).refine((data) => Boolean(data.holdId || data.id), {
+    message: "Hold ID is required.",
+    path: ["holdId"],
+  })
+);
 
 export const reviewBatchSchema = z.object({
   batchId: z.string().min(2),

@@ -575,7 +575,8 @@ export class DashboardsController {
 
   // ─── Operator Notifications ─────────────────────────────────────────────────
   async getOperatorNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.getOperatorNotifications(request.user.tenantId);
+    const user = (request as any).user || {};
+    const data = await dashboardsService.getOperatorNotifications(user.tenantId, user.userId || user.id);
     return reply.send(formatSuccess(data));
   }
 

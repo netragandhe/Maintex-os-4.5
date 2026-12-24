@@ -634,7 +634,7 @@ export function FinishedGoods() {
               <input
                 type="text"
                 required
-                placeholder="e.g. BAT-2026-0885"
+                placeholder="e.g. Batch / Lot Number"
                 value={formData.batchNumber}
                 onChange={(e) => setFormData({ ...formData, batchNumber: e.target.value })}
                 className="form-input"

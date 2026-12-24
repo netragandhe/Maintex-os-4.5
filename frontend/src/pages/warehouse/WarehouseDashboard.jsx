@@ -724,7 +724,7 @@ export function WarehouseDashboard() {
                 type="text"
                 value={issueRmForm.batchNumber}
                 onChange={(e) => setIssueRmForm({ ...issueRmForm, batchNumber: e.target.value })}
-                placeholder="BAT-2026-0885"
+                placeholder="Enter Batch / Lot Number"
                 style={{
                   width: "100%",
                   padding: "10px",

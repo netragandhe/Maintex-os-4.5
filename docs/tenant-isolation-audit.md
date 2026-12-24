@@ -259,16 +259,16 @@ Generated for Developer A (`fix/dev-a-backend-data`) covering:
 | `backend/src/modules/dashboards/dashboards.service.ts:3367` | `public.production_orders` | **NEEDS DEV B** | // 1. Query active/running production order from public.production_orders joined with publ |
 | `backend/src/modules/dashboards/dashboards.service.ts:3427` | `public.batches` | **NEEDS DEV B** | SELECT batch_number FROM public.batches |
 | `backend/src/modules/dashboards/dashboards.service.ts:3848` | `public.digital_signatures` | **NEEDS DEV B** | SELECT id FROM public.digital_signatures |
-| `backend/src/modules/dashboards/dashboards.service.ts:3967` | `public.production_orders` | **NEEDS DEV B** | FROM public.production_orders po |
-| `backend/src/modules/dashboards/dashboards.service.ts:3980` | `public.production_orders` | **NEEDS DEV B** | // 1. Fetch target order (or fallback to active order) from public.production_orders |
-| `backend/src/modules/dashboards/dashboards.service.ts:4026` | `public.routings` | **NEEDS DEV B** | // 2. Fetch routing / SOP instructions from public.routings & public.routing_steps |
-| `backend/src/modules/dashboards/dashboards.service.ts:4029` | `public.routings` | **NEEDS DEV B** | FROM public.routings r |
-| `backend/src/modules/dashboards/dashboards.service.ts:4044` | `public.routing_steps` | **NEEDS DEV B** | // Fetch dynamic SOP steps from public.routing_steps table |
-| `backend/src/modules/dashboards/dashboards.service.ts:4053` | `public.routing_steps` | **NEEDS DEV B** | FROM public.routing_steps |
-| `backend/src/modules/dashboards/dashboards.service.ts:4091` | `public.digital_signatures` | **NEEDS DEV B** | FROM public.digital_signatures |
+| `backend/src/modules/dashboards/dashboards.service.ts:3967` | `public.production_orders` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | FROM public.production_orders po |
+| `backend/src/modules/dashboards/dashboards.service.ts:3980` | `public.production_orders` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | // 1. Fetch target order (or fallback to active order) from public.production_orders |
+| `backend/src/modules/dashboards/dashboards.service.ts:4026` | `public.routings` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | // 2. Fetch routing / SOP instructions from public.routings & public.routing_steps |
+| `backend/src/modules/dashboards/dashboards.service.ts:4029` | `public.routings` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | FROM public.routings r |
+| `backend/src/modules/dashboards/dashboards.service.ts:4044` | `public.routing_steps` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | // Fetch dynamic SOP steps from public.routing_steps table |
+| `backend/src/modules/dashboards/dashboards.service.ts:4053` | `public.routing_steps` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | FROM public.routing_steps |
+| `backend/src/modules/dashboards/dashboards.service.ts:4091` | `public.digital_signatures` | **FIXED 2026-12-24 (getWorkInstructions: tenant-only, no cross-company fallback; test devB-tenant-leaks)** | FROM public.digital_signatures |
 | `backend/src/modules/dashboards/dashboards.service.ts:4174` | `public.production_orders` | **NEEDS DEV B** | FROM public.production_orders po |
 | `backend/src/modules/dashboards/dashboards.service.ts:5412` | `public.users` | **NEEDS DEV B** | const uRes: any = await db.execute(sql`SELECT id, first_name, last_name FROM public.users  |
-| `backend/src/modules/dashboards/dashboards.service.ts:5490` | `public.notifications` | **NEEDS DEV B** | FROM public.notifications |
+| `backend/src/modules/dashboards/dashboards.service.ts:5490` | `public.notifications` | **FIXED 2026-12-24 (getOperatorNotifications: tenant + own/broadcast user only; test devB-tenant-leaks)** | FROM public.notifications |
 | `backend/src/modules/dashboards/dashboards.service.ts:9053` | `public.processing_batch_steps` | **NEEDS DEV B** | `SELECT id FROM public.processing_batch_steps |
 | `backend/src/modules/warehouse/warehouse.service.ts:5145` | `public.ccp_checks` | **NEEDS DEV B** | `SELECT (SELECT count(*) FROM public.ccp_checks WHERE batch_id = $1) |
 | `backend/src/modules/warehouse/warehouse.service.ts:5146` | `public.qa_releases` | **NEEDS DEV B** | + (SELECT count(*) FROM public.qa_releases WHERE batch_id = $1) |

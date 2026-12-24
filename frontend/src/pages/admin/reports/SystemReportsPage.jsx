@@ -31,9 +31,9 @@ export function SystemReportsPage() {
   const { addToast } = useApp();
 
   const [reports, setReports] = useState({
-    uptime: "99.98%",
+    uptime: "—",
     uptimeStatus: "Availability",
-    uptimeTarget: "Exceeds 99.9% target",
+    uptimeTarget: "—",
     dbStorage: "31 MB",
     dbStorageLimit: "50 GB",
     dbStorageUtilization: "0.1% capacity utilized",
@@ -71,7 +71,7 @@ export function SystemReportsPage() {
 
   const [newReport, setNewReport] = useState({
     title: "Quarterly Infrastructure Health & SLA Audit",
-    uptime: "99.98%",
+    uptime: "—",
     dbStorage: "31 MB",
     apiLatency: "22 ms",
     licensesUsed: 13,
@@ -150,7 +150,7 @@ export function SystemReportsPage() {
       setIsActioning(true);
       await adminService.createSystemReport({
         ...newReport,
-        uptime: reports.uptime || "99.98%",
+        uptime: reports.uptime || "—",
         dbStorage: reports.dbStorage || "31 MB",
         apiLatency: `${reports.apiLatencyMs || 22} ms`,
         licensesUsed: reports.seatLicensesUsed || 13,
@@ -160,7 +160,7 @@ export function SystemReportsPage() {
       setIsAddModalOpen(false);
       setNewReport({
         title: "Monthly Infrastructure Health & SLA Audit",
-        uptime: "99.98%",
+        uptime: "—",
         dbStorage: "31 MB",
         apiLatency: "22 ms",
         licensesUsed: 13,

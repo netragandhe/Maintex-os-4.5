@@ -21,7 +21,7 @@ export const DEFAULT_PLANS = [
     ctaText: "Start Free Pilot",
     modules: ["produce"],
     features: [
-      "1 Packaging or Bottling Line",
+      "1 Processing or Packaging Line",
       "Operator HMI Touchscreen Console",
       "Micro-Stop & Downtime Logging",
       "Standard Shift OEE Metrics",
@@ -53,7 +53,7 @@ export const DEFAULT_PLANS = [
   {
     id: "standard",
     name: "Bundles",
-    subtitle: "Full Multi-Line Bottling Plant",
+    subtitle: "Full Multi-Line Manufacturing Plant",
     priceMonthly: 3499,
     priceAnnual: 34990,
     currency: "CAD",

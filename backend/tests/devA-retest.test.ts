@@ -8,10 +8,14 @@ import {
   DEMO_PIN,
   DEMO_TENANT_ID,
 } from "../src/scripts/seed-demo-company.js";
-import { auditLogs, companies, tenants, digitalSignatures } from "../src/db/schema/index.js";
+import { auditLogs, companies, tenants, digitalSignatures, inventoryLots } from "../src/db/schema/index.js";
 
 const TENANT_B_ID = "00000000-0000-4000-8000-00000000b901";
 const COMPANY_B_ID = "00000000-0000-4000-8000-00000000b902";
+// Dedicated lot for the F6 hold-release test (never the shared demo stock lot).
+const F6_LOT_ID = "00000000-0000-4000-8000-00000000b9f6";
+const F6_LOT_NUMBER = "LOT-DM-RETEST-F6";
+const F6_RELEASE_REASON = `QA verified and released (retest F6 ${Date.now()})`;
 
 describe("Client Retest Evidence Suite (F1–F8)", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
@@ -57,6 +61,9 @@ describe("Client Retest Evidence Suite (F1–F8)", () => {
   }, 60000);
 
   afterAll(async () => {
+    // Remove the F6 test hold + lot so no test record stays behind in the demo tenant.
+    await pool.query(`DELETE FROM public.quality_holds WHERE tenant_id = $1::uuid AND lot_number = $2`, [DEMO_TENANT_ID, F6_LOT_NUMBER]).catch(() => {});
+    await pool.query(`DELETE FROM public.inventory_lots WHERE id = $1::uuid`, [F6_LOT_ID]).catch(() => {});
     await pool.query(`DELETE FROM public.companies WHERE id = $1::uuid`, [COMPANY_B_ID]).catch(() => {});
     await pool.query(`DELETE FROM public.tenants WHERE id = $1::uuid`, [TENANT_B_ID]).catch(() => {});
     if (app) await app.close();
@@ -230,13 +237,31 @@ describe("Client Retest Evidence Suite (F1–F8)", () => {
   });
 
   it("F6: Hold release requires valid PIN and QA/authorized role and writes a digital_signatures row", async () => {
+    // Use a dedicated lot so this test never leaves the shared demo stock (LOT-DM-RM-001) quarantined,
+    // which would block APS scheduling in other suites.
+    await db
+      .insert(inventoryLots)
+      .values({
+        id: F6_LOT_ID,
+        tenantId: DEMO_TENANT_ID,
+        plantId: seed.plantId,
+        skuId: seed.skus.raw,
+        lotNumber: F6_LOT_NUMBER,
+        lotType: "RAW_MATERIAL",
+        initialQuantity: "10.0000",
+        currentQuantity: "10.0000",
+        uom: "kg",
+        status: "RELEASED",
+      })
+      .onConflictDoNothing();
+
     // Create a fresh hold as QA
     const holdRes = await app.inject({
       method: "POST",
       url: "/api/v1/quality/holds",
       headers: { authorization: `Bearer ${tokens.quality}` },
       payload: {
-        lotNumber: "LOT-DM-RM-001",
+        lotNumber: F6_LOT_NUMBER,
         skuCode: "DM-RM-BEEF-01",
         productName: "Beef Trim 80/20",
         reason: "Retest F6 PIN release verification",
@@ -248,47 +273,54 @@ describe("Client Retest Evidence Suite (F1–F8)", () => {
     const holdId = holdRes.json()?.data?.id;
     expect(holdId).toBeTruthy();
 
-    // Missing PIN -> 400
+    // Missing PIN -> 400 (schema: signaturePin + reason are required)
     const noPin = await app.inject({
       method: "POST",
       url: "/api/v1/quality/holds/release",
       headers: { authorization: `Bearer ${tokens.quality}` },
-      payload: { holdId, id: holdId, disposition: "RELEASE", notes: "No PIN attempt" },
+      payload: { holdId, reason: "No PIN attempt" },
     });
-    expect([400, 401]).toContain(noPin.statusCode);
+    expect(noPin.statusCode).toBe(400);
 
     // Wrong PIN -> 401
     const wrongPin = await app.inject({
       method: "POST",
       url: "/api/v1/quality/holds/release",
       headers: { authorization: `Bearer ${tokens.quality}` },
-      payload: { holdId, id: holdId, disposition: "RELEASE", pin: "0000", notes: "Wrong PIN attempt" },
+      payload: { holdId, signaturePin: "0000", reason: "Wrong PIN attempt" },
     });
-    expect([401, 403]).toContain(wrongPin.statusCode);
+    expect(wrongPin.statusCode).toBe(401);
 
-    // Wrong role (operator) -> 403
+    // Wrong role (operator) with the correct PIN -> 403
     const wrongRole = await app.inject({
       method: "POST",
       url: "/api/v1/quality/holds/release",
       headers: { authorization: `Bearer ${tokens.operator}` },
-      payload: { holdId, id: holdId, disposition: "RELEASE", pin: DEMO_PIN, notes: "Operator attempt" },
+      payload: { holdId, signaturePin: DEMO_PIN, reason: "Operator attempt" },
     });
     expect(wrongRole.statusCode).toBe(403);
 
-    // QA + valid PIN -> 200 and signature row persisted
+    // QA + valid PIN -> 200 and a HOLD_RELEASED signature row for this hold
     const okRes = await app.inject({
       method: "POST",
       url: "/api/v1/quality/holds/release",
       headers: { authorization: `Bearer ${tokens.quality}` },
-      payload: { holdId, id: holdId, disposition: "RELEASE", pin: DEMO_PIN, notes: "QA verified and released" },
+      payload: { holdId, signaturePin: DEMO_PIN, reason: F6_RELEASE_REASON },
     });
     expect(okRes.statusCode).toBe(200);
 
     const sigs = await db
       .select()
       .from(digitalSignatures)
-      .where(and(eq(digitalSignatures.tenantId, DEMO_TENANT_ID), sql`entity_type ILIKE '%HOLD%'`));
+      .where(and(
+        eq(digitalSignatures.tenantId, DEMO_TENANT_ID),
+        sql`entity_type = 'QUALITY_HOLD' AND meaning = 'HOLD_RELEASED' AND comments = ${F6_RELEASE_REASON}`
+      ));
     expect(sigs.length).toBeGreaterThanOrEqual(1);
+
+    // The lot is available again after the QA release.
+    const [lotAfter] = await db.select().from(inventoryLots).where(eq(inventoryLots.id, F6_LOT_ID));
+    expect(String(lotAfter?.status || "").toUpperCase()).toBe("RELEASED");
   });
 
   it("F7: Executive refresh writes audit_logs with non-null entity_id", async () => {

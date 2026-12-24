@@ -1,5 +1,6 @@
 import { pool } from "../config/database.js";
 import { DEMO_TENANT_ID, DEMO_TENANT_NAME, seedDemoCompany } from "./seed-demo-company.js";
+import { seedDemoSampleFlow } from "./seed-demo-sample-flow.js";
 
 // Hardcoded safety guard: this script must NEVER delete any tenant other than Demo Meats Pvt Ltd.
 const ALLOWED_DEMO_TENANT_ID = "00000000-0000-4000-8000-00000000d300";
@@ -48,7 +49,20 @@ async function hasColumn(client: any, tableName: string, columnName: string): Pr
   return r.rows.length > 0;
 }
 
-async function resetDemoTenant(targetTenantId: string = ALLOWED_DEMO_TENANT_ID) {
+type ResetOptions = {
+  /** true/false forces the sample flow on/off; undefined = on, except on a *_test database. */
+  sampleFlow?: boolean;
+};
+
+async function shouldSeedSampleFlow(option: boolean | undefined): Promise<boolean> {
+  if (option !== undefined) return option;
+  // Test databases get the bare seed: the test suites insert their own BAT-DM-* batches
+  // (batch_number is globally unique) and assert on exact demo stock levels.
+  const { rows } = await pool.query(`SELECT current_database() AS db`);
+  return !String(rows[0]?.db || "").endsWith("_test");
+}
+
+async function resetDemoTenant(targetTenantId: string = ALLOWED_DEMO_TENANT_ID, options: ResetOptions = {}) {
   assertDemoTenantGuard(targetTenantId);
 
   const beforeOther = await snapshotOtherTenantCounts();
@@ -266,6 +280,15 @@ async function resetDemoTenant(targetTenantId: string = ALLOWED_DEMO_TENANT_ID) 
   const seeded = await seedDemoCompany();
   console.log(`Re-seeded "${DEMO_TENANT_NAME}" (${seeded.tenantId}) successfully.`);
 
+  if (await shouldSeedSampleFlow(options.sampleFlow)) {
+    const flow = await seedDemoSampleFlow(seeded);
+    if (flow.seeded) {
+      console.log("Seeded demo sample flow: BAT-DM-077994 (released + shipped), BAT-DM-003428 (on QA hold), BAT-DM-003501 (awaiting QA sign-off).");
+    }
+  } else {
+    console.log("Demo sample flow not seeded (test database or --no-sample-flow). Pass --with-sample-flow to force it.");
+  }
+
   const afterOther = await snapshotOtherTenantCounts();
   console.log("Other tenant row counts before reset:", beforeOther);
   console.log("Other tenant row counts after  reset:", afterOther);
@@ -277,8 +300,10 @@ async function resetDemoTenant(targetTenantId: string = ALLOWED_DEMO_TENANT_ID) 
 }
 
 if (process.argv[1]?.endsWith("reset-demo-company.ts")) {
-  const argTenantId = process.argv[2] || ALLOWED_DEMO_TENANT_ID;
-  resetDemoTenant(argTenantId)
+  const args = process.argv.slice(2);
+  const argTenantId = args.find((a) => !a.startsWith("--")) || ALLOWED_DEMO_TENANT_ID;
+  const sampleFlow = args.includes("--with-sample-flow") ? true : args.includes("--no-sample-flow") ? false : undefined;
+  resetDemoTenant(argTenantId, { sampleFlow })
     .catch((err) => {
       console.error("Reset demo failed:", err.message || err);
       process.exit(1);

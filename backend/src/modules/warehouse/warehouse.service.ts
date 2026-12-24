@@ -565,7 +565,7 @@ export class WarehouseService {
         id: w.id,
         lotNumber: w.lotNumber,
         lotType: w.lotType,
-        batchNumber: w.supplierLotNumber || "BAT-2026-0885",
+        batchNumber: w.supplierLotNumber || "—",
         quantity: w.currentQuantity,
         initialQuantity: w.initialQuantity,
         uom: w.uom,

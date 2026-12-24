@@ -4,6 +4,14 @@
 - **Plant:** `Demo Processing Plant 1` (`DM-PLT-01`, Chicago, IL, timezone `America/Chicago`)
 - **Shifts:** `Shift A (Day)` 06:00–14:00, `Shift B (Evening)` 14:00–22:00, `Shift C (Night)` 22:00–06:00
 - **Reset command:** `cd backend && npm run reset:demo` (safe — hardcoded guard refuses any non-demo tenant)
+- **What a reset does:**
+  - Deletes every Demo Meats record (including batches the reviewer created) and re-seeds the master data.
+  - Then adds a small sample flow so screens are not empty:
+    - **BAT-DM-077994** (PO-DM-077994): released by QA, FG lot FG-BAT-DM-077994. 60 of 100 packs were shipped on SHP-DM-077994 to Heartland Grocers (CO-DM-077994). Full traceability back to raw lot LOT-DM-RM-077994.
+    - **BAT-DM-003428** (PO-DM-003428): cook CCP failed (68.4 C), open deviation DEV-DM-003428, active hold HLD-DM-003428, FG lot quarantined. QA release is blocked.
+    - **BAT-DM-003501** (PO-DM-003501): CCPs in spec, no holds. Shown as "Ready for Sign-Off" in the QA release queue.
+  - The seeded stock LOT-DM-RM-001 (500 kg) and LOT-DM-PK-001 are left untouched for the order → MRP → APS walkthrough.
+  - Flags: `npm run reset:demo -- --no-sample-flow` (master data only) and `npm run reset:demo -- --with-sample-flow` (force on). On a `*_test` database the sample flow is off by default.
 
 ## Demo Logins (all use Password `DemoUser123!`, E-Signature PIN `4829`)
 

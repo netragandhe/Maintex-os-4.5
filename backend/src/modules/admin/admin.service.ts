@@ -1626,7 +1626,15 @@ export class AdminService {
           if (!roleHasAnyPerms) {
             for (const [mod, allowedActs] of Object.entries(moduleRules)) {
               for (const act of allowedActs) {
-                const perm = allPerms.find((p) => p.module === mod && p.action.toLowerCase() === act.toLowerCase());
+                // Prefer the canonical module name; fall back to a case-insensitive match so a permission row
+                // stored as "production" (instead of "Production") is still granted.
+                const perm =
+                  allPerms.find((p) => p.module === mod && p.action.toLowerCase() === act.toLowerCase()) ||
+                  allPerms.find(
+                    (p) =>
+                      String(p.module || "").toLowerCase() === mod.toLowerCase() &&
+                      String(p.action || "").toLowerCase() === act.toLowerCase()
+                  );
                 if (perm) {
                   try {
                     await db.insert(rolePermissions).values({

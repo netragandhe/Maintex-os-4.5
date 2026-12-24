@@ -3681,6 +3681,8 @@ export class DashboardsService {
   // ─── Operator My Jobs Queue ────────────────────────────────────────────────
   async getOperatorJobs(tenantId: string) {
     const validTenant = isValidUuid(tenantId) ? tenantId : null;
+    // Company-scoped: no organization -> no jobs (never list other companies' orders/assets).
+    if (!validTenant) return [];
     try {
       const res = validTenant
         ? await db.execute(sql`
@@ -3819,6 +3821,12 @@ export class DashboardsService {
 
   async startOperatorJob(tenantId: string, jobId: string, payload: { assetId?: string; operatorPin?: string }) {
     const validTenant = isValidUuid(tenantId) ? tenantId : null;
+    if (!validTenant) {
+      // Never look up or start another organization's job.
+      const err: any = new Error("Organization context is required to start a job.");
+      err.statusCode = 403;
+      throw err;
+    }
     if (!payload?.operatorPin || String(payload.operatorPin).trim().length < 4) {
       const err: any = new Error("Operator PIN (at least 4 characters) is required to start a job.");
       err.statusCode = 400;
@@ -3913,6 +3921,12 @@ export class DashboardsService {
 
   async completeOperatorJob(tenantId: string, jobId: string) {
     const validTenant = isValidUuid(tenantId) ? tenantId : null;
+    if (!validTenant) {
+      // Never complete another organization's production order.
+      const err: any = new Error("Organization context is required to complete a job.");
+      err.statusCode = 403;
+      throw err;
+    }
     const result = validTenant
       ? await db.execute(sql`
           UPDATE production_orders
@@ -3952,39 +3966,38 @@ export class DashboardsService {
     let stepsList: any[] = [];
     let allOrders: any[] = [];
 
+    // Company-scoped: without a valid organization there is nothing to show
+    // (never fall back to other companies' orders, routings or signatures).
+    if (!validTenant) {
+      return {
+        hasActiveOrder: false,
+        activeOrderNumber: "",
+        orderNumber: "",
+        productName: "",
+        productCode: "",
+        lineName: "",
+        workInstructions: "",
+        acknowledged: false,
+        steps: [],
+        allOrders: []
+      };
+    }
+
     try {
-      const ordersRes = validTenant
-        ? await db.execute(sql`
+      const ordersRes = await db.execute(sql`
             SELECT
               po.id,
               po.order_number as "orderNumber",
               po.status,
+              po.sku_id as "skuId",
               s.sku_code as "productCode",
               s.name as "productName",
               pl.name as "lineName"
             FROM public.production_orders po
-            LEFT JOIN public.skus s ON po.sku_id = s.id
-            LEFT JOIN public.production_lines pl ON po.line_id = pl.id
+            LEFT JOIN public.skus s ON po.sku_id = s.id AND s.tenant_id = po.tenant_id
+            LEFT JOIN public.production_lines pl ON po.line_id = pl.id AND pl.tenant_id = po.tenant_id
             WHERE po.tenant_id = ${validTenant}::uuid
               AND UPPER(po.status) NOT IN ('COMPLETED', 'CANCELLED')
-            ORDER BY CASE
-              WHEN UPPER(po.status) = 'RUNNING' THEN 1
-              WHEN UPPER(po.status) LIKE 'PAUSE%' THEN 2
-              ELSE 3
-            END, po.created_at DESC
-          `)
-        : await db.execute(sql`
-            SELECT
-              po.id,
-              po.order_number as "orderNumber",
-              po.status,
-              s.sku_code as "productCode",
-              s.name as "productName",
-              pl.name as "lineName"
-            FROM public.production_orders po
-            LEFT JOIN public.skus s ON po.sku_id = s.id
-            LEFT JOIN public.production_lines pl ON po.line_id = pl.id
-            WHERE UPPER(po.status) NOT IN ('COMPLETED', 'CANCELLED')
             ORDER BY CASE
               WHEN UPPER(po.status) = 'RUNNING' THEN 1
               WHEN UPPER(po.status) LIKE 'PAUSE%' THEN 2
@@ -4002,13 +4015,14 @@ export class DashboardsService {
           SELECT
             po.id,
             po.order_number as "orderNumber",
+            po.sku_id as "skuId",
             s.sku_code as "productCode",
             s.name as "productName",
             pl.name as "lineName"
           FROM public.production_orders po
-          LEFT JOIN public.skus s ON po.sku_id = s.id
-          LEFT JOIN public.production_lines pl ON po.line_id = pl.id
-          WHERE ${validTenant ? sql`po.tenant_id = ${validTenant}::uuid AND` : sql``} (po.order_number = ${cleanOrd} OR po.id::text = ${cleanOrd} OR po.order_number ILIKE ${'%' + cleanOrd + '%'})
+          LEFT JOIN public.skus s ON po.sku_id = s.id AND s.tenant_id = po.tenant_id
+          LEFT JOIN public.production_lines pl ON po.line_id = pl.id AND pl.tenant_id = po.tenant_id
+          WHERE po.tenant_id = ${validTenant}::uuid AND (po.order_number = ${cleanOrd} OR po.id::text = ${cleanOrd} OR po.order_number ILIKE ${'%' + cleanOrd + '%'})
           LIMIT 1
         `);
         rows = (activeRes as any)?.rows || (Array.isArray(activeRes) ? activeRes : []);
@@ -4041,12 +4055,18 @@ export class DashboardsService {
       lineName = row.lineName || "Assigned Line";
 
       // 2. Fetch routing / SOP instructions from public.routings & public.routing_steps
+      // Routing must belong to the same organization; match the order's SKU first, then its code/name.
+      const orderSkuId = row.skuId && isValidUuid(String(row.skuId)) ? String(row.skuId) : null;
       const rtgRes = await db.execute(sql`
         SELECT r.id, r.routing_code, r.notes
         FROM public.routings r
-        LEFT JOIN public.skus s ON r.sku_id = s.id
-        WHERE s.sku_code = ${productCode} OR s.name = ${productName}
-        ORDER BY r.created_at DESC
+        LEFT JOIN public.skus s ON r.sku_id = s.id AND s.tenant_id = r.tenant_id
+        WHERE r.tenant_id = ${validTenant}::uuid
+          AND (
+            ${orderSkuId ? sql`r.sku_id = ${orderSkuId}::uuid OR` : sql``}
+            s.sku_code = ${productCode} OR s.name = ${productName}
+          )
+        ORDER BY ${orderSkuId ? sql`CASE WHEN r.sku_id = ${orderSkuId}::uuid THEN 0 ELSE 1 END,` : sql``} r.created_at DESC
         LIMIT 1
       `);
       const rtgRows = (rtgRes as any)?.rows || (Array.isArray(rtgRes) ? rtgRes : []);
@@ -4093,20 +4113,11 @@ export class DashboardsService {
 
       // 3. Check SOP clearance acknowledgment status from public.digital_signatures
       if (activeOrderNumber) {
-        const sigRes = validTenant
-          ? await db.execute(sql`
+        const sigRes = await db.execute(sql`
               SELECT id, signed_at
               FROM public.digital_signatures
               WHERE tenant_id = ${validTenant}::uuid
                 AND entity_type = 'WORK_INSTRUCTION_SOP'
-                AND (comments ILIKE ${'%' + activeOrderNumber + '%'} OR entity_id = ${workInstructions} OR entity_id = ${activeOrderNumber})
-              ORDER BY signed_at DESC
-              LIMIT 1
-            `)
-          : await db.execute(sql`
-              SELECT id, signed_at
-              FROM public.digital_signatures
-              WHERE entity_type = 'WORK_INSTRUCTION_SOP'
                 AND (comments ILIKE ${'%' + activeOrderNumber + '%'} OR entity_id = ${workInstructions} OR entity_id = ${activeOrderNumber})
               ORDER BY signed_at DESC
               LIMIT 1
@@ -5575,7 +5586,10 @@ export class DashboardsService {
   }
 
   // ─── Operator Notifications ─────────────────────────────────────────────────
-  async getOperatorNotifications(tenantId: string) {
+  async getOperatorNotifications(tenantId: string, userId?: string) {
+    // Company-scoped: never return another organization's notifications.
+    if (!isValidUuid(tenantId)) return [];
+    const validUser = userId && isValidUuid(userId) ? userId : null;
     try {
       const res = await db.execute(sql`
         SELECT
@@ -5587,6 +5601,8 @@ export class DashboardsService {
           link_url as path,
           created_at
         FROM public.notifications
+        WHERE tenant_id = ${tenantId}::uuid
+          AND (user_id IS NULL ${validUser ? sql`OR user_id = ${validUser}::uuid` : sql``})
         ORDER BY created_at DESC
         LIMIT 50
       `);

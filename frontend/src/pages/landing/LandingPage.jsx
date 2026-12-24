@@ -427,7 +427,7 @@ export function LandingPage() {
             <div className="saas-visual-frame">
               <img
                 src="/assets/landing/hero_smart_factory.jpg"
-                alt="MaintenX OS High-Speed Smart Bottling Factory"
+                alt="MaintenX OS High-Speed Smart Manufacturing Factory"
                 className="saas-visual-img"
               />
 
@@ -739,7 +739,7 @@ export function LandingPage() {
           </h2>
 
           <p className="saas-cta-subtitle">
-            Join leading bottling, packaging, and discrete manufacturers operating at peak OEE with MaintenX OS.
+            Join leading food processing, packaging, and discrete manufacturers operating at peak OEE with MaintenX OS.
           </p>
 
           <button onClick={handleLaunchApp} className="saas-cta-btn">
@@ -970,7 +970,7 @@ export function LandingPage() {
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Austin Bottling Facility 04"
+                  placeholder="e.g. North Processing Facility 04"
                   value={demoForm.plant}
                   onChange={(e) => setDemoForm({ ...demoForm, plant: e.target.value })}
                   style={{
