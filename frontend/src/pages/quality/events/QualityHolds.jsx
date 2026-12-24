@@ -55,25 +55,32 @@ export function QualityHolds() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!formReason) return;
+    const cleanLot = formLot.trim();
+    const cleanReason = formReason.trim();
+    if (!cleanLot || !cleanReason) {
+      addToast("Lot number and hold reason are required.", "warning");
+      return;
+    }
 
     setSubmitting(true);
     try {
       const payload = {
-        lotNumber: formLot.trim() || `LOT-${Date.now().toString().slice(-4)}`,
-        batchId: formBatch.trim() || "",
-        reason: formReason,
+        lotNumber: cleanLot,
+        batchId: formBatch.trim() || undefined,
+        reason: cleanReason,
         severity: formSeverity
       };
 
       await qualityService.placeHold(payload);
       await fetchHolds();
       addToast("Quality Quarantine Hold created.", "success");
+      setFormLot("");
+      setFormBatch("");
       setFormReason("");
       setShowCreateModal(false);
     } catch (err) {
       console.error(err);
-      addToast("Failed to place hold", "error");
+      addToast(err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to place hold", "error");
     } finally {
       setSubmitting(false);
     }
@@ -474,7 +481,7 @@ export function QualityHolds() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                    Lot Number
+                    Lot Number *
                   </label>
                   <input 
                     type="text"
@@ -482,6 +489,7 @@ export function QualityHolds() {
                     value={formLot}
                     onChange={(e) => setFormLot(e.target.value)}
                     style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
+                    required
                   />
                 </div>
               </div>
@@ -519,7 +527,7 @@ export function QualityHolds() {
                 <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" disabled={submitting}>
+                <Button type="submit" variant="primary" disabled={submitting || !formLot.trim() || !formReason.trim()}>
                   {submitting ? "Placing Hold..." : "Apply Quarantine Hold"}
                 </Button>
               </div>

@@ -173,7 +173,7 @@ export function PreOpChecklist() {
     }
   };
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
     if (items.length === 0) {
       addToast("Cannot clear line: no inspection checkpoints defined.", "warning");
       return;
@@ -190,13 +190,24 @@ export function PreOpChecklist() {
     }
 
     if (failedCount > 0) {
-      addToast(`Pre-Op Failed: ${failedCount} critical items out of spec. Deviations must be logged prior to startup.`, "error");
-      qualityService.placeHold({
-        lotNumber: `PREOP-${(selectedLine || "LINE").replace(/[^a-zA-Z0-9]/g, "")}-FAIL`,
-        reason: `Pre-Op Startup Failure on ${selectedLine}`,
-        severity: "HIGH"
-      }).catch(() => null);
-      setTimeout(() => navigate("/quality/events/deviations"), 2000);
+      const failedNames = items
+        .filter((i) => String(i.status || "").toUpperCase() === "FAIL")
+        .map((i) => i.checkpoint || i.name || i.title)
+        .filter(Boolean)
+        .join(", ");
+      try {
+        await qualityService.reportDeviation({
+          title: `Pre-Op Startup Failure — ${selectedLine}`,
+          description: `Pre-Op failed on ${selectedLine}${selectedBatch ? ` (Batch ${selectedBatch})` : ""}: ${failedCount} checkpoint(s) out of spec${failedNames ? ` (${failedNames})` : ""}.`,
+          category: "SANITATION_PREOP",
+          severity: "MAJOR"
+        });
+        addToast(`Pre-Op Failed: ${failedCount} critical items out of spec. Deviation logged for ${selectedLine}.`, "error");
+        setTimeout(() => navigate("/quality/events/deviations"), 1500);
+      } catch (err) {
+        const errMsg = err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to log Pre-Op deviation.";
+        addToast(errMsg, "error");
+      }
       return;
     }
 

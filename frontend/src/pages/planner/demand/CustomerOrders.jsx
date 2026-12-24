@@ -179,6 +179,19 @@ export function CustomerOrders() {
     });
   }, [orders, statusFilter, priorityFilter, searchQuery]);
 
+  const COUNT_UNITS = new Set([
+    "packs", "pack", "units", "unit", "cases", "case",
+    "bottles", "bottle", "pallets", "pallet", "each", "ea", "pcs", "pc", "pieces", "piece", "cans", "can"
+  ]);
+  const getWholeNumberError = (quantity, uom) => {
+    const unit = String(uom || "").trim();
+    if (!COUNT_UNITS.has(unit.toLowerCase())) return "";
+    if (quantity === "" || quantity === null || quantity === undefined) return "";
+    const num = Number(quantity);
+    if (!Number.isFinite(num)) return "";
+    return Number.isInteger(num) ? "" : `Quantity must be a whole number for unit "${unit}".`;
+  };
+
   // Handle Add Order
   const handleAddSubmit = async (e) => {
     e.preventDefault();
@@ -189,6 +202,13 @@ export function CustomerOrders() {
     const qtyNum = Number(newOrder.quantity);
     if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
       addToast("Quantity must be a valid number greater than 0.", "warning");
+      return;
+    }
+    const selectedSkuObjForCheck = availableSkus.find((s) => (s.id || s.skuId) === newOrder.skuId);
+    const addUomForCheck = newOrder.uom || normalizeUom(selectedSkuObjForCheck?.uom, "Units");
+    const addQtyIntErr = getWholeNumberError(qtyNum, addUomForCheck);
+    if (addQtyIntErr) {
+      addToast(addQtyIntErr, "error");
       return;
     }
 
@@ -247,6 +267,12 @@ export function CustomerOrders() {
     const editQtyNum = Number(editingOrder.quantity);
     if (!Number.isFinite(editQtyNum) || editQtyNum <= 0) {
       addToast("Quantity must be a valid number greater than 0.", "warning");
+      return;
+    }
+    const editUomForCheck = editingOrder.uom || editingOrder.unit || "Units";
+    const editQtyIntErr = getWholeNumberError(editQtyNum, editUomForCheck);
+    if (editQtyIntErr) {
+      addToast(editQtyIntErr, "error");
       return;
     }
 
@@ -718,13 +744,18 @@ export function CustomerOrders() {
                   <input
                     type="number"
                     min="0.01"
-                    step="any"
+                    step={COUNT_UNITS.has(String(newOrder.uom || normalizeUom(resolvedNewSku?.uom, "Units")).trim().toLowerCase()) ? "1" : "any"}
                     required
                     value={newOrder.quantity}
                     onChange={(e) => setNewOrder({ ...newOrder, quantity: e.target.value })}
                     className="form-input"
                     style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", outline: "none", backgroundColor: "#FAF8F5" }}
                   />
+                  {getWholeNumberError(newOrder.quantity, newOrder.uom || normalizeUom(resolvedNewSku?.uom, "Units")) && (
+                    <div style={{ fontSize: "11px", color: "#DC2626", fontWeight: 600, marginTop: "4px" }}>
+                      {getWholeNumberError(newOrder.quantity, newOrder.uom || normalizeUom(resolvedNewSku?.uom, "Units"))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Unit *</label>
@@ -963,13 +994,18 @@ export function CustomerOrders() {
                   <input
                     type="number"
                     min="0.01"
-                    step="any"
+                    step={COUNT_UNITS.has(String(editingOrder.uom || normalizeUom(resolvedEditSku?.uom, "Units")).trim().toLowerCase()) ? "1" : "any"}
                     required
                     value={editingOrder.quantity}
                     onChange={(e) => setEditingOrder({ ...editingOrder, quantity: e.target.value })}
                     className="form-input"
                     style={{ width: "100%", padding: "8px 12px", borderRadius: "8px", border: "1px solid #D1C7BA", outline: "none", backgroundColor: "#FAF8F5" }}
                   />
+                  {getWholeNumberError(editingOrder.quantity, editingOrder.uom || normalizeUom(resolvedEditSku?.uom, "Units")) && (
+                    <div style={{ fontSize: "11px", color: "#DC2626", fontWeight: 600, marginTop: "4px" }}>
+                      {getWholeNumberError(editingOrder.quantity, editingOrder.uom || normalizeUom(resolvedEditSku?.uom, "Units"))}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Unit *</label>

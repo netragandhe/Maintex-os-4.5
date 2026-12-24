@@ -66,18 +66,24 @@ export function HoldsPage() {
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
-    if (!newHold.lotNumber || !newHold.reason) {
+    const cleanLot = String(newHold.lotNumber || "").trim();
+    const cleanReason = String(newHold.reason || "").trim();
+    if (!cleanLot || !cleanReason) {
       addToast("Please provide lot number and hold reason", "warning");
       return;
     }
     try {
-      await qualityService.createQualityHold(newHold);
-      addToast(`Quality Hold issued for ${newHold.lotNumber}. Lot placed in Quarantine.`, "success");
+      await qualityService.createQualityHold({
+        ...newHold,
+        lotNumber: cleanLot,
+        reason: cleanReason,
+      });
+      addToast(`Quality Hold issued for ${cleanLot}. Lot placed in Quarantine.`, "success");
       setIsModalOpen(false);
       setNewHold({ lotNumber: "", product: "", units: "", reason: "" });
       await fetchHolds();
     } catch (err) {
-      addToast(err.message || "Could not create hold", "error");
+      addToast(err?.data?.error?.message || err?.response?.data?.message || err.message || "Could not create hold", "error");
     }
   };
 
@@ -254,7 +260,7 @@ export function HoldsPage() {
                 <Button variant="secondary" onClick={() => setIsModalOpen(false)}>
                   Cancel
                 </Button>
-                <Button variant="primary" type="submit">
+                <Button variant="primary" type="submit" disabled={!String(newHold.lotNumber || "").trim() || !String(newHold.reason || "").trim()}>
                   Quarantine Lot
                 </Button>
               </div>

@@ -5,6 +5,7 @@ import { tenants, plants } from "../../db/schema/tenants.js";
 import { eq, and, or, sql, desc, asc, ilike, isNull } from "drizzle-orm";
 import { CreateSkuInput, CreateBomInput } from "./masterData.schema.js";
 import { NotFoundError, BusinessRuleError, ValidationError, ConflictError } from "../../shared/errors/AppError.js";
+import { parsePositiveSpeed } from "../../shared/utils/validationHelpers.js";
 
 const isUuidValue = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.trim());
@@ -923,12 +924,18 @@ export class MasterDataService {
     if (name.length < 2) throw new ValidationError("Production line name is required.");
     const code = String(input.lineCode || input.code || `LINE-${Date.now().toString().slice(-6)}`).trim().toUpperCase();
     const lineType = input.lineType || input.type || "Continuous Flow";
-    let ratedSpeedBPH = Number(input.ratedSpeedBPH);
-    if (!ratedSpeedBPH && input.ratedSpeed) {
-      const parsed = parseInt(String(input.ratedSpeed).replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(parsed) && parsed > 0) ratedSpeedBPH = parsed;
+    let ratedSpeedBPH = 0;
+    let nominalSpeedBpm = 0;
+    if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null && String(input.ratedSpeedBPH).trim() !== "") {
+      ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (BPH)");
+      nominalSpeedBpm = Math.round(ratedSpeedBPH / 60);
+    } else if (input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== "") {
+      ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeed, "Rated speed");
+      nominalSpeedBpm = Math.round(ratedSpeedBPH / 60);
+    } else if (input.nominalSpeedBpm !== undefined && input.nominalSpeedBpm !== null && String(input.nominalSpeedBpm).trim() !== "") {
+      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.nominalSpeedBpm, "Nominal speed (BPM)"));
+      ratedSpeedBPH = nominalSpeedBpm * 60;
     }
-    const nominalSpeedBpm = ratedSpeedBPH ? Math.round(ratedSpeedBPH / 60) : 0;
     const status = input.status || "RUNNING";
 
     // Plant and department must belong to the caller's company (no first-plant fallback).
@@ -1003,11 +1010,12 @@ export class MasterDataService {
     const line = await this.findTenantLineId(tenantId as string, id);
 
     let nominalSpeedBpm: number | null = null;
-    if (input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== "") {
-      const parsed = parseInt(String(input.ratedSpeed).replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(parsed) && parsed >= 0) nominalSpeedBpm = Math.round(parsed / 60);
-    } else if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null) {
-      nominalSpeedBpm = Math.round(Number(input.ratedSpeedBPH) / 60);
+    if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null && String(input.ratedSpeedBPH).trim() !== "") {
+      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (BPH)") / 60);
+    } else if (input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== "") {
+      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeed, "Rated speed") / 60);
+    } else if (input.nominalSpeedBpm !== undefined && input.nominalSpeedBpm !== null && String(input.nominalSpeedBpm).trim() !== "") {
+      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.nominalSpeedBpm, "Nominal speed (BPM)"));
     }
     const newType = input.type || input.lineType || null;
     const plantId = input.plantId ? await this.assertTenantPlant(tenantId as string, input.plantId) : null;
@@ -2375,11 +2383,23 @@ export class MasterDataService {
     const skuCodeVal = input.skuCode || "SKU-5001";
     const skuNameVal = input.skuName || "Citrus Burst Soda";
     const shiftVal = input.shift || "Morning Shift (A)";
-    const targetQty = Number(input.targetQuantity) || 0;
+    const targetQty = input.targetQuantity !== undefined && input.targetQuantity !== null && String(input.targetQuantity).trim() !== ""
+      ? Number(input.targetQuantity)
+      : 0;
+    if (!Number.isFinite(targetQty) || targetQty < 0) {
+      throw new ValidationError("Target quantity must be a non-negative number.");
+    }
     const targetHBVal = input.targetHB || "37,500 Bottles/Hour";
-    const runRate = Number(input.stdRunRate) || 38000;
+    const runRate = input.stdRunRate !== undefined && input.stdRunRate !== null && String(input.stdRunRate).trim() !== ""
+      ? parsePositiveSpeed(input.stdRunRate, "Standard run rate")
+      : 38000;
+    if (input.targetRate !== undefined && input.targetRate !== null && String(input.targetRate).trim() !== "") {
+      parsePositiveSpeed(input.targetRate, "Target rate");
+    }
     const oee = Number(input.oeeTargetPct || input.plannedOEE) || 88.5;
-    const unitsPerHour = Number(input.plannedUnitsPerHour) || (targetQty > 0 ? Math.round(targetQty / 8) : 36000);
+    const unitsPerHour = input.plannedUnitsPerHour !== undefined && input.plannedUnitsPerHour !== null && String(input.plannedUnitsPerHour).trim() !== ""
+      ? parsePositiveSpeed(input.plannedUnitsPerHour, "Planned units per hour")
+      : (targetQty > 0 ? Math.round(targetQty / 8) : 36000);
     const yieldPct = Number(input.plannedYieldPct) || 99.0;
     const coTime = Number(input.changeoverTimeMin) || 20;
     const stat = input.status || "Active";
@@ -2459,11 +2479,23 @@ export class MasterDataService {
       const skuCodeVal = input.skuCode;
       const skuNameVal = input.skuName;
       const shiftVal = input.shift;
-      const targetQty = input.targetQuantity !== undefined ? Number(input.targetQuantity) : null;
+      const targetQty = input.targetQuantity !== undefined && input.targetQuantity !== null && String(input.targetQuantity).trim() !== ""
+        ? Number(input.targetQuantity)
+        : null;
+      if (targetQty !== null && (!Number.isFinite(targetQty) || targetQty < 0)) {
+        throw new ValidationError("Target quantity must be a non-negative number.");
+      }
       const targetHBVal = input.targetHB;
-      const runRate = input.stdRunRate !== undefined ? Number(input.stdRunRate) : null;
+      const runRate = input.stdRunRate !== undefined && input.stdRunRate !== null && String(input.stdRunRate).trim() !== ""
+        ? parsePositiveSpeed(input.stdRunRate, "Standard run rate")
+        : null;
+      if (input.targetRate !== undefined && input.targetRate !== null && String(input.targetRate).trim() !== "") {
+        parsePositiveSpeed(input.targetRate, "Target rate");
+      }
       const oee = input.oeeTargetPct !== undefined ? Number(input.oeeTargetPct) : (input.plannedOEE !== undefined ? Number(input.plannedOEE) : null);
-      const unitsPerHour = input.plannedUnitsPerHour !== undefined ? Number(input.plannedUnitsPerHour) : null;
+      const unitsPerHour = input.plannedUnitsPerHour !== undefined && input.plannedUnitsPerHour !== null && String(input.plannedUnitsPerHour).trim() !== ""
+        ? parsePositiveSpeed(input.plannedUnitsPerHour, "Planned units per hour")
+        : null;
       const yieldPct = input.plannedYieldPct !== undefined ? Number(input.plannedYieldPct) : null;
       const coTime = input.changeoverTimeMin !== undefined ? Number(input.changeoverTimeMin) : null;
       const stat = input.status;
@@ -3972,7 +4004,9 @@ export class MasterDataService {
     const location = input.location ? String(input.location).trim() : null;
     const serialNumber = input.serialNumber ? String(input.serialNumber).trim() : `SN-${assetCode}`;
     const nameplatePower = input.nameplatePower ? String(input.nameplatePower).trim() : null;
-    const ratedSpeed = input.ratedSpeed ? String(input.ratedSpeed).trim() : null;
+    const ratedSpeed = input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== ""
+      ? String(parsePositiveSpeed(input.ratedSpeed, "Rated speed"))
+      : null;
     const warrantyExpiry = input.warrantyExpiry ? String(input.warrantyExpiry).trim() : null;
     const operatingHours = input.operatingHours != null || input.runtimeHours != null ? Number(input.operatingHours ?? input.runtimeHours) : null;
 
@@ -4098,7 +4132,11 @@ export class MasterDataService {
     if (input.location !== undefined) updateData.location = input.location ? String(input.location).trim() : null;
     if (input.serialNumber !== undefined) updateData.serialNumber = input.serialNumber ? String(input.serialNumber).trim() : null;
     if (input.nameplatePower !== undefined) updateData.nameplatePower = input.nameplatePower ? String(input.nameplatePower).trim() : null;
-    if (input.ratedSpeed !== undefined) updateData.ratedSpeed = input.ratedSpeed ? String(input.ratedSpeed).trim() : null;
+    if (input.ratedSpeed !== undefined) {
+      updateData.ratedSpeed = input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== ""
+        ? String(parsePositiveSpeed(input.ratedSpeed, "Rated speed"))
+        : null;
+    }
     if (input.warrantyExpiry !== undefined) updateData.warrantyExpiry = input.warrantyExpiry ? String(input.warrantyExpiry).trim() : null;
     if (input.operatingHours !== undefined || input.runtimeHours !== undefined) {
       const h = input.operatingHours ?? input.runtimeHours;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isEndAfterStart, validateWholeNumberForCountUnit } from "../../shared/utils/validationHelpers.js";
 
 const positiveQty = (field: string) =>
   z.coerce
@@ -38,6 +39,12 @@ const customerOrderBaseSchema = z.object({
 });
 
 export const createCustomerOrderSchema = customerOrderBaseSchema
+  .superRefine((data, ctx) => {
+    const check = validateWholeNumberForCountUnit(data.quantity, data.uom || data.unit, "Quantity");
+    if (!check.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+    }
+  })
   .refine((data) => Boolean((data.customer || data.customerName || "").trim()), {
     message: "customer or customerName is required",
   })
@@ -67,6 +74,11 @@ export const updateCustomerOrderSchema = z.object({
   notes: z.string().optional(),
   plantId: z.string().optional(),
   status: z.string().optional(),
+}).superRefine((data, ctx) => {
+  const check = validateWholeNumberForCountUnit(data.quantity, data.uom || data.unit, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type UpdateCustomerOrderInput = z.infer<typeof updateCustomerOrderSchema>;
@@ -154,6 +166,9 @@ export const createPromotionSchema = z.object({
   endDate: z.string().optional(),
   channel: z.string().optional(),
   status: z.string().default("ACTIVE"),
+}).refine((data) => isEndAfterStart(data.startDate, data.endDate), {
+  message: "End date must be after start date.",
+  path: ["endDate"],
 });
 
 export type CreatePromotionInput = z.infer<typeof createPromotionSchema>;
@@ -170,6 +185,9 @@ export const updatePromotionSchema = z.object({
   incrementalUnits: z.coerce.number().optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
+}).refine((data) => isEndAfterStart(data.startDate, data.endDate), {
+  message: "End date must be after start date.",
+  path: ["endDate"],
 });
 
 export type UpdatePromotionInput = z.infer<typeof updatePromotionSchema>;
@@ -189,7 +207,8 @@ export const createApsScheduleSchema = z.object({
   endTime: z.string().optional(),
   quantity: positiveQty("Quantity").optional(),
   targetQuantity: positiveQty("Target Quantity").optional(),
-  runRate: nonNegativeQty("Run Rate").optional(),
+  uom: z.string().optional(),
+  runRate: positiveQty("Run Rate").optional(),
   changeoverMinutes: nonNegativeQty("Changeover Minutes").default(30),
   cipRequired: z.boolean().default(false),
   workingDays: z.coerce.number().int().min(1).max(31).default(5),
@@ -200,6 +219,18 @@ export const createApsScheduleSchema = z.object({
   overrideReason: z.string().optional(),
   status: z.string().optional(),
   notes: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (!isEndAfterStart(data.startTime, data.endTime)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["endTime"],
+      message: "End time must be after start time.",
+    });
+  }
+  const check = validateWholeNumberForCountUnit(data.quantity ?? data.targetQuantity, data.uom, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type CreateApsScheduleInput = z.infer<typeof createApsScheduleSchema>;
@@ -214,6 +245,7 @@ export const updateApsScheduleSchema = z.object({
   endTime: z.string().optional(),
   quantity: positiveQty("Quantity").optional(),
   targetQuantity: positiveQty("Target Quantity").optional(),
+  uom: z.string().optional(),
   changeoverMinutes: nonNegativeQty("Changeover Minutes").optional(),
   cipRequired: z.boolean().optional(),
   workingDays: z.coerce.number().int().min(1).max(31).optional(),
@@ -224,11 +256,23 @@ export const updateApsScheduleSchema = z.object({
   overrideReason: z.string().optional(),
   status: z.string().optional(),
   notes: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (!isEndAfterStart(data.startTime, data.endTime)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["endTime"],
+      message: "End time must be after start time.",
+    });
+  }
+  const check = validateWholeNumberForCountUnit(data.quantity ?? data.targetQuantity, data.uom, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type UpdateApsScheduleInput = z.infer<typeof updateApsScheduleSchema>;
 
-export const createPromotionCampaignSchema = z.object({
+const createPromotionCampaignBaseSchema = z.object({
   name: z.string().min(2),
   skuId: z.string().min(1),
   upliftPercent: z.coerce.number().min(0),
@@ -240,7 +284,24 @@ export const createPromotionCampaignSchema = z.object({
   status: z.string().optional(),
 });
 
+export const createPromotionCampaignSchema = createPromotionCampaignBaseSchema.refine(
+  (data) => isEndAfterStart(data.startDate, data.endDate),
+  {
+    message: "End date must be after start date.",
+    path: ["endDate"],
+  }
+);
+
+export const updatePromotionCampaignSchema = createPromotionCampaignBaseSchema.partial().refine(
+  (data) => isEndAfterStart(data.startDate, data.endDate),
+  {
+    message: "End date must be after start date.",
+    path: ["endDate"],
+  }
+);
+
 export type CreatePromotionCampaignInput = z.infer<typeof createPromotionCampaignSchema>;
+export type UpdatePromotionCampaignInput = z.infer<typeof updatePromotionCampaignSchema>;
 
 export const rescheduleApsScheduleSchema = z.object({
   scheduleId: z.string().optional(),
@@ -250,6 +311,7 @@ export const rescheduleApsScheduleSchema = z.object({
   endTime: z.string().optional(),
   quantity: positiveQty("Quantity").optional(),
   targetQuantity: positiveQty("Target Quantity").optional(),
+  uom: z.string().optional(),
   workingDays: z.coerce.number().int().min(1).max(31).optional(),
   shiftsPerDay: z.coerce.number().int().min(1).max(4).optional(),
   materialShortageOverride: z.boolean().optional(),
@@ -257,6 +319,18 @@ export const rescheduleApsScheduleSchema = z.object({
   overrideRole: z.string().optional(),
   overrideReason: z.string().optional(),
   reason: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (!isEndAfterStart(data.startTime, data.endTime)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["endTime"],
+      message: "End time must be after start time.",
+    });
+  }
+  const check = validateWholeNumberForCountUnit(data.quantity ?? data.targetQuantity, data.uom, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type RescheduleApsScheduleInput = z.infer<typeof rescheduleApsScheduleSchema>;
@@ -329,6 +403,11 @@ export const createPurchaseRequisitionSchema = z.object({
   vendorName: z.string().optional(),
   notes: z.string().optional(),
   plantId: z.string().optional(),
+}).superRefine((data, ctx) => {
+  const check = validateWholeNumberForCountUnit(data.quantity, data.uom || data.unit, "Requisition Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type CreatePurchaseRequisitionInput = z.infer<typeof createPurchaseRequisitionSchema>;
@@ -415,6 +494,15 @@ export const createShipmentSchema = z.object({
   dockDoor: z.string().optional(),
   plantId: z.string().optional(),
   status: z.string().default("Booked"),
+}).superRefine((data, ctx) => {
+  const qtyCheck = validateWholeNumberForCountUnit(data.quantity, data.uom || data.unit, "Shipment Quantity");
+  if (!qtyCheck.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: qtyCheck.message! });
+  }
+  const palletCheck = validateWholeNumberForCountUnit(data.pallets, "Pallets", "Pallets");
+  if (!palletCheck.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["pallets"], message: palletCheck.message! });
+  }
 });
 
 export type CreateShipmentInput = z.infer<typeof createShipmentSchema>;

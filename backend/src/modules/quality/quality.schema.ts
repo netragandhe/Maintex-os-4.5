@@ -53,10 +53,10 @@ export const qaBatchReleaseSchema = z.object({
 export type QaBatchReleaseInput = z.infer<typeof qaBatchReleaseSchema>;
 
 export const createQualityHoldSchema = z.object({
-  lotNumber: z.string().min(2),
-  batchId: z.string().optional(),
-  reason: z.string().min(2),
-  severity: z.string().default("HIGH"),
+  lotNumber: z.string().trim().min(2, "Lot number is required."),
+  batchId: z.string().trim().optional(),
+  reason: z.string().trim().min(2, "Hold reason is required."),
+  severity: z.string().trim().default("HIGH"),
 });
 
 export type CreateQualityHoldInput = z.infer<typeof createQualityHoldSchema>;

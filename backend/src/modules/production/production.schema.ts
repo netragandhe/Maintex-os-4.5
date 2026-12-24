@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isEndAfterStart, validateWholeNumberForCountUnit } from "../../shared/utils/validationHelpers.js";
 
 export const orderTypeEnum = z.enum(["PROCESSING", "PACKAGING"]);
 export const orderStatusEnum = z.enum([
@@ -58,14 +59,19 @@ export const createProductionOrderSchema = z.object({
     return "NORMAL";
   }, z.enum(["URGENT", "NORMAL", "LOW"])).default("NORMAL"),
   notes: z.string().optional().nullable(),
-}).refine((data) => {
-  if (data.plannedStart && data.plannedEnd) {
-    return new Date(data.plannedEnd).getTime() > new Date(data.plannedStart).getTime();
+}).superRefine((data, ctx) => {
+  if (!isEndAfterStart(data.plannedStart, data.plannedEnd)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["plannedEnd"],
+      message: "planned_end must be greater than planned_start",
+    });
   }
-  return true;
-}, {
-  message: "planned_end must be greater than planned_start",
-  path: ["plannedEnd"],
+  const qty = data.quantity ?? data.targetQuantity ?? data.plannedQuantity;
+  const check = validateWholeNumberForCountUnit(qty, data.uom, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 }).transform((data) => {
   const now = new Date();
   const start = data.plannedStart ? new Date(data.plannedStart) : now;
@@ -121,14 +127,26 @@ export const updateProductionOrderSchema = z.object({
   actualEnd: z.string().optional().nullable(),
   priority: z.enum(["URGENT", "NORMAL", "LOW"]).optional(),
   notes: z.string().optional().nullable(),
-}).refine((data) => {
-  if (data.plannedStart && data.plannedEnd) {
-    return new Date(data.plannedEnd).getTime() > new Date(data.plannedStart).getTime();
+}).superRefine((data, ctx) => {
+  if (!isEndAfterStart(data.plannedStart, data.plannedEnd)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["plannedEnd"],
+      message: "planned_end must be greater than planned_start",
+    });
   }
-  return true;
-}, {
-  message: "planned_end must be greater than planned_start",
-  path: ["plannedEnd"],
+  if (!isEndAfterStart(data.actualStart, data.actualEnd)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["actualEnd"],
+      message: "actual_end must be greater than actual_start",
+    });
+  }
+  const qty = data.quantity ?? data.targetQuantity;
+  const check = validateWholeNumberForCountUnit(qty, data.uom, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type UpdateProductionOrderInput = z.infer<typeof updateProductionOrderSchema>;
@@ -208,7 +226,12 @@ export const recordRawMaterialConsumptionSchema = z.preprocess((val: any) => {
   plantId: z.string().uuid("A valid plant_id (UUID) is required").optional().nullable(),
   consumedAt: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
-}));
+})).superRefine((data, ctx) => {
+  const check = validateWholeNumberForCountUnit(data.quantity, data.uom, "Actual consumed quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
+});
 
 export type RecordRawMaterialConsumptionInput = z.infer<typeof recordRawMaterialConsumptionSchema>;
 
@@ -273,7 +296,12 @@ export const recordScrapLossSchema = z.preprocess((val: any) => {
   recordedAt: z.string().optional().nullable(),
   companyId: z.string().uuid().optional().nullable(),
   plantId: z.string().uuid().optional().nullable(),
-}));
+})).superRefine((data, ctx) => {
+  const check = validateWholeNumberForCountUnit(data.quantity, data.uom, "Loss quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
+});
 
 export type RecordScrapLossInput = z.infer<typeof recordScrapLossSchema>;
 

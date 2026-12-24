@@ -325,7 +325,14 @@ export function BreakdownList() {
       return;
     }
 
-    addToast(`Breakdown ${newBD?.id || "reported"} saved in database! Line halted.`, "warning");
+    const sev = String(newForm.severity || "").toUpperCase();
+    const isCritical = sev.includes("CRITICAL") || sev.includes("P1");
+    addToast(
+      isCritical
+        ? `Breakdown ${newBD?.id || "reported"} saved in database! Line halted.`
+        : `Breakdown ${newBD?.id || "reported"} saved in database! Breakdown logged – line running.`,
+      isCritical ? "warning" : "info"
+    );
     setIsReportModalOpen(false);
   };
 

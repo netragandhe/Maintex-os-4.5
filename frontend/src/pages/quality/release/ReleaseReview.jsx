@@ -92,10 +92,16 @@ export function ReleaseReview() {
   };
 
   const handleBlock = async () => {
+    const batchRef = releaseBatch || (batchInfo.id && batchInfo.id !== "None Selected" ? batchInfo.id : "");
+    const lotRef = String(itemData.lotNumber || batchInfo.lotNumber || batchRef || "").trim();
+    if (!lotRef) {
+      addToast("No lot or batch number available to place on hold.", "error");
+      return;
+    }
     try {
       await qualityService.placeHold({
-        batchId: releaseBatch,
-        lotNumber: itemData.lotNumber || batchInfo.lotNumber || "",
+        batchId: batchRef || undefined,
+        lotNumber: lotRef,
         reason: "Blocked by QA during Release Review",
         severity: "HIGH"
       });
@@ -104,7 +110,8 @@ export function ReleaseReview() {
       addToast(`Batch ${batchInfo.id} BLOCKED. Placed on Quarantine Hold.`, "warning");
     } catch (err) {
       console.error(err);
-      addToast(`Failed to place batch ${batchInfo.id} on hold.`, "error");
+      const errMsg = err?.data?.error?.message || err?.response?.data?.message || err?.message || `Failed to place batch ${batchInfo.id} on hold.`;
+      addToast(errMsg, "error");
     }
   };
 

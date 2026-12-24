@@ -194,10 +194,34 @@ export function LinesPage() {
     type: "Bottling"
   });
 
+  const validateRatedSpeed = (val) => {
+    const str = String(val ?? "").trim();
+    if (!str) return "";
+    const cleaned = str
+      .replace(/,/g, "")
+      .replace(/\s*(bph|bpm|upm|uph|units?\/hr|units?\/h|units?\/min|bottles?\/hour|bottles?\/hr|bottles?\/min|cases?\/hr|packs?\/hr|packs?\/min|\/hr|\/min|\/h|\/m)\s*$/i, "")
+      .trim();
+    if (!/^-?\d+(\.\d+)?$/.test(cleaned)) {
+      return "Rated speed must be a valid positive number (e.g. 36,000 BPH).";
+    }
+    const num = Number(cleaned);
+    if (!Number.isFinite(num) || num <= 0) {
+      return "Rated speed must be greater than 0.";
+    }
+    return "";
+  };
+
+  const newLineSpeedError = validateRatedSpeed(newLine.ratedSpeed);
+  const editLineSpeedError = editingLine ? validateRatedSpeed(editingLine.ratedSpeed) : "";
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     if (!newLine.name.trim() || !newLine.lineCode.trim()) {
       addToast("Please provide line name and code.", "warning");
+      return;
+    }
+    if (newLineSpeedError) {
+      addToast(newLineSpeedError, "error");
       return;
     }
 
@@ -223,6 +247,10 @@ export function LinesPage() {
     e.preventDefault();
     if (!editingLine.name.trim()) {
       addToast("Please provide line name.", "warning");
+      return;
+    }
+    if (editLineSpeedError) {
+      addToast(editLineSpeedError, "error");
       return;
     }
 
@@ -590,8 +618,13 @@ export function LinesPage() {
                   value={newLine.ratedSpeed}
                   onChange={(e) => setNewLine({ ...newLine, ratedSpeed: e.target.value })}
                   className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
+                  style={{ backgroundColor: "#FFFFFF", borderColor: newLineSpeedError ? "#DC2626" : undefined }}
                 />
+                {newLineSpeedError && (
+                  <div style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px", fontWeight: 600 }}>
+                    {newLineSpeedError}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -617,7 +650,7 @@ export function LinesPage() {
                 >
                   Cancel
                 </Button>
-                <Button variant="primary" type="submit">
+                <Button variant="primary" type="submit" disabled={Boolean(newLineSpeedError)}>
                   Save Line
                 </Button>
               </div>
@@ -683,8 +716,13 @@ export function LinesPage() {
                     placeholder="e.g. 38,000 BPH"
                     onChange={(e) => setEditingLine({ ...editingLine, ratedSpeed: e.target.value })}
                     className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
+                    style={{ backgroundColor: "#FFFFFF", borderColor: editLineSpeedError ? "#DC2626" : undefined }}
                   />
+                  {editLineSpeedError && (
+                    <div style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px", fontWeight: 600 }}>
+                      {editLineSpeedError}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="form-label">Format Type</label>
@@ -703,7 +741,7 @@ export function LinesPage() {
                 <Button variant="secondary" onClick={() => setEditingLine(null)}>
                   Cancel
                 </Button>
-                <Button variant="primary" type="submit">
+                <Button variant="primary" type="submit" disabled={Boolean(editLineSpeedError)}>
                   Update Line
                 </Button>
               </div>

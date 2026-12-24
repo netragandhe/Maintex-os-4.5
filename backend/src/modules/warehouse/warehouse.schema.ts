@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateWholeNumberForCountUnit } from "../../shared/utils/validationHelpers.js";
 
 export const createLotSchema = z.object({
   skuId: z.string().uuid(),
@@ -10,6 +11,11 @@ export const createLotSchema = z.object({
   uom: z.string().default("Units"),
   locationBinId: z.string().uuid().optional(),
   expiryDate: z.string().optional(),
+}).superRefine((data, ctx) => {
+  const check = validateWholeNumberForCountUnit(data.initialQuantity, data.uom, "Initial quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["initialQuantity"], message: check.message! });
+  }
 });
 
 export type CreateLotInput = z.infer<typeof createLotSchema>;
@@ -28,6 +34,11 @@ export const createTransactionSchema = z.object({
   referenceType: z.string().optional(),
   referenceId: z.string().optional(),
   notes: z.string().optional(),
+}).superRefine((data, ctx) => {
+  const check = validateWholeNumberForCountUnit(data.quantity, data.uom, "Quantity");
+  if (!check.valid) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["quantity"], message: check.message! });
+  }
 });
 
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;

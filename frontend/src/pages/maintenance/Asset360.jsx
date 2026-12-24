@@ -1055,7 +1055,15 @@ export function Asset360() {
               <div style={{ padding: "14px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)" }}>
                 <span style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 600 }}>Operational State</span>
                 <div style={{ fontSize: "18px", fontWeight: 800, color: asset.status === "Operational" ? "#10B981" : "#EF4444", marginTop: "4px" }}>
-                  {asset.status === "Operational" ? "RUNNING (Steady)" : asset.status === "Breakdown" ? "HALTED (Breakdown)" : asset.status}
+                  {asset.status === "Operational"
+                    ? "RUNNING (Steady)"
+                    : asset.status === "Breakdown"
+                      ? (linkedBDs.some((b) => {
+                          const st = String(b.status || "").toUpperCase();
+                          const sv = String(b.severity || "").toUpperCase();
+                          return st !== "CLOSED" && st !== "RESOLVED" && (sv.includes("CRITICAL") || sv.includes("P1"));
+                        }) ? "HALTED (Critical Breakdown)" : "BREAKDOWN (Active Issue)")
+                      : asset.status}
                 </div>
                 <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Condition monitoring active</span>
               </div>

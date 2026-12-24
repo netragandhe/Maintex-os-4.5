@@ -723,7 +723,8 @@ export class QualityService {
               reason: reasonMsg,
               severity: "CRITICAL",
             } as any,
-            signer.id
+            signer.id,
+            { skipLotCheck: true }
           );
         }
 
@@ -1302,14 +1303,27 @@ export class QualityService {
     }));
   }
 
-  async createQualityHold(tenantId: string, plantId: string, input: CreateQualityHoldInput, userId: string) {
+  async createQualityHold(
+    tenantId: string,
+    plantId: string,
+    input: CreateQualityHoldInput,
+    userId: string,
+    options?: { skipLotCheck?: boolean }
+  ) {
     if (!isValidUuid(tenantId)) throw new ValidationError("Organization context is required.");
+    const lotNumber = String(input.lotNumber || "").trim();
+    const reason = String(input.reason || "").trim();
+    const rawBatchId = String(input.batchId || "").trim();
+    const severity = String(input.severity || "HIGH").trim() || "HIGH";
+    if (lotNumber.length < 2) throw new ValidationError("Lot number is required.");
+    if (reason.length < 2) throw new ValidationError("Hold reason is required.");
+
     let resolvedBatchId: string | null = null;
     let resolvedBatchNumber: string = String((input as any).batchNumber || "").trim();
-    if (input.batchId) {
-      if (isValidUuid(input.batchId)) {
+    if (rawBatchId) {
+      if (isValidUuid(rawBatchId)) {
         const [ownBatch] = await db.select({ id: batches.id, batchNumber: batches.batchNumber }).from(batches)
-          .where(and(eq(batches.tenantId, tenantId), eq(batches.id, input.batchId))).limit(1);
+          .where(and(eq(batches.tenantId, tenantId), eq(batches.id, rawBatchId))).limit(1);
         if (!ownBatch) throw new NotFoundError("Batch", "Batch was not found for this company.");
         resolvedBatchId = ownBatch.id;
         resolvedBatchNumber = resolvedBatchNumber || ownBatch.batchNumber;
@@ -1317,12 +1331,24 @@ export class QualityService {
         const [foundBatch] = await db
           .select()
           .from(batches)
-          .where(isValidUuid(tenantId) ? and(eq(batches.tenantId, tenantId), eq(batches.batchNumber, input.batchId)) : sql`false`)
+          .where(and(eq(batches.tenantId, tenantId), eq(batches.batchNumber, rawBatchId)))
           .limit(1);
-        if (foundBatch) {
-          resolvedBatchId = foundBatch.id;
-          resolvedBatchNumber = resolvedBatchNumber || foundBatch.batchNumber;
-        }
+        if (!foundBatch) throw new NotFoundError("Batch", `Batch "${rawBatchId}" was not found for this company.`);
+        resolvedBatchId = foundBatch.id;
+        resolvedBatchNumber = resolvedBatchNumber || foundBatch.batchNumber;
+      }
+    }
+
+    if (!options?.skipLotCheck && !resolvedBatchId) {
+      const lotCheck = await pool.query(
+        `SELECT 1 FROM public.inventory_lots WHERE tenant_id = $1 AND (lot_number = $2 OR supplier_lot_number = $2)
+         UNION ALL SELECT 1 FROM public.batches WHERE tenant_id = $1 AND batch_number = $2
+         UNION ALL SELECT 1 FROM public.finished_goods WHERE tenant_id = $1 AND (batch_number = $2 OR finished_lot = $2)
+         LIMIT 1`,
+        [tenantId, lotNumber]
+      );
+      if (!lotCheck.rows.length) {
+        throw new NotFoundError("Lot / Batch", `"${lotNumber}" was not found for this company.`);
       }
     }
 
@@ -1342,12 +1368,12 @@ export class QualityService {
     }
 
     const holdId = (input as any).holdId || `BLK-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const displayBatch = resolvedBatchNumber || (!isValidUuid(input.batchId || "") ? (input.batchId || "") : "") || input.lotNumber || "";
+    const displayBatch = resolvedBatchNumber || (!isValidUuid(rawBatchId) ? rawBatchId : "") || lotNumber;
 
     // Update qa_release_queue status in DB if this batch was pending release
-    if (displayBatch || input.batchId) {
+    if (displayBatch || rawBatchId) {
       try {
-        const queueRefs = [displayBatch, input.batchId, input.lotNumber].filter(Boolean) as string[];
+        const queueRefs = [displayBatch, rawBatchId, lotNumber].filter(Boolean) as string[];
         if (queueRefs.length > 0) {
           await db
             .update(qaReleaseQueue)
@@ -1369,11 +1395,11 @@ export class QualityService {
         tenantId: isValidUuid(tenantId) ? tenantId : null,
         plantId: isValidUuid(plantId) ? plantId : null,
         holdId: holdId,
-        lotNumber: input.lotNumber || displayBatch || "",
+        lotNumber,
         batch: displayBatch,
         batchId: resolvedBatchId,
-        reason: input.reason,
-        severity: input.severity || "HIGH",
+        reason,
+        severity,
         status: "ACTIVE_HOLD",
         holdBy: resolvedHoldBy,
         heldByName,
@@ -1385,21 +1411,21 @@ export class QualityService {
       lotNumber: hold.lotNumber,
       batchNumber: hold.batch || "",
       holdStatus: "HOLD",
-      reason: input.reason,
+      reason,
     });
 
     await this.appendQaAudit(tenantId, plantId, {
       userName: heldByName || resolvedHoldBy || "QA Officer",
-      actionText: `Placed Quarantine Hold ${hold.holdId || hold.id} on ${hold.batch || hold.lotNumber} (${input.reason})`,
+      actionText: `Placed Quarantine Hold ${hold.holdId || hold.id} on ${hold.batch || hold.lotNumber} (${reason})`,
       entityType: "HOLD",
       entityId: hold.holdId || hold.batch || hold.lotNumber,
     });
 
     await this.pushQaAlert(tenantId, plantId, {
       title: `Quality Hold Placed — ${hold.batch || hold.lotNumber}`,
-      msg: `${input.reason} (Severity: ${input.severity || "HIGH"}). Lot locked from Warehouse dispatch.`,
+      msg: `${reason} (Severity: ${severity}). Lot locked from Warehouse dispatch.`,
       path: "/quality/events/holds",
-      severity: input.severity === "CRITICAL" ? "CRITICAL" : "WARNING",
+      severity: severity === "CRITICAL" ? "CRITICAL" : "WARNING",
       targetRole: "WAREHOUSE",
       linkUrl: "/warehouse/inventory/lots",
     });
@@ -2880,7 +2906,8 @@ export class QualityService {
                   reason: failReason,
                   severity: "HIGH",
                 } as any,
-                userId
+                userId,
+                { skipLotCheck: true }
               ).catch(() => null)
             : null;
 

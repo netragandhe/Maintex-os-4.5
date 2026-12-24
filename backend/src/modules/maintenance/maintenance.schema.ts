@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isEndOnOrAfterStart } from "../../shared/utils/validationHelpers.js";
 
 export const createWorkOrderSchema = z.object({
   assetId: z.string().optional(),
@@ -38,7 +39,13 @@ export const createWorkOrderSchema = z.object({
   estimatedHours: z.coerce.number().default(2.0),
   scheduledDate: z.string().optional().nullable(),
   dueDate: z.string().optional().nullable(),
-});
+}).refine(
+  (data) => isEndOnOrAfterStart(data.scheduledDate, data.dueDate),
+  {
+    message: "Due date cannot be earlier than scheduled date.",
+    path: ["dueDate"],
+  }
+);
 
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
 

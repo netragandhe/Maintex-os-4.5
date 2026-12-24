@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isEndAfterStart } from "../../shared/utils/validationHelpers.js";
 
 export const createSkuSchema = z.object({
   name: z.string({ required_error: "SKU name is required" }).min(2, "SKU name must be at least 2 characters"),
@@ -67,7 +68,7 @@ export const routingStepSchema = z.object({
   instructions: z.string().optional().nullable(),
 });
 
-export const createRoutingSchema = z.object({
+const createRoutingBaseSchema = z.object({
   routingCode: z.string().optional().nullable(),
   skuId: z.string().optional().nullable(),
   lineId: z.string().optional().nullable(),
@@ -75,8 +76,8 @@ export const createRoutingSchema = z.object({
   revision: z.string().default("R1"),
   approvalStatus: z.string().default("Approved"),
   status: z.string().default("Active"),
-  stdRunRateBph: z.coerce.number().default(12000),
-  setupDurationMin: z.coerce.number().default(45),
+  stdRunRateBph: z.coerce.number().positive("Standard run rate must be greater than 0").default(12000),
+  setupDurationMin: z.coerce.number().min(0, "Setup duration cannot be negative").default(45),
   expectedYieldPct: z.coerce.number().default(98.50),
   effectiveFrom: z.string().optional().nullable(),
   effectiveTo: z.string().optional().nullable(),
@@ -84,7 +85,21 @@ export const createRoutingSchema = z.object({
   steps: z.array(routingStepSchema).optional().default([]),
 });
 
-export const updateRoutingSchema = createRoutingSchema.partial();
+export const createRoutingSchema = createRoutingBaseSchema.refine(
+  (data) => isEndAfterStart(data.effectiveFrom, data.effectiveTo),
+  {
+    message: "Effective To date must be after Effective From date.",
+    path: ["effectiveTo"],
+  }
+);
+
+export const updateRoutingSchema = createRoutingBaseSchema.partial().refine(
+  (data) => isEndAfterStart(data.effectiveFrom, data.effectiveTo),
+  {
+    message: "Effective To date must be after Effective From date.",
+    path: ["effectiveTo"],
+  }
+);
 
 export type CreateRoutingInput = z.infer<typeof createRoutingSchema>;
 export type UpdateRoutingInput = z.infer<typeof updateRoutingSchema>;

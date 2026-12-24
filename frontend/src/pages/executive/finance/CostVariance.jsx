@@ -20,9 +20,9 @@ export function CostVariance() {
   const [lastValidation, setLastValidation] = useState(null);
 
   const [varianceStats, setVarianceStats] = useState({
-    totalCostVariance: "$0",
-    materialYieldVariance: "$0",
-    labourVariance: "$0"
+    totalCostVariance: "—",
+    materialYieldVariance: "—",
+    labourVariance: "—"
   });
 
   const [varianceData, setVarianceData] = useState([]);
@@ -48,10 +48,11 @@ export function CostVariance() {
     try {
       const res = await executiveService.getCostVariance();
       if (res && res.data) {
+        const formatOrDash = (val) => (val !== null && val !== undefined && val !== "" ? val : "—");
         setVarianceStats({
-          totalCostVariance: res.data.totalCostVariance || "+$12,800",
-          materialYieldVariance: res.data.materialYieldVariance || "+$5,200",
-          labourVariance: res.data.labourVariance || "+$8,500"
+          totalCostVariance: formatOrDash(res.data.totalCostVariance),
+          materialYieldVariance: formatOrDash(res.data.materialYieldVariance),
+          labourVariance: formatOrDash(res.data.labourVariance)
         });
         if (res.data.breakdown && res.data.breakdown.length > 0) {
           setVarianceData(res.data.breakdown);
@@ -262,11 +263,16 @@ export function CostVariance() {
                 FINANCIAL RECONCILIATION SUMMARY
               </div>
               <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
-                Total Net Variance: <span style={{ color: "#DC2626", fontFamily: "var(--font-mono)" }}>+$12,800</span>
+                Total Net Variance: <span style={{ color: "#DC2626", fontFamily: "var(--font-mono)" }}>{varianceStats.totalCostVariance}</span>
               </div>
             </div>
             <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              Departments Over Limit: <strong style={{ color: "#DC2626" }}>3 of 4</strong>
+              Departments Over Limit:{" "}
+              <strong style={{ color: "#DC2626" }}>
+                {varianceData.length > 0
+                  ? `${varianceData.filter((item) => String(item?.variance || "").startsWith("+")).length} of ${varianceData.length}`
+                  : "—"}
+              </strong>
             </div>
           </div>
 

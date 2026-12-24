@@ -12,6 +12,7 @@ import {
   updateApsScheduleSchema,
   rescheduleApsScheduleSchema,
   createPromotionCampaignSchema,
+  updatePromotionCampaignSchema,
   createShipmentSchema,
   updateShipmentStatusSchema,
   updateMrpRequirementSchema,
@@ -283,7 +284,7 @@ export class PlanningController {
 
   async updatePromotionCampaign(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const { id } = request.params;
-    const input = createPromotionCampaignSchema.partial().parse(request.body);
+    const input = updatePromotionCampaignSchema.parse(request.body);
     const data = await planningService.updatePromotionCampaign(request.user.tenantId, id, input);
     return reply.send(formatSuccess(data, "Promotion campaign updated in database"));
   }

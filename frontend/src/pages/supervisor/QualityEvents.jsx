@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useQuality } from "../../context/QualityContext";
-import { useProduction } from "../../context/ProductionContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
+import qualityService from "../../services/qualityService";
 import { Card } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
@@ -10,67 +10,167 @@ import {
   ShieldCheck,
   ClipboardList,
   AlertTriangle,
-  Layers,
   User,
   Clock,
   Plus,
-  Activity,
   CheckCircle2,
-  AlertOctagon
+  Lock
 } from "lucide-react";
 
+function formatSpecLimits(spec) {
+  if (!spec) return "—";
+  const min = spec.minTolerance ?? spec.min;
+  const max = spec.maxTolerance ?? spec.max;
+  const uom = spec.uom ? ` ${spec.uom}` : "";
+  if (min !== null && min !== undefined && min !== "" && max !== null && max !== undefined && max !== "") {
+    return `${Number(min)} – ${Number(max)}${uom}`;
+  }
+  if (min !== null && min !== undefined && min !== "") return `≥ ${Number(min)}${uom}`;
+  if (max !== null && max !== undefined && max !== "") return `≤ ${Number(max)}${uom}`;
+  if (spec.targetValue !== null && spec.targetValue !== undefined && spec.targetValue !== "") {
+    return `Target ${Number(spec.targetValue)}${uom}`;
+  }
+  return "Limits not configured";
+}
+
 export function QualityEvents() {
-  const { qualityChecks, addQualityCheck, deviations } = useQuality();
-  const { batches = [] } = useProduction() || {};
+  const { qualityChecks = [], deviations = [], syncWithBackend } = useQuality() || {};
   const { currentRole } = useRole() || {};
   const { addToast } = useApp();
-  const currentUserName = currentRole?.user?.name || "—";
+  const currentUserName = currentRole?.user?.name || currentRole?.user?.email || "—";
 
   const [activeTab, setActiveTab] = useState("logs"); // "logs" | "holds" | "log-new"
-  
-  // Form State
-  const [batchId, setBatchId] = useState("");
-  const [checkType, setCheckType] = useState("In-Process CCP Inspection");
-  const [samplePoint, setSamplePoint] = useState("Fill Head #6 Discharge Conveyor");
-  const [status, setStatus] = useState("PASS");
-  const [brix, setBrix] = useState("11.9");
-  const [pH, setPh] = useState("3.72");
-  const [temp, setTemp] = useState("90.5");
+
+  // CCP context from GET /quality/ccp/context
+  const [ccpSpecs, setCcpSpecs] = useState([]);
+  const [ctxBatches, setCtxBatches] = useState([]);
+  const [contextLoading, setContextLoading] = useState(false);
+
+  // Form State (empty defaults — no sample readings)
+  const [selectedSpecId, setSelectedSpecId] = useState("");
+  const [selectedBatchId, setSelectedBatchId] = useState("");
+  const [actualValue, setActualValue] = useState("");
+  const [signaturePin, setSignaturePin] = useState("");
   const [notes, setNotes] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [lastResult, setLastResult] = useState(null);
+
+  const selectedSpec = ccpSpecs.find((s) => String(s.id) === String(selectedSpecId)) || null;
+  const selectedBatch = ctxBatches.find((b) => String(b.id) === String(selectedBatchId)) || null;
+
+  const loadCcpContext = useCallback(async () => {
+    setContextLoading(true);
+    try {
+      const res = await qualityService.getCcpContext();
+      const ctx = res?.specs ? res : (res?.data?.specs ? res.data : res?.data || {});
+      const specsList = Array.isArray(ctx?.specs) ? ctx.specs : [];
+      const batchesList = Array.isArray(ctx?.batches) ? ctx.batches : [];
+      setCcpSpecs(specsList);
+      setCtxBatches(batchesList);
+      setSelectedSpecId((prev) =>
+        prev && specsList.some((s) => String(s.id) === String(prev))
+          ? prev
+          : (specsList[0]?.id ? String(specsList[0].id) : "")
+      );
+      setSelectedBatchId((prev) =>
+        prev && batchesList.some((b) => String(b.id) === String(prev))
+          ? prev
+          : (batchesList[0]?.id ? String(batchesList[0].id) : "")
+      );
+    } catch (err) {
+      console.warn("CCP context fetch error:", err.message);
+      setCcpSpecs([]);
+      setCtxBatches([]);
+    } finally {
+      setContextLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCcpContext();
+  }, [loadCcpContext]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    const check = {
-      orderId: "",
-      batchId,
-      productName: "",
-      checkType,
-      samplePoint,
-      status,
-      inspector: currentUserName,
-      parameters: [
-        { name: "Brix Sugar Content", target: "11.8 ± 0.3 °Bx", actual: `${brix} °Bx`, status: status === "PASS" ? "PASS" : "FAIL" },
-        { name: "pH Value", target: "3.65 - 3.85 pH", actual: `${pH} pH`, status: status === "PASS" ? "PASS" : "FAIL" },
-        { name: "Pasteurization Temp", target: "88.0°C - 92.0°C", actual: `${temp}°C`, status: status === "PASS" ? "PASS" : "FAIL" }
-      ],
-      notes: notes || ""
-    };
-
-    try {
-      // One saved CCP record per measured parameter, so each reading is checked against its own limits.
-      for (const p of check.parameters) {
-        await addQualityCheck({ ...check, parameters: [p], ccpName: p.name });
-      }
-    } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || "Failed to log the quality event.", "error");
+    if (!selectedSpec) {
+      addToast("Select a CCP specification first.", "warning");
       return;
     }
-    addToast(`Logged Quality Event ${checkType} for batch ${batchId}.`, "success");
-    
-    // Reset form
-    setNotes("");
-    setActiveTab("logs");
+    if (!selectedBatch) {
+      addToast("Select a production batch.", "warning");
+      return;
+    }
+
+    const trimmedVal = String(actualValue || "").trim();
+    const numericVal = Number(trimmedVal);
+    if (!trimmedVal || !/^-?\d+(\.\d+)?$/.test(trimmedVal) || !Number.isFinite(numericVal)) {
+      addToast("Please enter a valid numeric sensor reading.", "error");
+      return;
+    }
+
+    const cleanPin = String(signaturePin || "").trim();
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      addToast("Enter your 4-6 digit electronic signature PIN.", "warning");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setLastResult(null);
+    try {
+      const res = await qualityService.submitCCPCheck({
+        specId: selectedSpec.id,
+        ccpCode: selectedSpec.specId || selectedSpec.parameter,
+        ccpName: selectedSpec.parameterName || selectedSpec.parameter,
+        actualValue: numericVal,
+        uom: selectedSpec.uom || undefined,
+        batchId: selectedBatch.id,
+        batchNumber: selectedBatch.batchNumber,
+        lineId: selectedBatch.lineId || undefined,
+        lineName: selectedBatch.lineName || undefined,
+        signaturePin: cleanPin,
+        notes: notes.trim() || undefined,
+      });
+
+      const saved = res?.data?.data ?? res?.data ?? res ?? {};
+      const backendStatus = String(saved.status || "").toUpperCase() || "LOGGED";
+      setLastResult({
+        status: backendStatus,
+        actualValue: saved.actualValue ?? numericVal,
+        uom: saved.uom || selectedSpec.uom || "",
+        batchNumber: saved.batchNumber || selectedBatch.batchNumber,
+        specName: selectedSpec.parameterName || selectedSpec.parameter,
+        operator: saved.operator || currentUserName,
+        deviationId: saved.deviationId || "",
+        holdId: saved.holdId || "",
+      });
+
+      if (typeof syncWithBackend === "function") {
+        await syncWithBackend();
+      }
+
+      if (backendStatus === "PASS") {
+        addToast(
+          `CCP check PASS (${saved.actualValue ?? numericVal} ${saved.uom || selectedSpec.uom || ""}) recorded & e-signed by ${saved.operator || currentUserName}.`,
+          "success"
+        );
+      } else if (backendStatus === "FAIL") {
+        addToast(
+          `CRITICAL CCP FAILURE (${saved.actualValue ?? numericVal} ${saved.uom || selectedSpec.uom || ""})! Deviation ${saved.deviationId || ""} & Quality Hold ${saved.holdId || ""} created for batch ${saved.batchNumber || selectedBatch.batchNumber}.`,
+          "error"
+        );
+      } else {
+        addToast(`CCP check recorded (${backendStatus}).`, "info");
+      }
+
+      setActualValue("");
+      setSignaturePin("");
+      setNotes("");
+    } catch (err) {
+      const errMsg = err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to record CCP check.";
+      addToast(errMsg, "error");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -143,15 +243,31 @@ export function QualityEvents() {
 
                 {/* Parameters List */}
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "12px", padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>
-                  {check.parameters.map((p, idx) => (
-                    <div key={idx} style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                      <div style={{ fontSize: "11px", color: "var(--text-secondary)", fontWeight: 600 }}>{p.name}</div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" , flexWrap: "wrap", gap: "10px" }}>
-                        <span style={{ fontSize: "13px", fontWeight: 700, color: p.status === "PASS" ? "#34D399" : "#F87171" }}>{p.actual}</span>
-                        <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>Target: {p.target}</span>
+                  {Array.isArray(check.parameters) && check.parameters.length > 0 ? (
+                    check.parameters.map((p, idx) => (
+                      <div key={idx} style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                        <div style={{ fontSize: "11px", color: "var(--text-secondary)", fontWeight: 600 }}>{p.name}</div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                          <span style={{ fontSize: "13px", fontWeight: 700, color: p.status === "PASS" ? "#34D399" : "#F87171" }}>{p.actual}</span>
+                          <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>Target: {p.target}</span>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                      <div style={{ fontSize: "11px", color: "var(--text-secondary)", fontWeight: 600 }}>
+                        {check.ccpName || check.parameterName || check.ccpCode || "CCP Reading"}
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                        <span style={{ fontSize: "13px", fontWeight: 700, color: check.status === "PASS" || check.status === "RELEASED" ? "#34D399" : "#F87171" }}>
+                          {check.actualValue ?? "—"}{check.uom ? ` ${check.uom}` : ""}
+                        </span>
+                        <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>
+                          Limits: {check.criticalLimitMin ?? "—"} – {check.criticalLimitMax ?? "—"}{check.uom ? ` ${check.uom}` : ""}
+                        </span>
                       </div>
                     </div>
-                  ))}
+                  )}
                 </div>
 
                 {/* Footer Details */}
@@ -243,148 +359,195 @@ export function QualityEvents() {
       {activeTab === "log-new" && (
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <Card style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#FFFFFF", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "10px" }}>
-              Record New CCP Audit Checklist
+            <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "10px" }}>
+              Record New CCP Check
             </h3>
+
+            {lastResult && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "8px",
+                  border: lastResult.status === "PASS" ? "1px solid #10B981" : lastResult.status === "FAIL" ? "1px solid #EF4444" : "1px solid var(--border-subtle)",
+                  backgroundColor: lastResult.status === "PASS" ? "rgba(16, 185, 129, 0.08)" : lastResult.status === "FAIL" ? "rgba(239, 68, 68, 0.08)" : "var(--bg-card-subtle)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px"
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
+                    {lastResult.specName} — Batch {lastResult.batchNumber}
+                  </span>
+                  <Badge variant={lastResult.status === "PASS" ? "emerald" : lastResult.status === "FAIL" ? "danger" : "amber"}>
+                    {lastResult.status}
+                  </Badge>
+                </div>
+                <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                  Reading: <strong>{lastResult.actualValue}{lastResult.uom ? ` ${lastResult.uom}` : ""}</strong> | Signed by: <strong>{lastResult.operator}</strong>
+                </div>
+                {lastResult.status === "FAIL" && (lastResult.deviationId || lastResult.holdId) && (
+                  <div style={{ fontSize: "12px", color: "#B91C1C", fontWeight: 600 }}>
+                    {lastResult.deviationId ? `Deviation: ${lastResult.deviationId}` : ""}
+                    {lastResult.deviationId && lastResult.holdId ? " • " : ""}
+                    {lastResult.holdId ? `Quality Hold: ${lastResult.holdId}` : ""}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!contextLoading && ccpSpecs.length === 0 && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #F59E0B",
+                  backgroundColor: "rgba(245, 158, 11, 0.08)",
+                  fontSize: "12px",
+                  color: "var(--text-primary)"
+                }}
+              >
+                No CCP specifications configured — add them in Master Data before logging a check.
+              </div>
+            )}
+
+            {!contextLoading && ctxBatches.length === 0 && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #F59E0B",
+                  backgroundColor: "rgba(245, 158, 11, 0.08)",
+                  fontSize: "12px",
+                  color: "var(--text-primary)"
+                }}
+              >
+                No production batches available — create or start a batch first.
+              </div>
+            )}
 
             {/* Selection Grid */}
             <div className="grid-2-responsive">
               <div>
-                <label style={{ fontSize: "12px", fontWeight: 700, color: "#FFFFFF", display: "block", marginBottom: "6px" }}>
-                  Checklist Type
+                <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+                  CCP Specification *
                 </label>
                 <select
-                  value={checkType}
-                  onChange={(e) => setCheckType(e.target.value)}
+                  value={selectedSpecId}
+                  onChange={(e) => setSelectedSpecId(e.target.value)}
                   className="input-field"
                   style={{ width: "100%" }}
+                  disabled={contextLoading || ccpSpecs.length === 0}
+                  required
                 >
-                  <option value="In-Process CCP Inspection">In-Process CCP Inspection</option>
-                  <option value="Incoming Raw Material Check">Incoming Raw Material Check</option>
-                  <option value="Pre-Op Sanitation Release">Pre-Op Sanitation Release</option>
-                  <option value="Finished Good QA Release">Finished Good QA Release</option>
+                  {contextLoading ? (
+                    <option value="">Loading CCP specifications...</option>
+                  ) : ccpSpecs.length === 0 ? (
+                    <option value="">No CCP specifications configured</option>
+                  ) : (
+                    ccpSpecs.map((spec) => (
+                      <option key={spec.id} value={String(spec.id)}>
+                        {spec.parameterName || spec.parameter}
+                        {spec.specId ? ` (${spec.specId})` : ""}
+                      </option>
+                    ))
+                  )}
                 </select>
+                {selectedSpec && (
+                  <div style={{ fontSize: "11px", color: "var(--text-secondary)", marginTop: "4px" }}>
+                    Configured limits: <strong>{formatSpecLimits(selectedSpec)}</strong>
+                  </div>
+                )}
               </div>
 
               <div>
-                <label style={{ fontSize: "12px", fontWeight: 700, color: "#FFFFFF", display: "block", marginBottom: "6px" }}>
-                  Batch Code
+                <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+                  Production Batch *
                 </label>
                 <select
-                  value={batchId}
-                  onChange={(e) => setBatchId(e.target.value)}
+                  value={selectedBatchId}
+                  onChange={(e) => setSelectedBatchId(e.target.value)}
                   className="input-field"
                   style={{ width: "100%" }}
+                  disabled={contextLoading || ctxBatches.length === 0}
+                  required
                 >
-                  {batches.length === 0 ? (
-                    <option value="">No active batches found</option>
+                  {contextLoading ? (
+                    <option value="">Loading batches...</option>
+                  ) : ctxBatches.length === 0 ? (
+                    <option value="">No production batches available</option>
                   ) : (
-                    batches.map((b) => {
-                      const code = b.batchNumber || b.batchCode || b.id;
-                      return (
-                        <option key={b.id || code} value={code}>
-                          {code}{b.productName || b.skuName ? ` (${b.productName || b.skuName})` : ""}
-                        </option>
-                      );
-                    })
+                    ctxBatches.map((b) => (
+                      <option key={b.id} value={String(b.id)}>
+                        {b.batchNumber || b.id}
+                        {b.lineName ? ` — ${b.lineName}` : ""}
+                      </option>
+                    ))
                   )}
                 </select>
               </div>
             </div>
 
+            {/* Single Measured Reading & E-Signature PIN */}
             <div className="grid-2-responsive">
               <div>
-                <label style={{ fontSize: "12px", fontWeight: 700, color: "#FFFFFF", display: "block", marginBottom: "6px" }}>
-                  Sample Point / Location
+                <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+                  Measured Reading{selectedSpec?.uom ? ` (${selectedSpec.uom})` : ""} *
                 </label>
                 <input
-                  type="text"
-                  value={samplePoint}
-                  onChange={(e) => setSamplePoint(e.target.value)}
+                  type="number"
+                  step="any"
+                  value={actualValue}
+                  onChange={(e) => setActualValue(e.target.value)}
                   className="input-field"
                   style={{ width: "100%" }}
+                  placeholder={selectedSpec?.uom ? `Enter numeric reading (${selectedSpec.uom})` : "Enter numeric reading"}
+                  disabled={contextLoading || ccpSpecs.length === 0}
                   required
                 />
               </div>
 
               <div>
-                <label style={{ fontSize: "12px", fontWeight: 700, color: "#FFFFFF", display: "block", marginBottom: "6px" }}>
-                  Status Result
+                <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: "6px", marginBottom: "6px" }}>
+                  <Lock size={13} />
+                  Electronic Signature PIN (4–6 digits) *
                 </label>
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={6}
+                  value={signaturePin}
+                  onChange={(e) => setSignaturePin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   className="input-field"
                   style={{ width: "100%" }}
-                >
-                  <option value="PASS">PASS (Operational Release)</option>
-                  <option value="HOLD">HOLD (Quarantined Tag)</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Target Parameters */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-              <h4 style={{ fontSize: "13px", fontWeight: 700, color: "#38BDF8" }}>Logged Telemetry Parameters</h4>
-              
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "16px" }}>
-                <div>
-                  <label style={{ fontSize: "12px", color: "var(--text-secondary)", display: "block", marginBottom: "4px" }}>
-                    Brix Sugar (°Bx)
-                  </label>
-                  <input
-                    type="text"
-                    value={brix}
-                    onChange={(e) => setBrix(e.target.value)}
-                    className="input-field"
-                    style={{ width: "100%" }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: "12px", color: "var(--text-secondary)", display: "block", marginBottom: "4px" }}>
-                    pH Value (pH)
-                  </label>
-                  <input
-                    type="text"
-                    value={pH}
-                    onChange={(e) => setPh(e.target.value)}
-                    className="input-field"
-                    style={{ width: "100%" }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: "12px", color: "var(--text-secondary)", display: "block", marginBottom: "4px" }}>
-                    Pasteurizer Temperature (°C)
-                  </label>
-                  <input
-                    type="text"
-                    value={temp}
-                    onChange={(e) => setTemp(e.target.value)}
-                    className="input-field"
-                    style={{ width: "100%" }}
-                  />
-                </div>
+                  placeholder="Enter 4–6 digit PIN"
+                  required
+                />
               </div>
             </div>
 
             {/* Notes */}
             <div>
-              <label style={{ fontSize: "12px", fontWeight: 700, color: "#FFFFFF", display: "block", marginBottom: "6px" }}>
-                Inspector Remarks & Notes
+              <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+                Inspector Notes (Optional)
               </label>
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 className="input-field"
-                style={{ width: "100%", height: "80px", resize: "none" }}
-                placeholder="Log double-seam overlap checks, sanitation swab results, or deviations..."
+                style={{ width: "100%", height: "80px", resize: "vertical" }}
+                placeholder="Enter inspection observations or corrective notes..."
               />
             </div>
 
-            <Button type="submit" variant="primary" style={{ width: "100%", justifyContent: "center", fontWeight: 700 }}>
-              Submit Audit Logs & Clear Release
+            <Button
+              type="submit"
+              variant="primary"
+              style={{ width: "100%", justifyContent: "center", fontWeight: 700 }}
+              disabled={isSubmitting || contextLoading || ccpSpecs.length === 0 || ctxBatches.length === 0}
+            >
+              {isSubmitting ? "Submitting CCP Check..." : "Submit & E-Sign CCP Check"}
             </Button>
           </Card>
         </form>

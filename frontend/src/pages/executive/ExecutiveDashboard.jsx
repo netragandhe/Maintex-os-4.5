@@ -160,20 +160,6 @@ Author: ${authorName}
     setIsPlantModalOpen(true);
   };
 
-  const handleApproveAiSubmit = async () => {
-    try {
-      await executiveService.approveAiRecommendation({
-        recommendationId: "REC-AI-902",
-        plant: "Austin Skid 2"
-      });
-      addToast("AI Routing Recommendation Approved! Production order routed to Austin Skid 2.", "success");
-      setIsAiModalOpen(false);
-    } catch (err) {
-      console.warn("AI approval error:", err);
-      addToast(err?.response?.data?.message || err?.message || "Failed to approve AI recommendation.", "error");
-    }
-  };
-
   // --- Dynamic Enterprise Calculations ---
   
   // 1. Filtered active plants
@@ -222,7 +208,7 @@ Author: ${authorName}
         activeCI,
         status,
         lines: plant.lines || 4,
-        oee: plant.oee || "84.2%",
+        oee: plant.oee || "—",
         cost: plant.cost || "$142.5K",
         scrapRate: plant.scrapRate || "0.4%",
         mtbf: plant.mtbf || "142 hrs"
@@ -590,25 +576,17 @@ Author: ${authorName}
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
         title="AI Routing Governance Approval"
-        subtitle="PDF Page 5 Section 18 Governance: Observe → Analyze → Recommend → Human Approves"
+        subtitle="Observe → Analyze → Recommend → Human Approves"
         maxWidth="500px"
         footer={
-          <>
-            <Button variant="secondary" onClick={() => setIsAiModalOpen(false)}>
-              Reject Recommendation
-            </Button>
-            <Button variant="primary" icon={Send} onClick={handleApproveAiSubmit}>
-              Authorize AI Action
-            </Button>
-          </>
+          <Button variant="secondary" onClick={() => setIsAiModalOpen(false)}>
+            Close
+          </Button>
         }
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "rgba(124, 58, 237, 0.08)", border: "1px solid rgba(124, 58, 237, 0.2)", fontSize: "13px" }}>
-            <strong>Recommendation:</strong> Route 5,000 L raw inventory to Austin Skid 2 Filler to capture 1.8% OEE lift.
-          </div>
-          <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-            Per <strong>Strict PDF Rule 18</strong>: AI must NOT independently execute critical decisions. Executive approval authorizes the APS scheduling engine to reassign batch routing.
+          <div style={{ padding: "20px 14px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", fontSize: "13px", color: "var(--text-secondary)", textAlign: "center" }}>
+            No recommendations yet
           </div>
         </div>
       </Modal>

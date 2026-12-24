@@ -66,6 +66,7 @@ export function QualityProvider({ children }) {
 
   // Saves the check first; the reading must come from the user (no placeholder values are sent).
   const addQualityCheck = async (check) => {
+    const param = check.parameters?.[0] || {};
     const trimmed = String(check.actualValue ?? param.actual ?? "").trim();
     const actual = check.actualValue !== undefined ? Number(check.actualValue) : (trimmed !== "" && /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : NaN);
     if (!Number.isFinite(actual)) throw new Error("Enter a valid numeric reading for the check.");

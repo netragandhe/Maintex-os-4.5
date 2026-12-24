@@ -196,7 +196,7 @@ export class MasterDataController {
 
   async createRouting(request: FastifyRequest, reply: FastifyReply) {
     const body = (request.body || {}) as Record<string, any>;
-    const validated = createRoutingSchema.partial({ skuId: true }).parse(body);
+    const validated = createRoutingSchema.parse(body);
     const data = await masterDataService.createRouting(request.user?.tenantId, { ...body, ...validated });
     return reply.status(201).send(formatSuccess(data, "Routing master registered successfully"));
   }

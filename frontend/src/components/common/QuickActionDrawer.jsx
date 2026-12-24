@@ -656,6 +656,7 @@ export function QuickActionDrawer() {
                 <option value="Critical">P1 - Critical (Line Halted)</option>
                 <option value="High">P2 - High (Speed Reduced)</option>
                 <option value="Medium">P3 - Medium (Intermittent)</option>
+                <option value="Low">P4 - Low (Line Running)</option>
               </select>
             </div>
 
