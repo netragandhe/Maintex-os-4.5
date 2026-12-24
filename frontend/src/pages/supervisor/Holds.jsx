@@ -5,10 +5,12 @@ import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import dashboardService from "../../services/dashboardService";
 
 export function Holds() {
   const { addToast } = useApp();
+  const { lines: masterLines = [] } = useMasterData();
 
   const [holds, setHolds] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -24,16 +26,23 @@ export function Holds() {
 
   const [reworkForm, setReworkForm] = useState({
     protocol: "Thermal Re-Pasteurization Loop",
-    destination: "Line 1 (Aseptic Bottling)",
-    instructions: "Adjust pasteurization flow rate & hold tube temperature to > 84.5°C.",
+    destination: "",
+    instructions: "",
     pin: "",
   });
 
   const [createForm, setCreateForm] = useState({
-    batchNumber: "BAT-2026-0890",
-    reason: "Pasteurizer thermal excursion < 83.1°C",
+    batchNumber: "",
+    reason: "",
     severity: "HIGH",
   });
+
+  useEffect(() => {
+    if (masterLines.length > 0) {
+      const firstLine = masterLines[0].name || masterLines[0].lineCode || masterLines[0].code || "";
+      setReworkForm((prev) => ({ ...prev, destination: prev.destination || firstLine }));
+    }
+  }, [masterLines]);
 
   const fetchHolds = async () => {
     setIsLoading(true);
@@ -84,8 +93,8 @@ export function Holds() {
     setActiveHold(hold);
     setReworkForm({
       protocol: "Thermal Re-Pasteurization Loop",
-      destination: "Line 1 (Aseptic Bottling)",
-      instructions: "Adjust pasteurization flow rate & hold tube temperature to > 84.5°C.",
+      destination: masterLines[0]?.name || masterLines[0]?.lineCode || masterLines[0]?.code || "",
+      instructions: "",
       pin: "",
     });
     setIsReworkModalOpen(true);
@@ -520,9 +529,18 @@ export function Holds() {
               className="input-field"
               style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid var(--border-subtle)", background: "var(--bg-surface)" }}
             >
-              <option value="Line 1 (Aseptic Bottling)">Line 1 (Aseptic Bottling Floor)</option>
-              <option value="Line 2 (Formulation & Blending)">Line 2 (Formulation & Blending Tanks)</option>
-              <option value="Tank T-02 Blending Buffer">Mixing Tank T-02 (Buffer Reservoir)</option>
+              {masterLines.length === 0 ? (
+                <option value="">No lines configured – ask Admin</option>
+              ) : (
+                masterLines.map((l) => {
+                  const lineLabel = l.name || l.lineCode || l.code;
+                  return (
+                    <option key={l.id || l.lineId || lineLabel} value={lineLabel}>
+                      {lineLabel}
+                    </option>
+                  );
+                })
+              )}
             </select>
           </div>
 

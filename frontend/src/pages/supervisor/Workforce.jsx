@@ -25,10 +25,12 @@ import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import { dashboardService } from "../../services/dashboardService";
 
 export function Workforce() {
   const { addToast } = useApp();
+  const { lines: masterLines = [] } = useMasterData();
 
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1034,15 +1036,22 @@ export function Workforce() {
                 Assigned Production Line / Machine Station
               </label>
               <select
-                value={editEmployee.activeStation || "Line 1 Bottling & Canning (250 BPM)"}
+                value={editEmployee.activeStation || ""}
                 onChange={(e) => setEditEmployee({ ...editEmployee, activeStation: e.target.value })}
                 className="input-field"
               >
-                <option value="Line 1 Bottling & Canning (250 BPM)">Line 1 Bottling & Canning (250 BPM)</option>
-                <option value="High-Speed Bottling Line 1 (LIN-8925)">High-Speed Bottling Line 1 (LIN-8925)</option>
-                <option value="glass bottel (LINE)">glass bottel (LINE)</option>
-                <option value="Maintenance Station">Maintenance Station</option>
-                <option value="Quality Assurance Station">Quality Assurance Station</option>
+                {masterLines.length === 0 ? (
+                  <option value="">No lines configured – ask Admin</option>
+                ) : (
+                  masterLines.map((l) => {
+                    const lineLabel = l.name || l.lineCode || l.code;
+                    return (
+                      <option key={l.id || l.lineId || lineLabel} value={lineLabel}>
+                        {lineLabel}
+                      </option>
+                    );
+                  })
+                )}
               </select>
             </div>
           </form>
@@ -1453,15 +1462,22 @@ export function Workforce() {
               Assigned Production Line / Machine Station
             </label>
             <select
-              value={newEmployee.activeStation || "Line 1 Bottling & Canning (250 BPM)"}
+              value={newEmployee.activeStation || ""}
               onChange={(e) => setNewEmployee({ ...newEmployee, activeStation: e.target.value })}
               className="input-field"
             >
-              <option value="Line 1 Bottling & Canning (250 BPM)">Line 1 Bottling & Canning (250 BPM)</option>
-              <option value="High-Speed Bottling Line 1 (LIN-8925)">High-Speed Bottling Line 1 (LIN-8925)</option>
-              <option value="glass bottel (LINE)">glass bottel (LINE)</option>
-              <option value="Maintenance Station">Maintenance Station</option>
-              <option value="Quality Assurance Station">Quality Assurance Station</option>
+              {masterLines.length === 0 ? (
+                <option value="">No lines configured – ask Admin</option>
+              ) : (
+                masterLines.map((l) => {
+                  const lineLabel = l.name || l.lineCode || l.code;
+                  return (
+                    <option key={l.id || l.lineId || lineLabel} value={lineLabel}>
+                      {lineLabel}
+                    </option>
+                  );
+                })
+              )}
             </select>
           </div>
         </form>

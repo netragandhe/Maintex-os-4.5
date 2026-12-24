@@ -10,14 +10,11 @@ export function QualityEvents() {
   const { addToast } = useApp();
   const { addException } = useExceptions();
 
-  const [events, setEvents] = useState([
-    { id: "QE-901", batch: "BAT-2026-0892", parameter: "Brix Concentration deviation", value: "12.4 °Bx (Limit: 12.1)", status: "Quarantined", severity: "Critical" },
-    { id: "QE-902", batch: "BAT-2026-0892", parameter: "Cap torque under spec", value: "10 in-lbs (Limit: 12-18)", status: "Resolved", severity: "Medium" }
-  ]);
+  const [events, setEvents] = useState([]);
 
-  const [batchId, setBatchId] = useState("BAT-2026-0892");
-  const [param, setParam] = useState("pH Acidity deviation");
-  const [value, setValue] = useState("3.42 pH (Limit: 3.6-3.8)");
+  const [batchId, setBatchId] = useState("");
+  const [param, setParam] = useState("");
+  const [value, setValue] = useState("");
 
   const handleQuarantine = (e) => {
     e.preventDefault();
@@ -38,7 +35,7 @@ export function QualityEvents() {
       severity: "P1",
       category: "Quality Hold",
       title: `Quality Deviation: ${param} on ${batchId}`,
-      location: "Line 1 - Aseptic Bottling",
+      location: "",
       details: `Operator logged value: ${value}. Batch quarantined.`,
       owner: "Quality Inspector",
       escalationLevel: "Immediate Dispatch"

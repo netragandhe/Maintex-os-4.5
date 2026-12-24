@@ -1,35 +1,49 @@
-import React, { useState } from "react";
-import { CheckCircle, AlertTriangle, ShieldCheck, Send } from "lucide-react";
+import React, { useState, useEffect, useCallback } from "react";
+import { CheckCircle, RefreshCw } from "lucide-react";
 import { Card } from "../../../components/common/Card";
 import { StatCard } from "../../../components/common/StatCard";
 import { Button } from "../../../components/common/Button";
-import { Modal } from "../../../components/common/Modal";
 import { Badge } from "../../../components/common/Badge";
 import { useApp } from "../../../context/AppContext";
+import executiveService from "../../../services/executiveService";
+
+const fmt = (v) => (!v || v === "N/A" ? "—" : v);
 
 export function ServiceLevel() {
   const { addToast } = useApp();
-  const [isSLAModalOpen, setIsSLAModalOpen] = useState(false);
-  const [validating, setValidating] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [metrics, setMetrics] = useState({
+    otifRate: "—",
+    orderFillRate: "—",
+    leadTimeDays: "—",
+    slaExcursions: 0,
+    serviceMetrics: [],
+  });
 
-  const slaData = [
-    { customer: "Atlas Wholesale Club", SLA: "98.5%", limit: "98.0%", penaltyExposure: "$0", status: "Compliant" },
-    { customer: "Summit Retail Partners", SLA: "97.4%", limit: "98.0%", penaltyExposure: "$1,200", status: "Warning" },
-    { customer: "Pinnacle Markets", SLA: "99.1%", limit: "98.0%", penaltyExposure: "$0", status: "Compliant" }
-  ];
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await executiveService.getServiceLevel();
+      const data = res?.data || res;
+      if (data) {
+        setMetrics({
+          otifRate: fmt(data.otifRate),
+          orderFillRate: fmt(data.orderFillRate),
+          leadTimeDays: fmt(data.leadTimeDays),
+          slaExcursions: Number(data.slaExcursions || 0),
+          serviceMetrics: Array.isArray(data.serviceMetrics) ? data.serviceMetrics : [],
+        });
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to load service level data.", "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast]);
 
-  const handleValidate = () => {
-    setIsSLAModalOpen(true);
-  };
-
-  const handleConfirmValidation = () => {
-    setValidating(true);
-    setTimeout(() => {
-      setValidating(false);
-      addToast("Service Level Agreement compliance checks completed. Summit Retail Partners flagged for corrective action.", "success");
-      setIsSLAModalOpen(false);
-    }, 1200);
-  };
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", width: "100%" }}>
@@ -37,70 +51,46 @@ export function ServiceLevel() {
         <h1 style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary)" }}>
           Service Level Compliance
         </h1>
-        <Button variant="secondary" icon={CheckCircle} onClick={handleValidate}>
-          Validate SLAs
+        <Button variant="secondary" icon={RefreshCw} onClick={loadData} disabled={loading}>
+          {loading ? "Refreshing..." : "Refresh"}
         </Button>
       </div>
 
       <div className="grid-3">
-        <StatCard title="Overall Service Level" value="98.2%" description="Target SLA: 98.0%" icon={CheckCircle} color="#059669" />
-        <StatCard title="Line Fill Rate" value="99.4%" description="Product availability score" icon={CheckCircle} color="#0284C7" />
-        <StatCard title="Order Cycle Time" value="2.1 Days" description="From order entry to dock dispatch" icon={CheckCircle} color="#7C3AED" />
+        <StatCard title="Overall Service Level (OTIF)" value={metrics.otifRate} description="Measured from dispatched shipments" icon={CheckCircle} color="#059669" />
+        <StatCard title="Line Fill Rate" value={metrics.orderFillRate} description="Shipped vs ordered quantity" icon={CheckCircle} color="#0284C7" />
+        <StatCard title="Order Cycle Time" value={metrics.leadTimeDays} description="Average order-to-dispatch lead time" icon={CheckCircle} color="#7C3AED" />
       </div>
 
       <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
-        <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "16px", margin: "0 0 16px 0" }}>
+        <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 16px 0" }}>
           SLA Scorecard by Partner
         </h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {slaData.map((item, idx) => (
-            <div key={idx} style={{ padding: "14px 16px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
-              <div style={{ flex: 1, minWidth: "160px" }}>
-                <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", display: "block" }}>{item.customer}</span>
-                <div style={{ display: "flex", gap: "14px", marginTop: "4px", fontSize: "12px", color: "var(--text-secondary)", flexWrap: "wrap" }}>
-                  <span>SLA Minimum: <strong>{item.limit}</strong></span>
-                  <span>Penalty Exposure: <strong style={{ color: item.penaltyExposure !== "$0" ? "#DC2626" : "var(--text-secondary)" }}>{item.penaltyExposure}</strong></span>
+        {loading ? (
+          <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>Loading service level records...</div>
+        ) : metrics.serviceMetrics.length === 0 ? (
+          <div style={{ fontSize: "13px", color: "var(--text-muted)", padding: "16px 0" }}>No data yet.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {metrics.serviceMetrics.map((item, idx) => (
+              <div key={idx} style={{ padding: "14px 16px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+                <div style={{ flex: 1, minWidth: "160px" }}>
+                  <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", display: "block" }}>{item.customer}</span>
+                  <div style={{ display: "flex", gap: "14px", marginTop: "4px", fontSize: "12px", color: "var(--text-secondary)", flexWrap: "wrap" }}>
+                    <span>SLA Target: <strong>{item.targetSla || "Not set"}</strong></span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <span style={{ fontSize: "15px", fontWeight: 800, color: item.status === "Optimal" ? "#059669" : item.status === "At Risk" ? "#D97706" : "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
+                    {fmt(item.actualSla)}
+                  </span>
+                  <Badge variant={item.status === "Optimal" ? "emerald" : item.status === "At Risk" ? "warning" : "slate"}>{item.status || "No data"}</Badge>
                 </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <span style={{ fontSize: "15px", fontWeight: 800, color: item.status === "Compliant" ? "#059669" : "#D97706", fontFamily: "var(--font-mono)" }}>{item.SLA}</span>
-                <Badge variant={item.status === "Compliant" ? "emerald" : "warning"}>{item.status}</Badge>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {/* SLA Validation Modal */}
-      <Modal
-        isOpen={isSLAModalOpen}
-        onClose={() => setIsSLAModalOpen(false)}
-        title="Validate Service Level Agreements"
-        subtitle="Run compliance check across all partner SLA contracts"
-        maxWidth="520px"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setIsSLAModalOpen(false)}>Cancel</Button>
-            <Button variant="primary" icon={ShieldCheck} onClick={handleConfirmValidation}>
-              {validating ? "Validating..." : "Run SLA Compliance Check"}
-            </Button>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13px" }}>
-          <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: "6px" }}>
-            <div>Partners to Validate: <strong>3 Customer Contracts</strong></div>
-            <div>Current Overall Level: <strong style={{ color: "#059669" }}>98.2%</strong></div>
-            <div style={{ display: "flex", gap: "4px", alignItems: "center", color: "#D97706" }}>
-              <AlertTriangle size={14} />
-              <span>Summit Retail Partners at <strong>97.4%</strong> — below 98.0% minimum SLA threshold</span>
-            </div>
+            ))}
           </div>
-          <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>
-            Running this validation will check all active SLA contracts and generate corrective action alerts for any partners below threshold.
-          </p>
-        </div>
-      </Modal>
+        )}
+      </Card>
     </div>
   );
 }

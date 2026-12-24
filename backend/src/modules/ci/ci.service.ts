@@ -287,7 +287,7 @@ export class CIService {
           isUuid(params.userId) ? params.userId : null,
           params.action,
           params.entityType,
-          params.entityId,
+          String(params.entityId || "").trim().slice(0, 255) || (isUuid(params.plantId) ? params.plantId : null) || (isUuid(params.tenantId) ? params.tenantId : null) || "ALL",
           params.oldValues ? JSON.stringify(params.oldValues) : null,
           params.newValues ? JSON.stringify(params.newValues) : null,
         ]

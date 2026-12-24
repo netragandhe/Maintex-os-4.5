@@ -24,12 +24,13 @@ import { Badge } from "../../components/common/Badge";
 import { StatCard } from "../../components/common/StatCard";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
-import { SHIFT_SCHEDULES, INITIAL_EMPLOYEES } from "../../data/mockLabour";
+import { useMasterData } from "../../context/MasterDataContext";
 
 import dashboardService from "../../services/dashboardService";
 
 export function Staffing() {
   const { addToast } = useApp();
+  const { lines: masterLines = [] } = useMasterData();
 
   const [shifts, setShifts] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -92,15 +93,22 @@ export function Staffing() {
 
   // Forms
   const [newShift, setNewShift] = useState({
-    shiftName: "Shift A — Day Operations",
-    shiftTiming: "06:00 - 14:30",
+    shiftName: "",
+    shiftTiming: "",
     date: new Date().toISOString().substring(0, 10),
-    line: "Line 1 — High-Speed Bottling",
+    line: "",
     supervisor: "Operations Supervisor",
     plannedHeadcount: 1,
     actualHeadcount: 1,
     shiftStatus: "Scheduled"
   });
+
+  useEffect(() => {
+    if (masterLines.length > 0) {
+      const firstLine = masterLines[0].name || masterLines[0].lineCode || masterLines[0].code || "";
+      setNewShift((prev) => ({ ...prev, line: prev.line || firstLine }));
+    }
+  }, [masterLines]);
 
   const [selectedEmployeeToAssign, setSelectedEmployeeToAssign] = useState("");
   const [operatorStationForm, setOperatorStationForm] = useState({
@@ -766,10 +774,18 @@ export function Staffing() {
                 onChange={(e) => setNewShift({ ...newShift, line: e.target.value })}
                 className="input-field"
               >
-                <option value="Line 1 — High-Speed Bottling">Line 1 — High-Speed Bottling</option>
-                <option value="Line 2 — Formulation & CIP">Line 2 — Formulation & CIP</option>
-                <option value="Line 3 — Canning & Seaming">Line 3 — Canning & Seaming</option>
-                <option value="QA In-Line Lab & Sanitation">QA In-Line Lab & Sanitation</option>
+                {masterLines.length === 0 ? (
+                  <option value="">No lines configured – ask Admin</option>
+                ) : (
+                  masterLines.map((l) => {
+                    const lineLabel = l.name || l.lineCode || l.code;
+                    return (
+                      <option key={l.id || l.lineId || lineLabel} value={lineLabel}>
+                        {lineLabel}
+                      </option>
+                    );
+                  })
+                )}
               </select>
             </div>
 

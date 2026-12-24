@@ -11,9 +11,9 @@ export function CustomerDemand() {
   const [demandSyncing, setDemandSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const [totalBacklog, setTotalBacklog] = useState("48,200 Cases");
-  const [incomingDemandWeek, setIncomingDemandWeek] = useState("142,000 Cases");
-  const [demandCoverage, setDemandCoverage] = useState("98.5%");
+  const [totalBacklog, setTotalBacklog] = useState("—");
+  const [incomingDemandWeek, setIncomingDemandWeek] = useState("—");
+  const [demandCoverage, setDemandCoverage] = useState("—");
   const [backlogItems, setBacklogItems] = useState([]);
 
   const fetchDemandData = async () => {
@@ -22,10 +22,10 @@ export function CustomerDemand() {
       const res = await executiveService.getCustomerDemand();
       const data = res.data || res;
       if (data) {
-        if (data.totalBacklog) setTotalBacklog(data.totalBacklog);
-        if (data.incomingDemandWeek) setIncomingDemandWeek(data.incomingDemandWeek);
-        if (data.demandCoverage) setDemandCoverage(data.demandCoverage);
-        if (data.backlog) setBacklogItems(data.backlog);
+        setTotalBacklog(data.totalBacklog && data.totalBacklog !== "N/A" ? data.totalBacklog : "—");
+        setIncomingDemandWeek(data.incomingDemandWeek && data.incomingDemandWeek !== "N/A" ? data.incomingDemandWeek : "—");
+        setDemandCoverage(data.demandCoverage && data.demandCoverage !== "N/A" ? data.demandCoverage : "—");
+        setBacklogItems(Array.isArray(data.backlog) ? data.backlog : []);
       }
     } catch (err) {
       console.error("Error loading demand data:", err);

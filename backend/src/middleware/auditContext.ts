@@ -20,7 +20,7 @@ export async function logAuditTrail(params: {
       userId: params.userId,
       action: params.action,
       entityType: params.entityType,
-      entityId: params.entityId,
+      entityId: String(params.entityId || "").trim().slice(0, 255) || params.plantId || params.tenantId || "ALL",
       oldValues: params.oldValues || null,
       newValues: params.newValues || null,
       ipAddress: params.ipAddress || null,

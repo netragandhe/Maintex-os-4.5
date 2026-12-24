@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useQuality } from "../../context/QualityContext";
+import { useProduction } from "../../context/ProductionContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { Card } from "../../components/common/Card";
@@ -20,6 +21,7 @@ import {
 
 export function QualityEvents() {
   const { qualityChecks, addQualityCheck, deviations } = useQuality();
+  const { batches = [] } = useProduction() || {};
   const { currentRole } = useRole() || {};
   const { addToast } = useApp();
   const currentUserName = currentRole?.user?.name || "—";
@@ -27,7 +29,7 @@ export function QualityEvents() {
   const [activeTab, setActiveTab] = useState("logs"); // "logs" | "holds" | "log-new"
   
   // Form State
-  const [batchId, setBatchId] = useState("BAT-2026-0892");
+  const [batchId, setBatchId] = useState("");
   const [checkType, setCheckType] = useState("In-Process CCP Inspection");
   const [samplePoint, setSamplePoint] = useState("Fill Head #6 Discharge Conveyor");
   const [status, setStatus] = useState("PASS");
@@ -266,7 +268,7 @@ export function QualityEvents() {
 
               <div>
                 <label style={{ fontSize: "12px", fontWeight: 700, color: "#FFFFFF", display: "block", marginBottom: "6px" }}>
-                  Formulation Batch Code
+                  Batch Code
                 </label>
                 <select
                   value={batchId}
@@ -274,9 +276,18 @@ export function QualityEvents() {
                   className="input-field"
                   style={{ width: "100%" }}
                 >
-                  <option value="BAT-2026-0892">BAT-2026-0892 (Orange Juice)</option>
-                  <option value="BAT-2026-0890">BAT-2026-0890 (Ginger Lime)</option>
-                  <option value="BAT-2026-0885">BAT-2026-0885 (Yuzu Tea)</option>
+                  {batches.length === 0 ? (
+                    <option value="">No active batches found</option>
+                  ) : (
+                    batches.map((b) => {
+                      const code = b.batchNumber || b.batchCode || b.id;
+                      return (
+                        <option key={b.id || code} value={code}>
+                          {code}{b.productName || b.skuName ? ` (${b.productName || b.skuName})` : ""}
+                        </option>
+                      );
+                    })
+                  )}
                 </select>
               </div>
             </div>
