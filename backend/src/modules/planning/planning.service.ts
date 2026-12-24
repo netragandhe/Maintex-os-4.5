@@ -3752,6 +3752,7 @@ export class PlanningService {
 
   // ─── Processing Batches vs Packaging Orders Support ─────────────────────────
   async getProcessingBatches(tenantId?: string) {
+    if (!tenantId || !isValidUuid(tenantId)) return [];
     const client = await pool.connect();
     try {
       const res = await client.query(`
@@ -3759,6 +3760,10 @@ export class PlanningService {
           b.id,
           b.tenant_id as "tenantId",
           b.plant_id as "plantId",
+          b.production_order_id as "productionOrderId",
+          po_direct.order_number as "productionOrderNumber",
+          po_direct.order_type as "productionOrderType",
+          po_direct.status as "productionOrderStatus",
           b.batch_number as "batchNumber",
           b.recipe_version as "recipeVersion",
           b.tank_number as "tankNumber",
@@ -3773,21 +3778,31 @@ export class PlanningService {
           b.created_at as "createdAt",
           s.sku_code as "skuCode",
           s.name as "skuName",
-          json_agg(
-            json_build_object(
-              'orderId', po.id,
-              'orderNumber', po.order_number,
-              'lineId', po.line_id,
-              'targetQuantity', po.target_quantity,
-              'status', po.status
-            )
-          ) FILTER (WHERE po.id IS NOT NULL) as "linkedPackagingOrders"
+          COALESCE(
+            json_agg(
+              json_build_object(
+                'orderId', po.id,
+                'orderNumber', po.order_number,
+                'orderType', po.order_type,
+                'lineId', po.line_id,
+                'targetQuantity', po.target_quantity,
+                'status', po.status
+              )
+            ) FILTER (WHERE po.id IS NOT NULL),
+            '[]'::json
+          ) as "linkedPackagingOrders"
         FROM public.batches b
-        LEFT JOIN public.skus s ON b.sku_id = s.id
-        LEFT JOIN public.production_orders po ON po.id = b.production_order_id OR po.notes ILIKE '%' || b.batch_number || '%'
-        GROUP BY b.id, s.sku_code, s.name
+        LEFT JOIN public.skus s
+          ON b.sku_id = s.id AND s.tenant_id = b.tenant_id
+        LEFT JOIN public.production_orders po_direct
+          ON po_direct.id = b.production_order_id AND po_direct.tenant_id = b.tenant_id
+        LEFT JOIN public.production_orders po
+          ON po.tenant_id = b.tenant_id
+         AND (po.id = b.production_order_id OR po.notes ILIKE '%' || b.batch_number || '%')
+        WHERE b.tenant_id = $1::uuid
+        GROUP BY b.id, po_direct.order_number, po_direct.order_type, po_direct.status, s.sku_code, s.name
         ORDER BY b.created_at DESC;
-      `);
+      `, [tenantId]);
       return res.rows;
     } finally {
       client.release();

@@ -37,6 +37,7 @@ import {
 import { useApp } from "../../context/AppContext";
 import qualityService from "../../services/qualityService";
 import warehouseService from "../../services/warehouseService";
+import productionService from "../../services/productionService";
 import { Modal } from "../../components/common/Modal";
 
 export function Traceability() {
@@ -64,13 +65,16 @@ export function Traceability() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form Field State
+  const [productionOrders, setProductionOrders] = useState([]);
+  const [notFoundQuery, setNotFoundQuery] = useState("");
   const [batchFormData, setBatchFormData] = useState({
     batchNumber: "",
+    productionOrderId: "",
     targetVolume: "10000",
     uom: "Liters",
     tankNumber: "Tank T-01 (Blender)",
     recipeVersion: "v1.0",
-    status: "Released",
+    status: "Planned",
     notes: ""
   });
 
@@ -103,6 +107,7 @@ export function Traceability() {
 
         if (data.activeLot) {
           setCurrentTrace(data.activeLot);
+          setNotFoundQuery("");
           setIsLockEnforced(Boolean(data.activeLot.isQuarantined));
           if (!lotInput || targetLot) {
             setLotInput(data.activeLot.lotNumber || "");
@@ -110,6 +115,7 @@ export function Traceability() {
         } else {
           setCurrentTrace(null);
           setIsLockEnforced(false);
+          setNotFoundQuery(data.notFound ? (data.searchQuery || targetLot || "") : "");
         }
       }
     } catch (err) {
@@ -122,23 +128,32 @@ export function Traceability() {
 
   const [availableLots, setAvailableLots] = useState([]);
 
-  // Load available lots & initial traceability cleanly without race conditions
+  // Load tenant production orders, available lots & initial traceability cleanly without race conditions
   useEffect(() => {
     let isCancelled = false;
     const loadInitialTraceability = async () => {
       try {
-        const res = await warehouseService.getLots();
-        const lots = res?.data || res || [];
-        if (!isCancelled && Array.isArray(lots) && lots.length > 0) {
-          setAvailableLots(lots.slice(0, 6));
+        const [lotsRes, ordersRes] = await Promise.allSettled([
+          warehouseService.getLots(),
+          productionService.getOrders(),
+        ]);
+        if (lotsRes.status === "fulfilled") {
+          const lots = lotsRes.value?.data || lotsRes.value || [];
+          if (!isCancelled && Array.isArray(lots) && lots.length > 0) {
+            setAvailableLots(lots.slice(0, 6));
+          }
+        }
+        if (ordersRes.status === "fulfilled") {
+          const rawOrders = ordersRes.value?.data?.data || ordersRes.value?.data || ordersRes.value || [];
+          if (!isCancelled) {
+            setProductionOrders(Array.isArray(rawOrders) ? rawOrders : []);
+          }
         }
         const params = new URLSearchParams(location.search);
         const lotParam = params.get("lot") || "";
         if (lotParam) {
           if (!isCancelled) setLotInput(lotParam);
           await fetchTraceabilityData(lotParam);
-        } else if (Array.isArray(lots) && lots.length > 0 && lots[0]?.lotNumber) {
-          await fetchTraceabilityData(lots[0].lotNumber);
         } else {
           await fetchTraceabilityData();
         }
@@ -167,8 +182,9 @@ export function Traceability() {
   const handleOpenCreateModal = () => {
     setBatchFormData({
       batchNumber: "",
+      productionOrderId: productionOrders[0]?.id || "",
       targetVolume: "",
-      uom: "Liters",
+      uom: productionOrders[0]?.uom || "Liters",
       tankNumber: "",
       recipeVersion: "",
       status: "Planned",
@@ -184,15 +200,38 @@ export function Traceability() {
       addToast("Please enter a valid Batch Number", "warning");
       return;
     }
+    if (!batchFormData.productionOrderId) {
+      addToast("Please select a Production Order for this batch.", "warning");
+      return;
+    }
     setIsSubmitting(true);
     try {
-      await warehouseService.createTraceabilityBatch(batchFormData);
-      addToast(`Batch ${batchFormData.batchNumber} created and saved in PostgreSQL database!`, "success");
+      const createdRes = await warehouseService.createTraceabilityBatch({
+        ...batchFormData,
+        productionOrderId: batchFormData.productionOrderId,
+      });
+      const createdBatch = createdRes?.data?.data || createdRes?.data || createdRes;
+      const savedBatchNumber = createdBatch?.batchNumber || batchFormData.batchNumber.trim();
+
+      // Backend registers new batches as PLANNED; if user chose Held, apply a real hold via warehouse recall API (which also logs quality_holds).
+      if (batchFormData.status === "Held") {
+        const holdReason = batchFormData.notes?.trim() || "Batch registered on hold from Warehouse Traceability";
+        await warehouseService.simulateRecall({
+          lotNumber: savedBatchNumber,
+          action: "HOLD",
+          reason: holdReason,
+        });
+        addToast(`Batch ${savedBatchNumber} created and placed on Quality Hold.`, "success");
+      } else {
+        addToast(`Batch ${savedBatchNumber} created and saved in PostgreSQL database!`, "success");
+      }
+
       setIsCreateModalOpen(false);
-      await fetchTraceabilityData(batchFormData.batchNumber);
+      await fetchTraceabilityData(savedBatchNumber);
     } catch (err) {
       console.error("Error creating batch:", err);
-      addToast("Failed to save batch: " + (err.response?.data?.message || err.message), "error");
+      const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to save batch.";
+      addToast(errMsg, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -203,11 +242,12 @@ export function Traceability() {
     setEditingBatch(batch);
     setBatchFormData({
       batchNumber: batch.batchNumber || "",
+      productionOrderId: batch.productionOrderId || "",
       targetVolume: String(batch.targetVolume || "1000"),
       uom: batch.uom || "Liters",
       tankNumber: batch.tankNumber || "Tank T-01",
       recipeVersion: batch.recipeVersion || "v1.0",
-      status: batch.status || "Released",
+      status: batch.status || "Planned",
       notes: batch.notes || ""
     });
     setIsEditModalOpen(true);
@@ -226,7 +266,8 @@ export function Traceability() {
       await fetchTraceabilityData(batchFormData.batchNumber);
     } catch (err) {
       console.error("Error updating batch:", err);
-      addToast("Failed to update batch: " + (err.response?.data?.message || err.message), "error");
+      const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to update batch.";
+      addToast(errMsg, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -262,26 +303,22 @@ export function Traceability() {
   };
 
   const handleEnforceQuarantineLock = async () => {
-    setIsLockEnforced(true);
-    setIsQuarantineModalOpen(false);
-    if (currentTrace) {
-      try {
-        await warehouseService.simulateRecall({
-          lotNumber: currentTrace.lotNumber,
-          action: "HOLD",
-          reason: quarantineReason || "CRITICAL HOLD: Automated WMS Lock"
-        });
-        await qualityService.placeHold({
-          batchId: currentTrace.lotNumber,
-          lotNumber: currentTrace.lotNumber,
-          reason: quarantineReason || "CRITICAL HOLD: Automated WMS Lock",
-          severity: "HIGH",
-        }).catch(err => console.warn("qualityService.placeHold offline:", err.message));
-        await fetchTraceabilityData(currentTrace.lotNumber);
-      } catch (err) {
-        console.warn("Backend recall sync error:", err);
-      }
-      addToast(`CRITICAL HOLD: Automated WMS Lock placed on Lot ${currentTrace.lotNumber}. Reason: ${quarantineReason}. Downstream dispatches halted.`, "error");
+    if (!currentTrace) return;
+    const reason = quarantineReason || "CRITICAL HOLD: Automated WMS Lock";
+    try {
+      await warehouseService.simulateRecall({
+        lotNumber: currentTrace.lotNumber,
+        action: "HOLD",
+        reason
+      });
+      await fetchTraceabilityData(currentTrace.lotNumber);
+      setIsLockEnforced(true);
+      setIsQuarantineModalOpen(false);
+      addToast(`CRITICAL HOLD: Automated WMS Lock placed on Lot ${currentTrace.lotNumber}. Reason: ${reason}. Downstream dispatches halted.`, "error");
+    } catch (err) {
+      console.error("Quarantine hold failed:", err);
+      const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to place quarantine hold.";
+      addToast(errMsg, "error");
     }
   };
 
@@ -780,6 +817,11 @@ export function Traceability() {
 
       {/* Mode View Tabs (Forward Traceability vs Backward Genealogy vs Mock Recall) */}
       <div ref={traceResultsRef} />
+      {!currentTrace && notFoundQuery && (
+        <div style={{ backgroundColor: "#FFFFFF", padding: "24px", borderRadius: "14px", border: "1px solid #FECACA", color: "#991b1b", fontSize: "13.5px", fontWeight: 700 }}>
+          No batch or lot matching "{notFoundQuery}" was found for this organization.
+        </div>
+      )}
       {currentTrace && (
         <>
           <div style={{ display: "flex", gap: "10px", borderBottom: "1px solid #E8DDCF", paddingBottom: "10px", flexWrap: "wrap" }}>
@@ -941,6 +983,40 @@ export function Traceability() {
                     <Truck size={14} color="#10B981" /> View Shipment Manifest
                   </button>
                 </div>
+
+                {/* End-to-End Chain Strip: Batch -> Production Order -> Customer Order -> Lots -> Shipment */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: "10px", marginTop: "14px", padding: "12px", borderRadius: "10px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF", fontSize: "12px" }}>
+                  <div>
+                    <div style={{ fontSize: "10px", fontWeight: 800, color: "#8C7B6E", textTransform: "uppercase" }}>Batch</div>
+                    <div style={{ fontWeight: 800, fontFamily: "var(--font-mono, monospace)", color: "#2B1D11" }}>{currentTrace.lotNumber}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "10px", fontWeight: 800, color: "#8C7B6E", textTransform: "uppercase" }}>Production Order</div>
+                    <div style={{ fontWeight: 800, fontFamily: "var(--font-mono, monospace)", color: "#2B1D11" }}>
+                      {currentTrace.productionOrder?.orderNumber || "Not linked"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "10px", fontWeight: 800, color: "#8C7B6E", textTransform: "uppercase" }}>Customer Order</div>
+                    <div style={{ fontWeight: 800, fontFamily: "var(--font-mono, monospace)", color: "#2B1D11" }}>
+                      {currentTrace.customerOrder?.orderNumber || "Not linked"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "10px", fontWeight: 800, color: "#8C7B6E", textTransform: "uppercase" }}>Linked Lots</div>
+                    <div style={{ fontWeight: 800, color: "#2B1D11" }}>
+                      {(currentTrace.lots || []).length} lots
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: "10px", fontWeight: 800, color: "#8C7B6E", textTransform: "uppercase" }}>Shipments</div>
+                    <div style={{ fontWeight: 800, fontFamily: "var(--font-mono, monospace)", color: "#059669" }}>
+                      {currentTrace.forwardTrace?.shipments?.length > 0
+                        ? currentTrace.forwardTrace.shipments.map((s) => s.shipmentNumber).join(", ")
+                        : "Pending dispatch"}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Sequential Forward Timeline Cards */}
@@ -1011,7 +1087,11 @@ export function Traceability() {
                   <div style={{ flex: 1 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                       <strong style={{ fontSize: "14.5px", color: "#2B1D11" }}>Palletization, Shipping Manifest & Customer Delivery</strong>
-                      <span style={{ fontSize: "12px", color: "#059669", fontWeight: 750 }}>Shipped Under BOL-99410</span>
+                      <span style={{ fontSize: "12px", color: "#059669", fontWeight: 750 }}>
+                        {currentTrace.shipmentManifest?.bolNumber
+                          ? `Shipped Under ${currentTrace.shipmentManifest.bolNumber}`
+                          : "Pending Dispatch"}
+                      </span>
                     </div>
                     <p style={{ fontSize: "13px", color: "#6B5B4E", margin: "4px 0 10px 0" }}>
                       Serialized pallet tracking with GS1-128 barcode standards:
@@ -1199,6 +1279,41 @@ export function Traceability() {
       >
         <form onSubmit={handleCreateBatchSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "14px" }}>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: 750, color: "#2B1D11", marginBottom: "5px" }}>
+                Production Order <span style={{ color: "#dc2626" }}>*</span>
+              </label>
+              <select
+                required
+                value={batchFormData.productionOrderId}
+                onChange={(e) => {
+                  const chosen = productionOrders.find((po) => po.id === e.target.value);
+                  setBatchFormData({
+                    ...batchFormData,
+                    productionOrderId: e.target.value,
+                    uom: chosen?.uom || batchFormData.uom,
+                  });
+                }}
+                style={{
+                  width: "100%",
+                  padding: "9px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #E8DDCF",
+                  backgroundColor: "#F6F3EE",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  color: "#261603"
+                }}
+              >
+                <option value="">Select a production order...</option>
+                {productionOrders.map((po) => (
+                  <option key={po.id} value={po.id}>
+                    {po.orderNumber} — {po.sku?.name || po.productName || "SKU"} ({po.orderType || "PROCESSING"} • {po.status || "OPEN"})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label style={{ display: "block", fontSize: "12.5px", fontWeight: 750, color: "#2B1D11", marginBottom: "5px" }}>
                 Batch Number <span style={{ color: "#dc2626" }}>*</span>
@@ -1336,6 +1451,7 @@ export function Traceability() {
                   color: "#261603"
                 }}
               >
+                <option value="Planned">Planned</option>
                 <option value="Released">Released</option>
                 <option value="In Progress">In Progress</option>
                 <option value="Under QA Review">Under QA Review</option>
@@ -1418,6 +1534,33 @@ export function Traceability() {
       >
         <form onSubmit={handleEditBatchSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "14px" }}>
+            <div style={{ gridColumn: "1 / -1" }}>
+              <label style={{ display: "block", fontSize: "12.5px", fontWeight: 750, color: "#2B1D11", marginBottom: "5px" }}>
+                Linked Production Order
+              </label>
+              <select
+                value={batchFormData.productionOrderId}
+                disabled
+                style={{
+                  width: "100%",
+                  padding: "9px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #E8DDCF",
+                  backgroundColor: "#EFECE6",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  color: "#6B5B4E"
+                }}
+              >
+                <option value="">Not linked</option>
+                {productionOrders.map((po) => (
+                  <option key={po.id} value={po.id}>
+                    {po.orderNumber} — {po.sku?.name || po.productName || "SKU"} ({po.orderType || "PROCESSING"} • {po.status || "OPEN"})
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label style={{ display: "block", fontSize: "12.5px", fontWeight: 750, color: "#2B1D11", marginBottom: "5px" }}>
                 Batch Number
@@ -1549,6 +1692,7 @@ export function Traceability() {
                   color: "#261603"
                 }}
               >
+                <option value="Planned">Planned</option>
                 <option value="Released">Released</option>
                 <option value="In Progress">In Progress</option>
                 <option value="Under QA Review">Under QA Review</option>
