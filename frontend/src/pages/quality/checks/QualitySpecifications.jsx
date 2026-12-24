@@ -261,7 +261,20 @@ export function QualitySpecifications() {
               </tr>
             </thead>
             <tbody>
-              {specs.map((s) => {
+              {specs.length === 0 ? (
+                <tr>
+                  <td colSpan={4} style={{ padding: "36px 20px", textAlign: "center", color: "#6B5B4E" }}>
+                    <div style={{ fontWeight: 800, fontSize: "14px", color: "#2B1D11" }}>
+                      No Quality Specifications Configured
+                    </div>
+                    <div style={{ fontSize: "12.5px", marginTop: "6px", maxWidth: "520px", marginLeft: "auto", marginRight: "auto" }}>
+                      Configure product tolerances and CCP limits using <strong>+ Add Specification</strong> above or in{" "}
+                      <strong>Master Data → Quality Specifications</strong> (<code>/master-data/quality-specs</code>).
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                specs.map((s) => {
                 const isCcpActive = Boolean(s.ccp && String(s.ccp).startsWith("Yes"));
 
                 return (
@@ -334,7 +347,7 @@ export function QualitySpecifications() {
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>

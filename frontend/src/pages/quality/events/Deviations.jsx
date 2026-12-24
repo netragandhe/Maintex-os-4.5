@@ -207,6 +207,38 @@ export function Deviations() {
         </div>
       </div>
 
+      {!loading && categories.length === 0 && (
+        <div
+          style={{
+            padding: "12px 16px",
+            borderRadius: "12px",
+            border: "1px solid #F59E0B",
+            backgroundColor: "#FFFBEB",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+            fontSize: "13px",
+            color: "#92400E"
+          }}
+        >
+          <div>
+            <strong>No deviation categories configured for this organization.</strong>{" "}
+            Configure master deviation categories in{" "}
+            <strong>Master Data → Quality Specifications → Deviation Categories</strong> (<code>/master-data/quality-specs</code>) or add one here.
+          </div>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <Button variant="outline" size="sm" onClick={() => navigate("/master-data/quality-specs")}>
+              Configure in Master Data
+            </Button>
+            <Button variant="primary" size="sm" icon={Plus} onClick={() => setShowAddCatModal(true)}>
+              + Add Category
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* KPI Overview Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "16px" }}>
         <Card interactive onClick={() => { setSeverityFilter("ALL"); document.getElementById("qa-dev-table")?.scrollIntoView({ behavior: "smooth", block: "start" }); }} style={{ padding: "18px 20px", borderRadius: "14px", border: "1px solid #E8DDCF", backgroundColor: "#FFFFFF" }}>
@@ -534,7 +566,7 @@ export function Deviations() {
                     style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", outline: "none", boxSizing: "border-box" }}
                   >
                     {categories.length === 0 ? (
-                      <option value="">No categories configured yet (Click '+ Add Category')</option>
+                      <option value="">No categories configured yet</option>
                     ) : (
                       <>
                         <option value="">-- Select Category --</option>
@@ -546,6 +578,12 @@ export function Deviations() {
                       </>
                     )}
                   </select>
+                  {categories.length === 0 && (
+                    <div style={{ marginTop: "6px", fontSize: "11.5px", color: "#92400E", backgroundColor: "#FFFBEB", padding: "6px 8px", borderRadius: "6px", border: "1px solid #FCD34D" }}>
+                      Deviation categories are empty. Configure them in{" "}
+                      <strong>Master Data → Quality Specifications → Deviation Categories</strong> (<code>/master-data/quality-specs</code>) or click <strong>+ Add Category</strong> above.
+                    </div>
+                  )}
                 </div>
 
                 <div>

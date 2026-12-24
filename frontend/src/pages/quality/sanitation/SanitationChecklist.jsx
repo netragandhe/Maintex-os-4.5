@@ -89,14 +89,6 @@ export function SanitationChecklist() {
         status: "PASS",
         steps
       });
-      await qualityService.submitCCPCheck({
-        ccpCode: "CIP-SAN-LINE1",
-        ccpName: "Line 1 5-Step CIP Sanitation & Titration",
-        targetValue: 100,
-        actualValue: 100,
-        uom: "%",
-        notes: `CIP Loop 01 fully sanitized and validated by ${operatorName}.`
-      });
       addToast("SANITATION VERIFIED: CIP cycle successfully logged and line sanitized for production.", "success");
     } catch (err) {
       console.warn("Sanitation save error:", err);
@@ -346,7 +338,20 @@ export function SanitationChecklist() {
               </tr>
             </thead>
             <tbody>
-              {steps.map((step) => {
+              {steps.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: "36px 20px", textAlign: "center", color: "#6B5B4E" }}>
+                    <div style={{ fontWeight: 800, fontSize: "14px", color: "#2B1D11" }}>
+                      No CIP Sanitation Steps Configured
+                    </div>
+                    <div style={{ fontSize: "12.5px", marginTop: "6px", maxWidth: "520px", marginLeft: "auto", marginRight: "auto" }}>
+                      CIP sanitation classes and cleaning protocols are configured in{" "}
+                      <strong>Master Data → Sanitation &amp; Allergens</strong> (<code>/master-data/sanitation-allergens</code>).
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                steps.map((step) => {
                 const isDone = step.completed === true;
 
                 return (
@@ -453,7 +458,7 @@ export function SanitationChecklist() {
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>

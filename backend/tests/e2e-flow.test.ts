@@ -237,6 +237,7 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
         ccpCode: "CCP-COOK-01",
         ccpName: "Thermal Cook Core Temp",
         actualValue: 76,
+        signaturePin: DEMO_PIN,
       },
     });
     expect([200, 201]).toContain(ccpPassRes.statusCode);
@@ -252,6 +253,7 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
         ccpCode: "CCP-COOK-01",
         ccpName: "Thermal Cook Core Temp",
         actualValue: 96,
+        signaturePin: DEMO_PIN,
       },
     });
     expect([200, 201]).toContain(ccpFailRes.statusCode);
@@ -298,6 +300,7 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
         ccpCode: "CCP-COOK-01",
         ccpName: "Thermal Cook Core Temp",
         actualValue: 76,
+        signaturePin: DEMO_PIN,
       },
     });
     expect([200, 201]).toContain(ccpRecheckRes.statusCode);

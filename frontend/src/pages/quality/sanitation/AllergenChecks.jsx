@@ -278,7 +278,20 @@ export function AllergenChecks() {
               </tr>
             </thead>
             <tbody>
-              {audits.map((audit) => {
+              {audits.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: "36px 20px", textAlign: "center", color: "#6B5B4E" }}>
+                    <div style={{ fontWeight: 800, fontSize: "14px", color: "#2B1D11" }}>
+                      No Allergen Checkpoints or Audits Configured
+                    </div>
+                    <div style={{ fontSize: "12.5px", marginTop: "6px", maxWidth: "520px", marginLeft: "auto", marginRight: "auto" }}>
+                      Configure master allergen rules in{" "}
+                      <strong>Master Data → Sanitation &amp; Allergens</strong> (<code>/master-data/sanitation-allergens</code>) or add a changeover check using <strong>+ Add Check</strong> above.
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                audits.map((audit) => {
                 const isCleared = audit.status === "AUDIT CLEARED";
 
                 return (
@@ -388,7 +401,7 @@ export function AllergenChecks() {
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>

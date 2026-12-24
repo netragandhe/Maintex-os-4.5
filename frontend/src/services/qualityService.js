@@ -38,6 +38,10 @@ export const qualityService = {
     return apiClient.get(`/quality/ccp${query}`);
   },
 
+  async getCcpContext() {
+    return apiClient.get("/quality/ccp/context");
+  },
+
   async submitCCPCheck(checkData) {
     return apiClient.post("/quality/ccp", checkData);
   },

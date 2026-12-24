@@ -166,6 +166,7 @@ export function QualityDashboard() {
             actions.push({
               label: `Batch ${b.batchNumber || b.id} waiting for QA release (${b.productName || "Product"})`,
               path: "/quality/release/review",
+              state: { releaseId: b.requestId || b.id, batch: b.batchNumber || b.batch, item: b },
             });
           });
           if (summary.activeHolds > 0) {
@@ -182,7 +183,7 @@ export function QualityDashboard() {
               {actions.map((a, idx) => (
                 <div
                   key={idx}
-                  onClick={() => navigate(a.path)}
+                  onClick={() => navigate(a.path, a.state ? { state: a.state } : undefined)}
                   style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid var(--border-subtle)", cursor: "pointer", fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" , flexWrap: "wrap", gap: "10px" }}
                 >
                   <span>{a.label}</span>

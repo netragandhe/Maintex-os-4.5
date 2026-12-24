@@ -48,6 +48,7 @@ export async function qualityRoutes(fastify: FastifyInstance) {
   fastify.get("/dashboard", { schema: { tags: ["Quality & QMS"], summary: "Quality Control Dashboard KPI Summary (Alias)" } }, qualityController.getQualitySummary.bind(qualityController));
 
   fastify.get("/ccp", { schema: { tags: ["Quality & QMS"], summary: "List Critical Control Point Checks" } }, qualityController.getCcpChecks.bind(qualityController));
+  fastify.get("/ccp/context", { schema: { tags: ["Quality & QMS"], summary: "List Tenant CCP Specs and Batches for CCP Form" } }, qualityController.getCcpContext.bind(qualityController));
   fastify.post("/ccp", { preHandler: [requirePolicyAction("RECORD_CCP_CHECK")], schema: { tags: ["Quality & QMS"], summary: "Record In-Process CCP Check (Auto PASS/FAIL)" } }, qualityController.recordCcpCheck.bind(qualityController));
   fastify.post("/ccp/export", { schema: { tags: ["Quality & QMS"], summary: "Export Critical Control Point Checks Report" } }, qualityController.exportCcpChecks.bind(qualityController));
   fastify.delete("/ccp/:id", { schema: { tags: ["Quality & QMS"], summary: "Delete Critical Control Point Check Record" } }, qualityController.deleteCcpCheck.bind(qualityController));
