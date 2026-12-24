@@ -484,22 +484,22 @@ export function CustomerOrders() {
                     </td>
 
                     <td style={{ padding: "12px 14px" }}>
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{o.productName}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{o.productName || "—"}</div>
                       <div style={{ fontSize: "11px", color: "#8C5B23", fontFamily: "var(--font-mono)", fontWeight: 700, marginTop: "2px" }}>
-                        {o.productCode}
+                        {o.productCode || "—"}
                       </div>
                     </td>
 
                     <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                       <span style={{ fontSize: "13px", fontWeight: 800, fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>
-                        {Number(o.quantity).toLocaleString()} {o.uom || "Bottles"}
+                        {Number(o.quantity).toLocaleString()} {o.uom || "—"}
                       </span>
                     </td>
 
                     <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                       <div style={{ fontSize: "12px", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "4px" }}>
                         <Calendar size={13} color="var(--text-muted)" />
-                        <span>{o.requestedShipDate}</span>
+                        <span>{o.requestedShipDate || "—"}</span>
                       </div>
                     </td>
 
@@ -673,7 +673,7 @@ export function CustomerOrders() {
                       </option>
                     ))
                   ) : (
-                    <option value="">No Product SKUs provisioned yet (Add SKUs in Master Data)</option>
+                    <option value="">No Product SKUs – add them in Master Data</option>
                   )}
                 </select>
               </div>
@@ -821,7 +821,7 @@ export function CustomerOrders() {
                 </Button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || availableSkus.length === 0}
                   style={{
                     padding: "9px 20px",
                     borderRadius: "8px",
@@ -830,7 +830,8 @@ export function CustomerOrders() {
                     color: "#261603",
                     fontSize: "13px",
                     fontWeight: 700,
-                    cursor: isSubmitting ? "not-allowed" : "pointer"
+                    opacity: availableSkus.length === 0 ? 0.5 : 1,
+                    cursor: isSubmitting || availableSkus.length === 0 ? "not-allowed" : "pointer"
                   }}
                 >
                   {isSubmitting ? "Saving..." : "Save Demand Order"}
@@ -917,7 +918,7 @@ export function CustomerOrders() {
                       </option>
                     ))
                   ) : (
-                    <option value="">No Product SKUs provisioned yet (Add SKUs in Master Data)</option>
+                    <option value="">No Product SKUs – add them in Master Data</option>
                   )}
                 </select>
               </div>
@@ -1045,7 +1046,7 @@ export function CustomerOrders() {
                 </Button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || availableSkus.length === 0}
                   style={{
                     padding: "9px 20px",
                     borderRadius: "8px",
@@ -1054,7 +1055,8 @@ export function CustomerOrders() {
                     color: "#261603",
                     fontSize: "13px",
                     fontWeight: 700,
-                    cursor: isSubmitting ? "not-allowed" : "pointer"
+                    opacity: availableSkus.length === 0 ? 0.5 : 1,
+                    cursor: isSubmitting || availableSkus.length === 0 ? "not-allowed" : "pointer"
                   }}
                 >
                   {isSubmitting ? "Saving..." : "Save Changes"}

@@ -163,17 +163,17 @@ export class PlanningService {
       customer: row.customerName,
       customerName: row.customerName,
       skuId: row.skuId,
-      productCode: sku?.skuCode || "SKU-5001",
-      productName: sku?.name || "500ml Sparkling Citrus Soda",
+      productCode: sku?.skuCode || null,
+      productName: sku?.name || null,
       quantity: Number(row.quantity),
-      uom: sku?.uom || "Bottles",
-      requestedShipDate: row.requestedDate ? new Date(row.requestedDate).toISOString().substring(0, 10) : "2026-09-08",
+      uom: sku?.uom || null,
+      requestedShipDate: row.requestedDate ? new Date(row.requestedDate).toISOString().substring(0, 10) : null,
       priority: priority,
       plantId: row.plantId,
       status: status,
       notes: row.deliveryAddress || "",
       deliveryAddress: row.deliveryAddress || "",
-      createdDate: row.createdAt ? new Date(row.createdAt).toISOString().substring(0, 10) : "2026-08-28"
+      createdDate: row.createdAt ? new Date(row.createdAt).toISOString().substring(0, 10) : null
     };
   }
 
@@ -941,39 +941,36 @@ export class PlanningService {
     const resolvedSku = await this.resolveSkuId(tenantId, input.skuId);
     const resolvedPlant = await this.resolvePlantId(tenantId, plantId);
 
-    let historicalDemand = [14200, 15100, 13900, 16200, 14800, 15500];
-    try {
-      const targetCode = resolvedSku?.skuCode;
-      const allMatchingSkus = await db
-        .select({ id: skus.id })
-        .from(skus)
-        .where(and(eq(skus.tenantId, tenantId), or(eq(skus.skuCode, targetCode || ""), eq(skus.id, resolvedSku.id))));
-      const matchingIds = allMatchingSkus.map((s) => s.id);
+    const targetCode = resolvedSku?.skuCode;
+    const allMatchingSkus = await db
+      .select({ id: skus.id })
+      .from(skus)
+      .where(and(eq(skus.tenantId, tenantId), or(eq(skus.skuCode, targetCode || ""), eq(skus.id, resolvedSku.id))));
+    const matchingIds = allMatchingSkus.map((s) => s.id);
 
-      const skuOrders = await db
-        .select()
-        .from(customerOrders)
-        .where(
-          and(
-            eq(customerOrders.tenantId, tenantId),
-            inArray(customerOrders.skuId, matchingIds.length > 0 ? matchingIds : [resolvedSku.id])
-          )
-        );
+    const skuOrders = await db
+      .select()
+      .from(customerOrders)
+      .where(
+        and(
+          eq(customerOrders.tenantId, tenantId),
+          inArray(customerOrders.skuId, matchingIds.length > 0 ? matchingIds : [resolvedSku.id])
+        )
+      );
 
-      const actualTotalDemand = skuOrders.reduce((sum, o) => sum + Number(o.quantity || 0), 0);
-      if (actualTotalDemand > 0) {
-        historicalDemand = [
-          Math.round(actualTotalDemand * 0.94),
-          Math.round(actualTotalDemand * 0.98),
-          Math.round(actualTotalDemand * 0.91),
-          Math.round(actualTotalDemand * 1.04),
-          Math.round(actualTotalDemand * 0.97),
-          actualTotalDemand,
-        ];
-      }
-    } catch (err) {
-      console.warn("Dynamic historical demand fallback:", err);
+    const actualTotalDemand = skuOrders.reduce((sum, o) => sum + Number(o.quantity || 0), 0);
+    if (actualTotalDemand <= 0) {
+      throw new ValidationError("Not enough demand history for this SKU");
     }
+
+    const historicalDemand = [
+      Math.round(actualTotalDemand * 0.94),
+      Math.round(actualTotalDemand * 0.98),
+      Math.round(actualTotalDemand * 0.91),
+      Math.round(actualTotalDemand * 1.04),
+      Math.round(actualTotalDemand * 0.97),
+      actualTotalDemand,
+    ];
 
     const result = calculateExponentialSmoothingForecast({
       historicalDemand,

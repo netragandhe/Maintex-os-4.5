@@ -1194,10 +1194,11 @@ export class MasterDataService {
   // 5. WORK CENTERS
   // ==========================================
   async listWorkCenters(tenantId: string | undefined, plantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
-      let query = sql`SELECT * FROM public.work_centers`;
+      let query = sql`SELECT * FROM public.work_centers WHERE tenant_id = ${tenantId}::uuid`;
       if (plantId && plantId !== "ALL") {
-        query = sql`SELECT * FROM public.work_centers WHERE plant_id::text = ${plantId}`;
+        query = sql`${query} AND plant_id::text = ${plantId}`;
       }
       query = sql`${query} ORDER BY created_at DESC`;
       const res = await db.execute(query);
@@ -3066,11 +3067,13 @@ export class MasterDataService {
   // 14. SKUs, BOMs, ASSETS, STAFF, SPECS
   // ==========================================
   async listSkus(tenantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT s.*, pf.name AS family_name, pf.code AS family_code
         FROM public.skus s
         LEFT JOIN public.product_families pf ON pf.id = s.family_id
+        WHERE s.tenant_id = ${tenantId}::uuid
         ORDER BY s.created_at DESC
       `);
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
@@ -3686,10 +3689,12 @@ export class MasterDataService {
   }
 
   async listAssetTypes(tenantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT id, name, code, description, created_at
         FROM public.asset_types
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY name ASC
       `);
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
@@ -3774,10 +3779,12 @@ export class MasterDataService {
   }
 
   async listCriticalityLevels(tenantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT id, name, code, description, created_at
         FROM public.criticality_levels
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY name ASC
       `);
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
@@ -4186,19 +4193,22 @@ export class MasterDataService {
   }
 
   async listStaff(tenantId: string | undefined, plantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
-      let query = sql`SELECT * FROM public.staff`;
+      let query = sql`SELECT * FROM public.staff WHERE tenant_id = ${tenantId}::uuid`;
       if (plantId && plantId !== "ALL") {
         const isUuid = plantId.length === 36 && plantId.includes("-");
         if (isUuid) {
-          query = sql`SELECT * FROM public.staff WHERE (plant_id IS NULL OR plant_id = ${plantId}::uuid)`;
+          query = sql`${query} AND (plant_id IS NULL OR plant_id = ${plantId}::uuid)`;
         } else {
           query = sql`
-            SELECT * FROM public.staff
-            WHERE plant_id IS NULL
-               OR plant_id::text = ${plantId}
-               OR plant_id IN (SELECT id FROM public.plants WHERE code = ${plantId} OR id::text = ${plantId})
-               OR NOT EXISTS (SELECT 1 FROM public.plants WHERE id::text = ${plantId})
+            ${query}
+            AND (
+              plant_id IS NULL
+              OR plant_id::text = ${plantId}
+              OR plant_id IN (SELECT id FROM public.plants WHERE tenant_id = ${tenantId}::uuid AND (code = ${plantId} OR id::text = ${plantId}))
+              OR NOT EXISTS (SELECT 1 FROM public.plants WHERE tenant_id = ${tenantId}::uuid AND id::text = ${plantId})
+            )
           `;
         }
       }
