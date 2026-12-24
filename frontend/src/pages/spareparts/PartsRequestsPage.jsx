@@ -43,6 +43,7 @@ export function PartsRequestsPage() {
   const pendingCount = partsRequests.filter((r) => r.status === "Pending").length;
   const approvedCount = partsRequests.filter((r) => r.status === "Approved").length;
   const issuedCount = partsRequests.filter((r) => r.status === "Issued").length;
+  const fulfillmentRate = partsRequests.length > 0 ? `${((issuedCount / partsRequests.length) * 100).toFixed(1)}%` : "—";
 
   const filteredRequests = (partsRequests || []).filter((r) => {
     const q = searchQuery.toLowerCase();
@@ -146,9 +147,9 @@ export function PartsRequestsPage() {
         />
         <StatCard
           title="Fulfillment Rate"
-          value="98.5%"
+          value={fulfillmentRate}
           unit="On-Time"
-          trend={{ value: "Rapid dispatch SLA", isPositive: true, text: "" }}
+          trend={{ value: partsRequests.length > 0 ? `${issuedCount} of ${partsRequests.length} issued` : "No requests yet", isPositive: partsRequests.length > 0, text: "" }}
           icon={UserCheck}
           colorVariant="emerald"
         />

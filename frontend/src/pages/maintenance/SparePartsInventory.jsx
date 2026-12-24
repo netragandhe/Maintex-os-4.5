@@ -63,6 +63,8 @@ export function SparePartsInventory() {
 
   const lowStockCount = spareParts.filter((p) => (p.status || "").toLowerCase().includes("low stock")).length;
   const totalValuation = spareParts.reduce((sum, p) => sum + (Number(p.stock) || 0) * (Number(p.unitCost) || 0), 0);
+  const inStockCount = spareParts.filter((p) => Number(p.stock ?? p.currentStock ?? 0) > 0).length;
+  const stockAvailability = spareParts.length > 0 ? `${((inStockCount / spareParts.length) * 100).toFixed(1)}%` : "—";
 
   const handleAddPartSubmit = async (e) => {
     e.preventDefault();
@@ -328,7 +330,7 @@ export function SparePartsInventory() {
         />
         <StatCard
           title="Stock Availability"
-          value="98.5%"
+          value={stockAvailability}
           unit="Ready Rate"
           icon={CheckCircle2}
           colorVariant="cyan"

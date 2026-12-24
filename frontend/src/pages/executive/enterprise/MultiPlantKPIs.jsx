@@ -17,9 +17,9 @@ export function MultiPlantKPIs() {
   const [kpis, setKpis] = useState([]);
 
   const [summary, setSummary] = useState({
-    avgOee: "0%",
-    avgFpy: "0%",
-    labourEfficiency: "0%"
+    avgOee: "—",
+    avgFpy: "—",
+    labourEfficiency: "—"
   });
 
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
@@ -42,14 +42,14 @@ export function MultiPlantKPIs() {
     setLoading(true);
     try {
       const res = await executiveService.getMultiPlantKpis();
-      if (res && res.data) {
-        if (res.data.plants && res.data.plants.length > 0) {
-          setKpis(res.data.plants);
-        }
+      const payload = res?.data || res;
+      if (payload) {
+        setKpis(Array.isArray(payload.plants) ? payload.plants : []);
+        const clean = (v) => (!v || v === "N/A" ? "—" : v);
         setSummary({
-          avgOee: res.data.avgOee || "84.2%",
-          avgFpy: res.data.avgFpy || "97.9%",
-          labourEfficiency: res.data.labourEfficiency || "93.1%"
+          avgOee: clean(payload.avgOee),
+          avgFpy: clean(payload.avgFpy),
+          labourEfficiency: clean(payload.labourEfficiency)
         });
       }
     } catch (err) {
