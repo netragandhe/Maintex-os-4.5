@@ -25,7 +25,7 @@ export function Approvals() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createForm, setCreateForm] = useState({
     type: "Sanitation Release",
-    details: "Line 1 clean-in-place signed off by operator. Requires supervisor sign-off.",
+    details: "",
     requestedBy: "",
     proposedSpeed: 0,
   });
@@ -343,7 +343,7 @@ export function Approvals() {
               value={createForm.details}
               onChange={(e) => setCreateForm({ ...createForm, details: e.target.value })}
               className="form-input"
-              placeholder="e.g. Line 1 clean-in-place completed and ATP swab testing passed. Ready for bottling run."
+              placeholder="e.g. Clean-in-place completed and ATP swab testing passed. Ready for production run."
               style={{ width: "100%", fontSize: "12px", backgroundColor: "#FFFFFF", padding: "8px" }}
             />
           </div>
@@ -394,7 +394,10 @@ export function Approvals() {
         isOpen={isSpeedModalOpen}
         onClose={() => setIsSpeedModalOpen(false)}
         title="Approve Line Speed-Up Proposal"
-        subtitle={`Request ID: ${speedReqId} — Line 1 Aseptic Filler`}
+        subtitle={`Request ID: ${speedReqId} — ${(() => {
+          const req = requests.find((a) => a.id === speedReqId);
+          return req?.line || req?.lineName || req?.workCenter || "—";
+        })()}`}
         maxWidth="480px"
       >
         <form onSubmit={handleConfirmSpeedupSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>

@@ -5028,15 +5028,18 @@ export class DashboardsService {
   // ─── Operator Report Issue & Safety Exception ──────────────────────────────
   async getReportIssueStatus(tenantId: string) {
     let dbAssets: any[] = [];
-    try {
-      const res = await db.execute(sql`
-        SELECT id, asset_code as "assetCode", name, status
-        FROM public.assets
-        ORDER BY created_at ASC
-      `);
-      dbAssets = res.rows || res;
-    } catch (err: any) {
-      console.warn("[getReportIssueStatus] DB fetch assets failed:", err.message);
+    if (isValidUuid(tenantId)) {
+      try {
+        const res = await db.execute(sql`
+          SELECT id, asset_code as "assetCode", name, status
+          FROM public.assets
+          WHERE tenant_id = ${tenantId}::uuid
+          ORDER BY created_at ASC
+        `);
+        dbAssets = res.rows || res;
+      } catch (err: any) {
+        console.warn("[getReportIssueStatus] DB fetch assets failed:", err.message);
+      }
     }
 
     return {

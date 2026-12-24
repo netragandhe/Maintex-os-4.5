@@ -97,11 +97,11 @@ export function Workforce() {
     qualificationStatus: "In Qualification",
     status: "On Shift",
     phone: "",
-    activeStation: "Line 1 Bottling & Canning (250 BPM)"
+    activeStation: ""
   });
 
   const [skillForm, setSkillForm] = useState({
-    skillName: "High-Speed Bottling Automation",
+    skillName: "",
     skillCategory: "Machine Operation",
     skillLevel: "Advanced"
   });

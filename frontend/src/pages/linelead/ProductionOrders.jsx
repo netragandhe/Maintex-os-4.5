@@ -33,8 +33,8 @@ export function ProductionOrders() {
           const isCompleted = order.status === "Completed" || order.status === "COMPLETED";
 
           const lineName = typeof order.line === "object" && order.line !== null
-            ? (order.line.name || order.line.code || "Line 1 (Aseptic Bottling)")
-            : (order.line || "Line 1 (Aseptic Bottling)");
+            ? (order.line.name || order.line.code || "—")
+            : (order.line || "—");
 
           const prodQty = Number(order.producedQuantity) || 0;
           const targetQty = Number(order.targetQuantity) || 0;

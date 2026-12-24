@@ -125,11 +125,11 @@ export async function seedDemoCompany() {
     })
     .onConflictDoNothing();
 
-  // Ensure demo plant has a timezone if it was previously seeded empty
+  // Ensure demo plant timezone matches Chicago location (only touches Demo Meats Pvt Ltd plant)
   await pool.query(
     `UPDATE public.plants
         SET timezone = 'America/Chicago'
-      WHERE id = $1 AND tenant_id = $2 AND (timezone IS NULL OR TRIM(timezone) = '')`,
+      WHERE id = $1 AND tenant_id = $2`,
     [DEMO_PLANT_ID, DEMO_TENANT_ID]
   );
 

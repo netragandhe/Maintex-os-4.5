@@ -597,11 +597,11 @@ export class ProductionService {
       let companyId = input.companyId || input.company_id || null;
       if (companyId) {
         const compCheck = await client.query(
-          `SELECT id FROM public.companies WHERE (id::text = $1 OR code = $1);`,
-          [companyId]
+          `SELECT id FROM public.companies WHERE tenant_id = $2 AND (id::text = $1 OR code = $1);`,
+          [companyId, tenantId]
         );
         if (compCheck.rows.length === 0) {
-          throw new ValidationError(`Selected Company (${companyId}) does not exist`);
+          throw new ValidationError("Selected Company does not exist");
         }
         companyId = compCheck.rows[0].id;
       }
@@ -827,8 +827,21 @@ export class ProductionService {
       }
 
       if (input.companyId !== undefined) {
-        updates.push(`company_id = $${idx++}`);
-        values.push(input.companyId || null);
+        const rawCompanyId = input.companyId || null;
+        if (rawCompanyId) {
+          const compCheck = await client.query(
+            `SELECT id FROM public.companies WHERE tenant_id = $2 AND (id::text = $1 OR code = $1);`,
+            [rawCompanyId, tenantId]
+          );
+          if (compCheck.rows.length === 0) {
+            throw new ValidationError("Selected Company does not exist");
+          }
+          updates.push(`company_id = $${idx++}`);
+          values.push(compCheck.rows[0].id);
+        } else {
+          updates.push(`company_id = $${idx++}`);
+          values.push(null);
+        }
       }
 
       if (input.plantId) {
