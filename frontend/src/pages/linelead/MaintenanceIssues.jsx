@@ -5,12 +5,17 @@ import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 
 export function MaintenanceIssues() {
   const { workOrders, setWorkOrders, addWorkOrder } = useCMMS();
   const { addToast } = useApp();
+  const { lines: masterLines = [] } = useMasterData();
 
-  const lineWOs = workOrders.filter((w) => w.line === "Line 1 (Aseptic Bottling)" || w.line === "Line 1");
+  const activeLineName = masterLines[0]?.name || masterLines[0]?.lineCode || masterLines[0]?.code || "";
+  const lineWOs = activeLineName
+    ? workOrders.filter((w) => !w.line || w.line === activeLineName)
+    : workOrders;
 
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
@@ -20,9 +25,9 @@ export function MaintenanceIssues() {
     e.preventDefault();
 
     const newWO = {
-      assetId: "FM-001",
-      assetName: "High-Speed Aseptic Liquid Filler FM-001",
-      line: "Line 1 (Aseptic Bottling)",
+      assetId: "",
+      assetName: "",
+      line: activeLineName,
       title: `Corrective: ${title}`,
       description: desc,
       priority,

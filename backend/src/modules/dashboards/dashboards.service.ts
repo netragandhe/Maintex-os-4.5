@@ -4341,7 +4341,11 @@ export class DashboardsService {
 
     const now = new Date();
     const currentShift = await resolveShiftFromTable(tid, order.plant_id, now);
-    const hourWindow = `${String(now.getHours()).padStart(2, "0")}:00 - ${String((now.getHours() + 1) % 24).padStart(2, "0")}:00`;
+    const plantTzRows = order.plant_id && isValidUuid(order.plant_id)
+      ? await opRows(`SELECT timezone FROM public.plants WHERE id = $1 AND tenant_id = $2 LIMIT 1`, [order.plant_id, tid])
+      : [];
+    const plantHour = Math.floor(getMinutesInTimezone(now, plantTzRows[0]?.timezone || "UTC") / 60);
+    const hourWindow = `${String(plantHour).padStart(2, "0")}:00 - ${String((plantHour + 1) % 24).padStart(2, "0")}:00`;
     const client = await pool.connect();
     let logId: string | null = null;
     let updated: any = null;
@@ -4408,7 +4412,11 @@ export class DashboardsService {
 
     const now = new Date();
     const currentShift = await resolveShiftFromTable(tid, order.plant_id, now);
-    const hourWindow = `${String(now.getHours()).padStart(2, "0")}:00 - ${String((now.getHours() + 1) % 24).padStart(2, "0")}:00`;
+    const plantTzRows = order.plant_id && isValidUuid(order.plant_id)
+      ? await opRows(`SELECT timezone FROM public.plants WHERE id = $1 AND tenant_id = $2 LIMIT 1`, [order.plant_id, tid])
+      : [];
+    const plantHour = Math.floor(getMinutesInTimezone(now, plantTzRows[0]?.timezone || "UTC") / 60);
+    const hourWindow = `${String(plantHour).padStart(2, "0")}:00 - ${String((plantHour + 1) % 24).padStart(2, "0")}:00`;
     const client = await pool.connect();
     let scrapTotal = 0;
     try {

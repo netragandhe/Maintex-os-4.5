@@ -36,6 +36,9 @@ const DEMO_CCP_SPEC_ID = "00000000-0000-4000-8000-00000000d361";
 const DEMO_ASSET_1_ID = "00000000-0000-4000-8000-00000000d371";
 const DEMO_ASSET_2_ID = "00000000-0000-4000-8000-00000000d372";
 const DEMO_PM_PLAN_ID = "00000000-0000-4000-8000-00000000d381";
+const DEMO_SHIFT_A_ID = "00000000-0000-4000-8000-00000000d391";
+const DEMO_SHIFT_B_ID = "00000000-0000-4000-8000-00000000d392";
+const DEMO_SHIFT_C_ID = "00000000-0000-4000-8000-00000000d393";
 
 export const DEMO_PASSWORD = "DemoUser123!";
 export const DEMO_PIN = "4829";
@@ -107,7 +110,7 @@ export async function seedDemoCompany() {
       .onConflictDoNothing();
   }
 
-  // 3. 1 Plant + 2 Lines
+  // 3. 1 Plant + 2 Lines + 3 Shifts (A/B/C)
   await db
     .insert(plants)
     .values({
@@ -118,8 +121,28 @@ export async function seedDemoCompany() {
       city: "Chicago",
       state: "IL",
       country: "USA",
+      timezone: "America/Chicago",
     })
     .onConflictDoNothing();
+
+  // Ensure demo plant has a timezone if it was previously seeded empty
+  await pool.query(
+    `UPDATE public.plants
+        SET timezone = 'America/Chicago'
+      WHERE id = $1 AND tenant_id = $2 AND (timezone IS NULL OR TRIM(timezone) = '')`,
+    [DEMO_PLANT_ID, DEMO_TENANT_ID]
+  );
+
+  // Idempotent 3-shift rotation for Demo Meats Pvt Ltd only (A: 06-14, B: 14-22, C: 22-06)
+  await pool.query(
+    `INSERT INTO public.shifts (id, tenant_id, plant_id, code, name, start_time, end_time, is_active, line, shift_status)
+     VALUES
+       ($1, $4, $5, 'SHIFT-A', 'Shift A (Day)', '06:00', '14:00', true, 'Processing Line 1', 'Scheduled'),
+       ($2, $4, $5, 'SHIFT-B', 'Shift B (Evening)', '14:00', '22:00', true, 'Processing Line 1', 'Scheduled'),
+       ($3, $4, $5, 'SHIFT-C', 'Shift C (Night)', '22:00', '06:00', true, 'Processing Line 1', 'Scheduled')
+     ON CONFLICT (id) DO NOTHING`,
+    [DEMO_SHIFT_A_ID, DEMO_SHIFT_B_ID, DEMO_SHIFT_C_ID, DEMO_TENANT_ID, DEMO_PLANT_ID]
+  );
 
   await db
     .insert(productionLines)

@@ -15,11 +15,7 @@ export function LineSchedule() {
   const [delayReason, setDelayReason] = useState("Sanitation Hold");
   const [delayMins, setDelayMins] = useState(15);
 
-  const [scheduleList, setScheduleList] = useState([
-    { id: "JOB-402", sku: "SKU-AJ-500ML-ORG", desc: "Organic Orange Juice 500ml", shift: "Shift A (Day)", duration: "6.5 hours", changeover: "30 min", status: "Running" },
-    { id: "JOB-403", sku: "SKU-AJ-1L-ORG", desc: "Organic Orange Juice 1L", shift: "Shift B (Evening)", duration: "8.0 hours", changeover: "45 min", status: "Planned" },
-    { id: "JOB-404", sku: "SKU-AJ-250ML-KIDS", desc: "Kids Orange Juice Box 250ml", shift: "Shift C (Night)", duration: "5.0 hours", changeover: "30 min", status: "Planned" }
-  ]);
+  const [scheduleList, setScheduleList] = useState([]);
 
   const handleLockSchedule = () => {
     setScheduleLocked(true);
