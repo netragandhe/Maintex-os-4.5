@@ -30,6 +30,8 @@ import { useProduction } from "../../context/ProductionContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { useApp } from "../../context/AppContext";
 import productionService from "../../services/productionService";
+import masterDataService from "../../services/masterDataService";
+import { normalizeShiftsResponse, getNextShiftInfo } from "../../utils/shiftHelper";
 
 export function ProductionDashboard() {
   const {
@@ -50,6 +52,7 @@ export function ProductionDashboard() {
 
   const [isHandoffModalOpen, setIsHandoffModalOpen] = useState(false);
   const [localLineStatuses, setLocalLineStatuses] = useState({});
+  const [dbShifts, setDbShifts] = useState([]);
   const [handoffForm, setHandoffForm] = useState({
     shiftFrom: "",
     shiftTo: "",
@@ -57,6 +60,24 @@ export function ProductionDashboard() {
     receivedBy: "",
     notes: ""
   });
+
+  useEffect(() => {
+    masterDataService.getShifts()
+      .then((res) => {
+        const normalized = normalizeShiftsResponse(res);
+        setDbShifts(normalized);
+        if (normalized.length > 0) {
+          const initialFrom = normalized[0].name;
+          const next = getNextShiftInfo(normalized, initialFrom);
+          setHandoffForm((prev) => ({
+            ...prev,
+            shiftFrom: prev.shiftFrom || initialFrom,
+            shiftTo: prev.shiftTo || next.shift?.name || "",
+          }));
+        }
+      })
+      .catch(() => setDbShifts([]));
+  }, []);
 
   // Derive work centers from live backend machine telemetry or master production lines
   const displayWorkCenters = machines.length > 0
@@ -596,27 +617,51 @@ export function ProductionDashboard() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "10px" }}>
                 <div>
                   <label className="form-label">Shift From *</label>
-                  <input
-                    type="text"
+                  <select
                     required
-                    placeholder=""
                     value={handoffForm.shiftFrom}
-                    onChange={(e) => setHandoffForm({ ...handoffForm, shiftFrom: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const next = getNextShiftInfo(dbShifts, val);
+                      setHandoffForm((prev) => ({
+                        ...prev,
+                        shiftFrom: val,
+                        shiftTo: next.shift?.name || prev.shiftTo,
+                      }));
+                    }}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
-                  />
+                  >
+                    {dbShifts.length === 0 ? (
+                      <option value="">No shifts configured – ask Admin</option>
+                    ) : (
+                      dbShifts.map((s) => (
+                        <option key={s.id || s.name} value={s.name}>
+                          {s.label}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
                 <div>
                   <label className="form-label">Shift To *</label>
-                  <input
-                    type="text"
+                  <select
                     required
-                    placeholder=""
                     value={handoffForm.shiftTo}
                     onChange={(e) => setHandoffForm({ ...handoffForm, shiftTo: e.target.value })}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
-                  />
+                  >
+                    {dbShifts.length === 0 ? (
+                      <option value="">No shifts configured – ask Admin</option>
+                    ) : (
+                      dbShifts.map((s) => (
+                        <option key={s.id || s.name} value={s.name}>
+                          {s.label}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
               </div>
 

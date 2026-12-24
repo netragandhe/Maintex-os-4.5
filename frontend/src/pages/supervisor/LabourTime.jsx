@@ -85,16 +85,20 @@ export function LabourTime() {
   }, []);
 
   const handleAuthorizeOvertime = async () => {
+    if (!labour.lines?.length && !labour.shifts?.length) {
+      addToast("No active lines or shifts configured – ask Admin.", "warning");
+      return;
+    }
     try {
-      const targetLine = labour.lines?.[0]?.line || "Active Production Crew";
-      const targetShift = labour.shifts?.[0]?.shift || "Shift A (Day)";
+      const targetLine = labour.lines?.[0]?.line || "";
+      const targetShift = labour.shifts?.[0]?.shift || "";
       const res = await dashboardService.authorizeSupervisorOvertime({
         line: targetLine,
         shift: targetShift,
         hours: 2.0
       });
       await fetchLabourData();
-      addToast(res.message || `Shift Overtime authorized (+2.0 hrs) for ${targetLine}.`, "success");
+      addToast(res.message || `Shift Overtime authorized (+2.0 hrs) for ${targetLine || "Active Shift"}.`, "success");
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || "Failed to authorize overtime.", "danger");
     }

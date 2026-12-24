@@ -567,10 +567,9 @@ export class DashboardsController {
   async submitShiftHandoff(request: FastifyRequest, reply: FastifyReply) {
     const body = (request.body as any) || {};
     const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.submitShiftHandoff(tenantId, {
-      ...body,
-      userId: (request as any).user?.userId,
-    });
+    const authenticatedUserId = (request as any).user?.userId || "";
+    const { userId: _ignoredBodyUserId, ...safeBody } = body;
+    const data = await dashboardsService.submitShiftHandoff(tenantId, safeBody, authenticatedUserId);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 

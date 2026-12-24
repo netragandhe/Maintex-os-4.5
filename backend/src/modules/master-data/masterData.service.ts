@@ -3347,32 +3347,21 @@ export class MasterDataService {
   }
 
   async listBoms(tenantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
-      const validTenant = isUuidValue(tenantId) ? tenantId : undefined;
-      const res = validTenant
-        ? await db.execute(sql`
-            SELECT
-              b.id, b.tenant_id, COALESCE(b.bom_number, b.name, b.id::text) AS bom_number,
-              b.name, b.version, b.batch_size, b.batch_uom, b.yield_percent,
-              b.is_default, b.status, COALESCE(b.approval_status, 'Draft') AS approval_status,
-              b.effective_date, b.created_by, b.created_at, b.updated_at,
-              s.id AS sku_id, s.sku_code, s.name AS sku_name, s.uom AS sku_uom, s.plant_id AS sku_plant_id
-            FROM public.boms b
-            LEFT JOIN public.skus s ON b.sku_id = s.id
-            WHERE b.tenant_id = ${validTenant}
-            ORDER BY b.created_at DESC
-          `)
-        : await db.execute(sql`
-            SELECT
-              b.id, b.tenant_id, COALESCE(b.bom_number, b.name, b.id::text) AS bom_number,
-              b.name, b.version, b.batch_size, b.batch_uom, b.yield_percent,
-              b.is_default, b.status, COALESCE(b.approval_status, 'Draft') AS approval_status,
-              b.effective_date, b.created_by, b.created_at, b.updated_at,
-              s.id AS sku_id, s.sku_code, s.name AS sku_name, s.uom AS sku_uom, s.plant_id AS sku_plant_id
-            FROM public.boms b
-            LEFT JOIN public.skus s ON b.sku_id = s.id
-            ORDER BY b.created_at DESC
-          `);
+      const validTenant = tenantId;
+      const res = await db.execute(sql`
+        SELECT
+          b.id, b.tenant_id, COALESCE(b.bom_number, b.name, b.id::text) AS bom_number,
+          b.name, b.version, b.batch_size, b.batch_uom, b.yield_percent,
+          b.is_default, b.status, COALESCE(b.approval_status, 'Draft') AS approval_status,
+          b.effective_date, b.created_by, b.created_at, b.updated_at,
+          s.id AS sku_id, s.sku_code, s.name AS sku_name, s.uom AS sku_uom, s.plant_id AS sku_plant_id
+        FROM public.boms b
+        LEFT JOIN public.skus s ON b.sku_id = s.id
+        WHERE b.tenant_id = ${validTenant}::uuid
+        ORDER BY b.created_at DESC
+      `);
 
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
       if (!rows || rows.length === 0) return [];

@@ -6,13 +6,18 @@ import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import { dashboardService } from "../../services/dashboardService";
+import masterDataService from "../../services/masterDataService";
+import { normalizeShiftsResponse } from "../../utils/shiftHelper";
 
 export function DeptSchedule() {
   const navigate = useNavigate();
   const { addToast } = useApp();
+  const { lines: masterLines = [] } = useMasterData();
 
   const [schedules, setSchedules] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [resequencing, setResequencing] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -22,9 +27,9 @@ export function DeptSchedule() {
     lineId: "",
     orderNumber: `ORD-${Date.now().toString().slice(-4)}`,
     targetQuantity: 25000,
-    shift: "Shift A (Day)",
+    shift: "",
     status: "Running",
-    notes: "Organic Juice 500ml Bottling Run"
+    notes: ""
   });
 
   const fetchSchedules = async () => {
@@ -34,9 +39,6 @@ export function DeptSchedule() {
       const list = Array.isArray(data) ? data : (data?.data || []);
       if (Array.isArray(list)) {
         setSchedules(list);
-        if (list.length > 0 && !formData.lineId) {
-          setFormData(prev => ({ ...prev, lineId: list[0].lineId || list[0].id }));
-        }
       }
     } catch (err) {
       console.warn("[SupervisorDeptSchedule] Failed to fetch schedules:", err.message);
@@ -47,7 +49,22 @@ export function DeptSchedule() {
 
   useEffect(() => {
     fetchSchedules();
+    masterDataService.getShifts()
+      .then((res) => {
+        const normalized = normalizeShiftsResponse(res);
+        setShifts(normalized);
+        if (normalized.length > 0) {
+          setFormData((prev) => ({ ...prev, shift: prev.shift || normalized[0].name }));
+        }
+      })
+      .catch(() => setShifts([]));
   }, []);
+
+  useEffect(() => {
+    if (masterLines.length > 0) {
+      setFormData((prev) => ({ ...prev, lineId: prev.lineId || masterLines[0].id || masterLines[0].lineId || "" }));
+    }
+  }, [masterLines]);
 
   const handleResequence = async () => {
     setResequencing(true);
@@ -72,12 +89,12 @@ export function DeptSchedule() {
       addToast(`Schedule ${formData.orderNumber} successfully saved!`, "success");
       setIsCreateModalOpen(false);
       setFormData({
-        lineId: schedules[0]?.lineId || schedules[0]?.id || "",
+        lineId: masterLines[0]?.id || masterLines[0]?.lineId || "",
         orderNumber: `ORD-${Date.now().toString().slice(-4)}`,
         targetQuantity: 25000,
-        shift: "Shift A (Day)",
+        shift: shifts[0]?.name || "",
         status: "Running",
-        notes: "Organic Juice 500ml Bottling Run"
+        notes: ""
       });
       fetchSchedules();
     } catch (err) {
@@ -213,11 +230,15 @@ export function DeptSchedule() {
               className="input-field"
               required
             >
-              {schedules.map((s, idx) => (
-                <option key={s.lineId || s.id || idx} value={s.lineId || s.id}>
-                  {s.line}
-                </option>
-              ))}
+              {masterLines.length === 0 ? (
+                <option value="">No lines configured – ask Admin</option>
+              ) : (
+                masterLines.map((l, idx) => (
+                  <option key={l.id || l.lineId || idx} value={l.id || l.lineId}>
+                    {l.name || l.lineCode || l.code}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -262,9 +283,15 @@ export function DeptSchedule() {
                 onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
                 className="input-field"
               >
-                <option value="Shift A (Day)">Shift A (Day - 06:00 to 14:30)</option>
-                <option value="Shift B (Evening)">Shift B (Evening - 14:30 to 23:00)</option>
-                <option value="Shift C (Night)">Shift C (Night - 23:00 to 06:00)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured – ask Admin</option>
+                ) : (
+                  shifts.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>
+                      {s.label}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

@@ -34,6 +34,7 @@ import { useProduction } from "../../context/ProductionContext";
 import { useCMMS } from "../../context/CMMSContext";
 import { useExceptions } from "../../context/ExceptionContext";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import { dashboardService } from "../../services/dashboardService";
 
 export function LineLeadDashboard() {
@@ -42,6 +43,14 @@ export function LineLeadDashboard() {
   const { productionOrders } = useProduction();
   const { workOrders } = useCMMS();
   const { exceptions } = useExceptions();
+  const { lines: masterLines = [] } = useMasterData();
+
+  const [selectedLineId, setSelectedLineId] = useState("");
+  useEffect(() => {
+    if (!selectedLineId && masterLines.length > 0) {
+      setSelectedLineId(masterLines[0].id || masterLines[0].lineId || "");
+    }
+  }, [masterLines, selectedLineId]);
 
   // Stage Switcher State ('ALL', 'PROCESSING', 'PACKAGING')
   const [activeStageTab, setActiveStageTab] = useState("ALL");
@@ -213,6 +222,28 @@ export function LineLeadDashboard() {
           <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
             Monitor hourly line output, active orders, and shift handoffs.
           </p>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary)" }}>Line:</label>
+          {masterLines.length === 0 ? (
+            <span style={{ fontSize: "12px", fontWeight: 600, color: "#B45309", padding: "6px 10px", borderRadius: "8px", backgroundColor: "rgba(245, 158, 11, 0.12)", border: "1px solid rgba(245, 158, 11, 0.35)" }}>
+              No lines configured – ask Admin
+            </span>
+          ) : (
+            <select
+              value={selectedLineId}
+              onChange={(e) => setSelectedLineId(e.target.value)}
+              className="input-field"
+              style={{ fontSize: "12px", padding: "6px 10px", height: "34px", minWidth: "180px", width: "auto" }}
+            >
+              {masterLines.map((l) => (
+                <option key={l.id || l.lineId} value={l.id || l.lineId}>
+                  {l.name || l.lineCode || l.code}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {loadingDashboard && <Badge variant="cyan">Loading...</Badge>}
       </div>
@@ -485,13 +516,13 @@ export function LineLeadDashboard() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" , flexWrap: "wrap", gap: "10px" }}>
                 <div>
                   <h3 style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
-                    Packaging Run: {activeRun.orderNumber || "ORD-2026-9920"}
+                    Packaging Run: {activeRun.orderNumber || "No Active Order"}
                   </h3>
                   <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                    {activeRun.skuName || "500ml PET Organic Orange Juice"}
+                    {activeRun.skuName || "—"}
                   </span>
                 </div>
-                <Badge variant="emerald">{activeRun.status || "RUNNING"}</Badge>
+                <Badge variant={activeRun.status ? "emerald" : "slate"}>{activeRun.status || "IDLE"}</Badge>
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "8px", background: "var(--bg-secondary)", padding: "10px", borderRadius: "6px" }}>

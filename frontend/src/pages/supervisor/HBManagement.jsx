@@ -19,13 +19,17 @@ import { Badge } from "../../components/common/Badge";
 import { StatCard } from "../../components/common/StatCard";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
-import { LIVE_HB_RECORDS } from "../../data/mockLabour";
+import { useMasterData } from "../../context/MasterDataContext";
 import dashboardService from "../../services/dashboardService";
+import masterDataService from "../../services/masterDataService";
+import { normalizeShiftsResponse } from "../../utils/shiftHelper";
 
 export function HBManagement() {
   const { addToast } = useApp();
+  const { lines: masterLines = [] } = useMasterData();
 
   const [records, setRecords] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [selectedShift, setSelectedShift] = useState("All");
   const [selectedLine, setSelectedLine] = useState("All");
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
@@ -34,20 +38,20 @@ export function HBManagement() {
 
   const [newHB, setNewHB] = useState({
     hour: "10:00 - 11:00",
-    shift: "Shift A (Day)",
-    line: "Line 1 — Bottling",
+    shift: "",
+    line: "",
     department: "Packaging",
     plannedHB: 14,
     actualHB: 14,
     requiredHB: 14,
     availableHB: 14,
-    operatorNotes: "Nominal crew active."
+    operatorNotes: ""
   });
 
   const [backupForm, setBackupForm] = useState({
     pool: "Utility Float Pool",
     assignedCount: 1,
-    targetLine: "Line 1 — Bottling"
+    targetLine: ""
   });
 
   useEffect(() => {
@@ -60,8 +64,29 @@ export function HBManagement() {
         console.error("Failed to fetch live HB records:", err);
       }
     }
+    async function fetchShifts() {
+      try {
+        const res = await masterDataService.getShifts();
+        const normalized = normalizeShiftsResponse(res);
+        setShifts(normalized);
+        if (normalized.length > 0) {
+          setNewHB((prev) => ({ ...prev, shift: prev.shift || normalized[0].name }));
+        }
+      } catch (err) {
+        console.error("Failed to fetch shifts:", err);
+      }
+    }
     fetchHBRecords();
+    fetchShifts();
   }, []);
+
+  useEffect(() => {
+    if (masterLines.length > 0) {
+      const firstLine = masterLines[0].name || masterLines[0].lineCode || masterLines[0].code || "";
+      setNewHB((prev) => ({ ...prev, line: prev.line || firstLine }));
+      setBackupForm((prev) => ({ ...prev, targetLine: prev.targetLine || firstLine }));
+    }
+  }, [masterLines]);
 
   const filteredRecords = records.filter((r) => {
     const matchesShift = selectedShift === "All" || r.shift.includes(selectedShift);
@@ -241,9 +266,11 @@ export function HBManagement() {
                 style={{ fontSize: "12px", padding: "6px 10px", height: "34px" }}
               >
                 <option value="All">All Shifts</option>
-                <option value="Shift A">Shift A (Day)</option>
-                <option value="Shift B">Shift B (Evening)</option>
-                <option value="Shift C">Shift C (Night)</option>
+                {shifts.map((s) => (
+                  <option key={s.id || s.name} value={s.name}>
+                    {s.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -256,9 +283,14 @@ export function HBManagement() {
                 style={{ fontSize: "12px", padding: "6px 10px", height: "34px" }}
               >
                 <option value="All">All Lines</option>
-                <option value="Line 1">Line 1 — Bottling</option>
-                <option value="Line 2">Line 2 — Formulation</option>
-                <option value="Line 3">Line 3 — Canning</option>
+                {masterLines.map((l) => {
+                  const lineLabel = l.name || l.lineCode || l.code;
+                  return (
+                    <option key={l.id || l.lineId || lineLabel} value={lineLabel}>
+                      {lineLabel}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
@@ -439,9 +471,15 @@ export function HBManagement() {
                 onChange={(e) => setNewHB({ ...newHB, shift: e.target.value })}
                 className="input-field"
               >
-                <option value="Shift A (Day)">Shift A (Day)</option>
-                <option value="Shift B (Evening)">Shift B (Evening)</option>
-                <option value="Shift C (Night)">Shift C (Night)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured – ask Admin</option>
+                ) : (
+                  shifts.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>
+                      {s.label}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
@@ -456,9 +494,18 @@ export function HBManagement() {
                 onChange={(e) => setNewHB({ ...newHB, line: e.target.value })}
                 className="input-field"
               >
-                <option value="Line 1 — Bottling">Line 1 — Bottling</option>
-                <option value="Line 2 — Formulation">Line 2 — Formulation</option>
-                <option value="Line 3 — Canning">Line 3 — Canning</option>
+                {masterLines.length === 0 ? (
+                  <option value="">No lines configured – ask Admin</option>
+                ) : (
+                  masterLines.map((l) => {
+                    const lineLabel = l.name || l.lineCode || l.code;
+                    return (
+                      <option key={l.id || l.lineId || lineLabel} value={lineLabel}>
+                        {lineLabel}
+                      </option>
+                    );
+                  })
+                )}
               </select>
             </div>
 

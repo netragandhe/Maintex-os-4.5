@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Users, Send, Clipboard, ShieldCheck, Lock } from "lucide-react";
 import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
@@ -7,6 +7,8 @@ import { Modal } from "../../components/common/Modal";
 import { useProduction } from "../../context/ProductionContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
+import masterDataService from "../../services/masterDataService";
+import { normalizeShiftsResponse, getNextShiftInfo } from "../../utils/shiftHelper";
 
 export function ShiftHandoff() {
   const { shiftHandoffs, addShiftHandoff } = useProduction();
@@ -14,13 +16,38 @@ export function ShiftHandoff() {
   const { addToast } = useApp();
   const currentUserName = currentRole?.user?.name || "—";
 
-  const [shiftFrom, setShiftFrom] = useState("Shift A (Day)");
-  const [shiftTo, setShiftTo] = useState("Shift B (Evening)");
-  const [incomingOp, setIncomingOp] = useState("Thomas Sterling");
+  const [shifts, setShifts] = useState([]);
+  const [shiftFrom, setShiftFrom] = useState("");
+  const [shiftTo, setShiftTo] = useState("");
+  const [isNextDayWrap, setIsNextDayWrap] = useState(false);
+  const [incomingOp, setIncomingOp] = useState("");
   const [notes, setNotes] = useState("");
 
   const [isSignModalOpen, setIsSignModalOpen] = useState(false);
-  const [leadPin, setLeadPin] = useState("****");
+  const [leadPin, setLeadPin] = useState("");
+
+  useEffect(() => {
+    masterDataService.getShifts()
+      .then((res) => {
+        const normalized = normalizeShiftsResponse(res);
+        setShifts(normalized);
+        if (normalized.length > 0) {
+          const initialFrom = normalized[0].name;
+          const next = getNextShiftInfo(normalized, initialFrom);
+          setShiftFrom(initialFrom);
+          setShiftTo(next.shift?.name || "");
+          setIsNextDayWrap(next.nextDay);
+        }
+      })
+      .catch(() => setShifts([]));
+  }, []);
+
+  const handleShiftFromChange = (val) => {
+    setShiftFrom(val);
+    const next = getNextShiftInfo(shifts, val);
+    setShiftTo(next.shift?.name || "");
+    setIsNextDayWrap(next.nextDay);
+  };
 
   const handleOpenSignModal = (e) => {
     e.preventDefault();
@@ -69,27 +96,49 @@ export function ShiftHandoff() {
               </label>
               <select
                 value={shiftFrom}
-                onChange={(e) => setShiftFrom(e.target.value)}
+                onChange={(e) => handleShiftFromChange(e.target.value)}
                 className="input-field"
                 style={{ width: "100%" }}
+                required
               >
-                <option value="Shift A (Day)">Shift A (Day - 06:00 - 14:30)</option>
-                <option value="Shift B (Evening)">Shift B (Evening - 14:30 - 23:00)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured – ask Admin</option>
+                ) : (
+                  shifts.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>
+                      {s.label}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
             <div>
               <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
-                Incoming Shift
+                Incoming Shift {isNextDayWrap && shifts.length > 0 ? "(Next Day)" : ""}
               </label>
               <select
                 value={shiftTo}
-                onChange={(e) => setShiftTo(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setShiftTo(val);
+                  const fromIdx = shifts.findIndex((s) => s.name === shiftFrom);
+                  const toIdx = shifts.findIndex((s) => s.name === val);
+                  setIsNextDayWrap(fromIdx !== -1 && toIdx !== -1 && toIdx <= fromIdx);
+                }}
                 className="input-field"
                 style={{ width: "100%" }}
+                required
               >
-                <option value="Shift B (Evening)">Shift B (Evening - 14:30 - 23:00)</option>
-                <option value="Shift C (Night)">Shift C (Night - 23:00 - 06:00)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured – ask Admin</option>
+                ) : (
+                  shifts.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>
+                      {s.label}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

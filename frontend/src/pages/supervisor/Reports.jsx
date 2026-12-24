@@ -18,6 +18,8 @@ import { Badge } from "../../components/common/Badge";
 import { StatCard } from "../../components/common/StatCard";
 import { useApp } from "../../context/AppContext";
 import dashboardService from "../../services/dashboardService";
+import masterDataService from "../../services/masterDataService";
+import { normalizeShiftsResponse } from "../../utils/shiftHelper";
 
 export function Reports() {
   const navigate = useNavigate();
@@ -25,6 +27,7 @@ export function Reports() {
 
   const [printingId, setPrintingId] = useState(null);
   const [reports, setReports] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -32,7 +35,7 @@ export function Reports() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formTitle, setFormTitle] = useState("");
-  const [formShift, setFormShift] = useState("Shift A");
+  const [formShift, setFormShift] = useState("");
   const [formCategory, setFormCategory] = useState("OPERATIONS");
   const [formCadence, setFormCadence] = useState("Daily (End of Shift)");
   const [formSummary, setFormSummary] = useState("");
@@ -59,11 +62,18 @@ export function Reports() {
 
   useEffect(() => {
     fetchReports();
+    masterDataService.getShifts()
+      .then((res) => {
+        const normalized = normalizeShiftsResponse(res);
+        setShifts(normalized);
+        if (normalized.length > 0) setFormShift(normalized[0].name);
+      })
+      .catch(() => setShifts([]));
   }, []);
 
   const handleOpenModal = () => {
     setFormTitle("");
-    setFormShift("Shift A");
+    setFormShift(shifts[0]?.name || "");
     setFormCategory("OPERATIONS");
     setFormCadence("Daily (End of Shift)");
     setFormSummary("");
@@ -421,25 +431,27 @@ export function Reports() {
                 <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "6px" }}>
                   Shift *
                 </label>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  {["Shift A", "Shift B", "Shift C"].map((shift) => (
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  {shifts.length === 0 ? (
+                    <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>No shifts configured – ask Admin</span>
+                  ) : shifts.map((shift) => (
                     <button
                       type="button"
-                      key={shift}
-                      onClick={() => setFormShift(shift)}
+                      key={shift.id || shift.name}
+                      onClick={() => setFormShift(shift.name)}
                       style={{
-                        flex: 1,
+                        flex: "1 1 120px",
                         padding: "8px 12px",
                         borderRadius: "8px",
-                        fontSize: "13px",
+                        fontSize: "12px",
                         fontWeight: 700,
                         cursor: "pointer",
-                        border: formShift === shift ? "2px solid #C89547" : "1px solid var(--border-subtle)",
-                        backgroundColor: formShift === shift ? "rgba(200, 149, 71, 0.1)" : "var(--bg-card-subtle)",
-                        color: formShift === shift ? "#C89547" : "var(--text-primary)"
+                        border: formShift === shift.name ? "2px solid #C89547" : "1px solid var(--border-subtle)",
+                        backgroundColor: formShift === shift.name ? "rgba(200, 149, 71, 0.1)" : "var(--bg-card-subtle)",
+                        color: formShift === shift.name ? "#C89547" : "var(--text-primary)"
                       }}
                     >
-                      {shift}
+                      {shift.label}
                     </button>
                   ))}
                 </div>

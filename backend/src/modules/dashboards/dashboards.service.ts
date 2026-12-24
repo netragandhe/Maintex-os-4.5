@@ -128,11 +128,92 @@ function nonNegativeInt(value: any, label: string) {
   return n;
 }
 
-function shiftLabel(d = new Date()) {
-  const h = d.getHours();
-  if (h >= 6 && h < 14) return "Shift A (Day)";
-  if (h >= 14 && h < 22) return "Shift B (Evening)";
-  return "Shift C (Night)";
+function parseTimeToMinutes(raw?: string | null): number | null {
+  const m = String(raw || "").trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function getMinutesInTimezone(d: Date, timeZone: string): number {
+  let tz = (timeZone || "UTC").trim();
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: tz }).format(d);
+  } catch {
+    tz = "UTC";
+  }
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
+
+async function resolveShiftFromTable(
+  tenantId: string,
+  plantId?: string | null,
+  d: Date = new Date()
+): Promise<string | null> {
+  if (!isValidUuid(tenantId)) return null;
+
+  let timeZone = "UTC";
+  if (plantId && isValidUuid(plantId)) {
+    const pRows = await opRows(
+      `SELECT timezone FROM public.plants WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+      [plantId, tenantId]
+    );
+    if (pRows[0]?.timezone) timeZone = String(pRows[0].timezone);
+  } else {
+    const pRows = await opRows(
+      `SELECT timezone FROM public.plants WHERE tenant_id = $1 ORDER BY created_at ASC LIMIT 1`,
+      [tenantId]
+    );
+    if (pRows[0]?.timezone) timeZone = String(pRows[0].timezone);
+  }
+
+  const currentMinutes = getMinutesInTimezone(d, timeZone);
+
+  let shiftRows: any[] = [];
+  if (plantId && isValidUuid(plantId)) {
+    shiftRows = await opRows(
+      `SELECT name, start_time, end_time FROM public.shifts
+        WHERE tenant_id = $1 AND plant_id = $2 AND is_active = true
+        ORDER BY start_time ASC, code ASC`,
+      [tenantId, plantId]
+    );
+  }
+  if (shiftRows.length === 0) {
+    shiftRows = await opRows(
+      `SELECT name, start_time, end_time FROM public.shifts
+        WHERE tenant_id = $1 AND is_active = true
+        ORDER BY start_time ASC, code ASC`,
+      [tenantId]
+    );
+  }
+
+  for (const s of shiftRows) {
+    const startMin = parseTimeToMinutes(s.start_time);
+    const endMin = parseTimeToMinutes(s.end_time);
+    if (startMin === null || endMin === null) continue;
+
+    // Normal shift (e.g. 06:00 - 14:30) vs overnight shift crossing midnight (e.g. 23:00 - 06:00)
+    const isMatch =
+      startMin < endMin
+        ? currentMinutes >= startMin && currentMinutes < endMin
+        : currentMinutes >= startMin || currentMinutes < endMin;
+
+    if (isMatch) {
+      return String(s.name || "").trim() || null;
+    }
+  }
+
+  return null;
 }
 
 async function operatorOrder(tenantId: string, ref?: string | null) {
@@ -1004,13 +1085,14 @@ export class DashboardsService {
     const tid = requireTenantId(tenantId);
     requireOperatorUser(user);
     const lossDriver = payload?.lossDriver && payload.lossDriver !== "None" ? payload.lossDriver : undefined;
+    const activeShift = await resolveShiftFromTable(tid, user?.plantId || null);
     const row: any = await productionService.createHbLog(tid, user?.plantId || null, {
       hourWindow: payload?.hour,
       targetUnits: payload?.target,
       actualUnits: payload?.actual,
       reason: lossDriver,
       correctiveAction: payload?.notes,
-      shift: shiftLabel(),
+      shift: activeShift || undefined,
     });
     const variance = Number(row.delta);
     return {
@@ -4258,6 +4340,7 @@ export class DashboardsService {
     }
 
     const now = new Date();
+    const currentShift = await resolveShiftFromTable(tid, order.plant_id, now);
     const hourWindow = `${String(now.getHours()).padStart(2, "0")}:00 - ${String((now.getHours() + 1) % 24).padStart(2, "0")}:00`;
     const client = await pool.connect();
     let logId: string | null = null;
@@ -4268,7 +4351,7 @@ export class DashboardsService {
         const ins = await client.query(
           `INSERT INTO public.shift_logs (tenant_id, plant_id, line_id, order_id, shift_code, hour_window, operator_id, good_units_produced, scrap_units_produced, logged_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) RETURNING id`,
-          [tid, order.plant_id, order.line_id, order.id, shiftLabel(now), hourWindow, operatorId, goodUnits, scrapUnits]
+          [tid, order.plant_id, order.line_id, order.id, currentShift || "Unassigned", hourWindow, operatorId, goodUnits, scrapUnits]
         );
         logId = ins.rows[0].id;
       }
@@ -4324,6 +4407,7 @@ export class DashboardsService {
     }
 
     const now = new Date();
+    const currentShift = await resolveShiftFromTable(tid, order.plant_id, now);
     const hourWindow = `${String(now.getHours()).padStart(2, "0")}:00 - ${String((now.getHours() + 1) % 24).padStart(2, "0")}:00`;
     const client = await pool.connect();
     let scrapTotal = 0;
@@ -4332,7 +4416,7 @@ export class DashboardsService {
       const ins = await client.query(
         `INSERT INTO public.shift_logs (tenant_id, plant_id, line_id, order_id, shift_code, hour_window, operator_id, good_units_produced, scrap_units_produced, logged_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, NOW()) RETURNING id`,
-        [tid, order.plant_id, order.line_id, order.id, shiftLabel(now), hourWindow, operatorId, scrapAdd]
+        [tid, order.plant_id, order.line_id, order.id, currentShift || "Unassigned", hourWindow, operatorId, scrapAdd]
       );
       const upd = await client.query(
         `UPDATE public.production_orders SET scrap_quantity = COALESCE(scrap_quantity, 0) + $3, updated_at = NOW()
@@ -5162,7 +5246,14 @@ export class DashboardsService {
     return [];
   }
 
-  async submitShiftHandoff(tenantId: string, payload: { shiftFrom: string; shiftTo: string; receivedBy: string; notes: string; pin?: string; userId?: string }) {
+  async submitShiftHandoff(
+    tenantId: string,
+    payload: { shiftFrom: string; shiftTo: string; receivedBy: string; notes: string; pin?: string },
+    authenticatedUserId?: string
+  ) {
+    if (!authenticatedUserId || !isValidUuid(authenticatedUserId)) {
+      throw new UnauthorizedError("An authenticated user is required to sign off shift handoff.");
+    }
     if (!payload?.pin || String(payload.pin).trim().length < 4) {
       const err: any = new Error("Operator PIN (at least 4 characters) is required to sign off shift handoff.");
       err.statusCode = 400;
@@ -5173,18 +5264,20 @@ export class DashboardsService {
     const timestamp = new Date().toISOString().replace("T", " ").substring(0, 16);
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
 
-    let validUser = payload.userId && isValidUuid(payload.userId) ? payload.userId : null;
+    let validUser: string | null = authenticatedUserId;
     let handedOverByName = "Line Operator";
     try {
-      const uRes: any = validUser
-        ? await db.execute(sql`SELECT id, first_name, last_name FROM public.users WHERE id = ${validUser}::uuid LIMIT 1`)
-        : { rows: [] as any[] };
+      const uRes: any = await db.execute(sql`SELECT id, first_name, last_name FROM public.users WHERE id = ${validUser}::uuid LIMIT 1`);
       const uRows = uRes.rows || uRes;
       if (uRows?.[0]?.id) {
         validUser = uRows[0].id;
         handedOverByName = `${uRows[0].first_name || ""} ${uRows[0].last_name || ""}`.trim() || handedOverByName;
+      } else {
+        validUser = null;
       }
-    } catch {}
+    } catch {
+      validUser = null;
+    }
 
     if (!validUser) {
       throw new Error("Could not resolve operator user for shift handoff signature.");
@@ -5201,8 +5294,8 @@ export class DashboardsService {
         ${handoffId},
         ${validTenant}::uuid,
         ${validPlant}::uuid,
-        ${payload.shiftFrom || 'Shift A (Day)'},
-        ${payload.shiftTo || 'Shift B (Evening)'},
+        ${payload.shiftFrom},
+        ${payload.shiftTo},
         ${handedOverByName},
         ${payload.receivedBy || 'Incoming Operator'},
         0,
