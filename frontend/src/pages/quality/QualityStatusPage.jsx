@@ -18,11 +18,14 @@ import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
 import { useQuality } from "../../context/QualityContext";
 import { useApp } from "../../context/AppContext";
+import { useRole } from "../../context/RoleContext";
 import qualityService from "../../services/qualityService";
 
 export function QualityStatusPage() {
   const { qualityChecks = [], addQualityCheck } = useQuality();
   const { addToast } = useApp();
+  const { currentRole } = useRole() || {};
+  const signedInName = currentRole?.user?.name || currentRole?.user?.email || currentRole?.label || "";
 
   useEffect(() => {
     qualityService.getCCPChecks().catch((err) => console.warn("Quality CCP load:", err.message));
@@ -37,7 +40,7 @@ export function QualityStatusPage() {
     readingValue: "",
     specRange: "",
     status: "PASS",
-    inspector: ""
+    signaturePin: ""
   });
 
   const getParamSummary = (q) => {
@@ -107,7 +110,8 @@ export function QualityStatusPage() {
       checkType: formData.parameter,
       samplePoint: formData.line,
       status: formData.status,
-      inspector: formData.inspector,
+      inspector: signedInName,
+      signaturePin: formData.signaturePin,
       timestamp: new Date().toISOString().replace("T", " ").substring(0, 16),
       parameters: [
         {
@@ -391,15 +395,31 @@ export function QualityStatusPage() {
                 </div>
 
                 <div>
-                  <label className="form-label">Inspector Name</label>
+                  <label className="form-label">Signed-In Inspector (Read-Only)</label>
                   <input
                     type="text"
-                    value={formData.inspector}
-                    onChange={(e) => setFormData({ ...formData, inspector: e.target.value })}
+                    value={signedInName || "Authenticated User"}
+                    readOnly
+                    disabled
                     className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
+                    style={{ backgroundColor: "#F6F3EE", cursor: "not-allowed" }}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="form-label">E-Signature PIN (4–6 Digits) *</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  placeholder="Enter your PIN"
+                  value={formData.signaturePin}
+                  onChange={(e) => setFormData({ ...formData, signaturePin: e.target.value.replace(/\D/g, "") })}
+                  className="form-input"
+                  style={{ backgroundColor: "#FFFFFF" }}
+                />
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>

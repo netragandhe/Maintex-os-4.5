@@ -200,15 +200,24 @@ describe("Task 7: Food-Safety Rules (P1-02, P1-03, P1-04, P1-08, P1-09, D3-D10)"
   });
 
   describe("7.2 (P1-04): Single tenant-scoped CCP evaluator using quality_specs (D7)", () => {
-    it("ignores client limits, returns 422 when no spec exists, and creates hold + deviation on FAIL", async () => {
+    it("rejects missing/invalid signature PIN, returns 422 when no spec exists, and creates hold + deviation + digital signature on FAIL", async () => {
+      // Missing or invalid PIN -> 400 / 401
+      await expect(
+        qualityService.recordCcpCheck(TENANT_A, "", { specId: SPEC_A, actualValue: 76 }, USER_QA_A)
+      ).rejects.toMatchObject({ statusCode: 400 });
+
+      await expect(
+        qualityService.recordCcpCheck(TENANT_A, "", { specId: SPEC_A, actualValue: 76, signaturePin: "0000" }, USER_QA_A)
+      ).rejects.toMatchObject({ statusCode: 401 });
+
       // No spec -> 422
       await expect(
-        qualityService.recordCcpCheck(TENANT_A, "", { ccpCode: "UNKNOWN-CCP-999", actualValue: 50 }, USER_QA_A)
+        qualityService.recordCcpCheck(TENANT_A, "", { ccpCode: "UNKNOWN-CCP-999", actualValue: 50, signaturePin: "5150" }, USER_QA_A)
       ).rejects.toMatchObject({ statusCode: 422 });
 
       // Non-numeric -> 400
       await expect(
-        qualityService.recordCcpCheck(TENANT_A, "", { specId: SPEC_A, actualValue: "not-a-number" }, USER_QA_A)
+        qualityService.recordCcpCheck(TENANT_A, "", { specId: SPEC_A, actualValue: "not-a-number", signaturePin: "5150" }, USER_QA_A)
       ).rejects.toMatchObject({ statusCode: 400 });
 
       // Client tries to pass permissive limits (0..999) for actual=95, but spec max=85 -> must FAIL
@@ -223,12 +232,20 @@ describe("Task 7: Food-Safety Rules (P1-02, P1-03, P1-04, P1-08, P1-09, D3-D10)"
           actualValue: 95,
           criticalLimitMin: 0,
           criticalLimitMax: 999,
+          signaturePin: "5150",
         },
         USER_QA_A
       );
       expect(failRes.status).toBe("FAIL");
       expect(failRes.holdId).toBeTruthy();
       expect(failRes.deviationId).toBeTruthy();
+      expect(failRes.operator).toBe("QA Tester");
+
+      const sigRows = await pool.query(
+        `SELECT entity_type, entity_id, meaning FROM public.digital_signatures WHERE tenant_id = $1 AND entity_type = 'CCP_CHECK' AND entity_id = $2`,
+        [TENANT_A, String(failRes.id)]
+      );
+      expect(sigRows.rows.length).toBe(1);
     });
   });
 

@@ -85,7 +85,7 @@ export function ReleaseReview() {
       addToast(`Batch ${batchInfo.id} digitally signed & APPROVED for release (21 CFR Part 11).`, "success");
     } catch (err) {
       console.error(err);
-      addToast(`Failed to approve batch ${batchInfo.id} for release.`, "error");
+      addToast(err?.data?.error?.message || err?.message || `Failed to approve batch ${batchInfo.id} for release.`, "error");
     } finally {
       setSubmitting(false);
     }
@@ -641,13 +641,15 @@ export function ReleaseReview() {
 
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  4-Digit Electronic Signature PIN *
+                  Electronic Signature PIN (4–6 Digits) *
                 </label>
                 <input 
                   type="password"
-                  placeholder="Enter PIN"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="Enter your PIN"
                   value={signaturePin}
-                  onChange={(e) => setSignaturePin(e.target.value)}
+                  onChange={(e) => setSignaturePin(e.target.value.replace(/\D/g, ""))}
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "14px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
                   required
                 />

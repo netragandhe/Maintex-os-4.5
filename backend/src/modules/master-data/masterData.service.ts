@@ -4329,17 +4329,19 @@ export class MasterDataService {
 
   async listQualitySpecs(tenantId?: string, skuIdFilter?: string) {
     try {
+      const tid = tenantId && /^[0-9a-f-]{36}$/i.test(tenantId) ? tenantId : null;
       const dbRows = await db.execute(sql`
         SELECT
           qs.id,
           qs.tenant_id,
           qs.sku_id,
-          COALESCE(qs.parameter_name, 'Quality Parameter') AS parameter_name,
+          qs.spec_id,
+          COALESCE(qs.parameter_name, qs.parameter, 'Quality Parameter') AS parameter_name,
           COALESCE(qs.target_value, 0) AS target_value,
           COALESCE(qs.min_tolerance, 0) AS min_tolerance,
           COALESCE(qs.max_tolerance, 0) AS max_tolerance,
           COALESCE(qs.uom, '') AS uom,
-          COALESCE(qs.is_ccp, false) AS is_ccp,
+          (COALESCE(qs.is_ccp, false) = true OR COALESCE(qs.criticality, '') ILIKE '%CCP%' OR COALESCE(qs.spec_id, '') ILIKE '%CCP%') AS is_ccp,
           COALESCE(qs.criticality, 'Quality Spec') AS criticality,
           COALESCE(qs.approval_status, 'Approved') AS approval_status,
           COALESCE(qs.revision, 'R1') AS revision,
@@ -4348,12 +4350,13 @@ export class MasterDataService {
           s.name AS sku_name
         FROM public.quality_specs qs
         LEFT JOIN public.skus s ON s.id = qs.sku_id
+        WHERE (${tid}::uuid IS NULL OR qs.tenant_id = ${tid}::uuid)
         ORDER BY qs.created_at DESC
       `);
       const rows = (dbRows as any)?.rows || (Array.isArray(dbRows) ? dbRows : []);
       return rows.map((r: any) => ({
         id: String(r.id),
-        specId: String(r.id).slice(-8),
+        specId: r.spec_id || String(r.id).slice(-8),
         skuId: r.sku_id ? String(r.sku_id) : "",
         skuCode: r.sku_code || "SKU-001",
         skuName: r.sku_name || "Finished Good",

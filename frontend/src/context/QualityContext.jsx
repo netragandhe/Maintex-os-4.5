@@ -66,17 +66,20 @@ export function QualityProvider({ children }) {
 
   // Saves the check first; the reading must come from the user (no placeholder values are sent).
   const addQualityCheck = async (check) => {
-    const firstNumber = (v) => { const m = String(v ?? "").match(/-?\d+(\.\d+)?/); return m ? Number(m[0]) : undefined; };
-    const param = check.parameters?.[0] || {};
-    const actual = check.actualValue !== undefined ? Number(check.actualValue) : firstNumber(param.actual);
-    if (actual === undefined || Number.isNaN(actual)) throw new Error("Enter a numeric reading for the check.");
+    const trimmed = String(check.actualValue ?? param.actual ?? "").trim();
+    const actual = check.actualValue !== undefined ? Number(check.actualValue) : (trimmed !== "" && /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : NaN);
+    if (!Number.isFinite(actual)) throw new Error("Enter a valid numeric reading for the check.");
     const name = String(check.ccpName || check.parameterName || param.name || check.checkType || "").trim();
     if (name.length < 2) throw new Error("Enter the parameter being checked.");
+    const signaturePin = String(check.signaturePin || "").trim();
+    if (!/^\d{4,6}$/.test(signaturePin)) throw new Error("Enter your 4-6 digit electronic signature PIN.");
     const spec = String(param.target || "");
     const range = spec.match(/(-?\d+(\.\d+)?)\s*[-–]\s*(-?\d+(\.\d+)?)/);
     const res = await qualityService.submitCCPCheck({
       lineId: check.lineId || undefined,
       batchId: check.batchId || undefined,
+      batchNumber: check.batchNumber || undefined,
+      specId: check.specId || undefined,
       ccpCode: check.ccpCode || name,
       ccpName: name,
       targetValue: check.targetValue !== undefined ? Number(check.targetValue) : undefined,
@@ -84,6 +87,7 @@ export function QualityProvider({ children }) {
       criticalLimitMin: check.criticalLimitMin !== undefined ? Number(check.criticalLimitMin) : (range ? Number(range[1]) : undefined),
       criticalLimitMax: check.criticalLimitMax !== undefined ? Number(check.criticalLimitMax) : (range ? Number(range[3]) : undefined),
       uom: check.uom || undefined,
+      signaturePin,
       notes: check.notes || "",
     });
     const saved = res?.data?.data || res?.data || res || {};

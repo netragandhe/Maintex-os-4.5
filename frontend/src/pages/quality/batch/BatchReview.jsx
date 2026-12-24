@@ -7,11 +7,14 @@ import { Card } from "../../../components/common/Card";
 import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
 import { useApp } from "../../../context/AppContext";
+import { useRole } from "../../../context/RoleContext";
 import { qualityService } from "../../../services/qualityService";
 import { useNavigate } from "react-router-dom";
 
 export function BatchReview() {
   const { addToast } = useApp();
+  const { currentRole } = useRole() || {};
+  const signedInName = currentRole?.user?.name || currentRole?.user?.email || currentRole?.label || "";
   const navigate = useNavigate();
 
   const [batches, setBatches] = useState([]);
@@ -78,7 +81,7 @@ export function BatchReview() {
       setSelectedBatch(null);
     } catch (err) {
       console.error(err);
-      addToast("Failed to sign release", "error");
+      addToast(err?.data?.error?.message || err?.message || "Failed to sign release", "error");
     } finally {
       setSigning(false);
     }
@@ -515,17 +518,20 @@ export function BatchReview() {
               <div style={{ padding: "12px 16px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>
                 <div style={{ fontSize: "13px", fontWeight: 700, color: "#2B1D11" }}>Authorizing Batch: {selectedBatch.batchNumber || selectedBatch.id}</div>
                 <div style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px" }}>Product: {selectedBatch.recipeName}</div>
+                <div style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px" }}>Signed-In QA Signer (Read-Only): {signedInName || "Authenticated User"}</div>
               </div>
 
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  Digital Signature PIN *
+                  Electronic Signature PIN (4–6 Digits) *
                 </label>
                 <input 
                   type="password"
-                  placeholder="Enter 4-digit PIN (default 1234)"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="Enter your 4–6 digit PIN"
                   value={signaturePin}
-                  onChange={(e) => setSignaturePin(e.target.value)}
+                  onChange={(e) => setSignaturePin(e.target.value.replace(/\D/g, ""))}
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "14px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
                   required
                 />

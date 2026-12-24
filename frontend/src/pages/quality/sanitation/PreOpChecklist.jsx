@@ -17,7 +17,8 @@ import {
   X,
   Clock,
   Plus,
-  Trash2
+  Trash2,
+  Lock
 } from "lucide-react";
 import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
@@ -33,13 +34,17 @@ export function PreOpChecklist() {
   const [batches, setBatches] = useState([]);
   const [selectedLine, setSelectedLine] = useState("");
   const [selectedBatch, setSelectedBatch] = useState("");
-  const [inspectorName, setInspectorName] = useState(
-    currentRole?.user?.name || currentRole?.name || "Plant Manager"
-  );
+  const signedInName =
+    currentRole?.user?.name ||
+    currentRole?.user?.email ||
+    currentRole?.label ||
+    "";
   const [items, setItems] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showSignModal, setShowSignModal] = useState(false);
+  const [signaturePin, setSignaturePin] = useState("");
 
   const [newItemData, setNewItemData] = useState({
     category: "Sanitation & ATP Swab",
@@ -139,7 +144,7 @@ export function PreOpChecklist() {
         ...newItemData,
         line: selectedLine || (lines[0]?.displayName) || "",
         batch: selectedBatch || (batches[0]?.displayName) || "",
-        inspectorName
+        inspectorName: signedInName
       });
       await fetchPreOp();
       setShowAddModal(false);
@@ -168,9 +173,14 @@ export function PreOpChecklist() {
     }
   };
 
-  const handleComplete = async () => {
+  const handleComplete = () => {
     if (items.length === 0) {
       addToast("Cannot clear line: no inspection checkpoints defined.", "warning");
+      return;
+    }
+
+    if (!selectedLine) {
+      addToast("Select a production line before signing off Pre-Op clearance.", "warning");
       return;
     }
 
@@ -182,7 +192,7 @@ export function PreOpChecklist() {
     if (failedCount > 0) {
       addToast(`Pre-Op Failed: ${failedCount} critical items out of spec. Deviations must be logged prior to startup.`, "error");
       qualityService.placeHold({
-        lotNumber: `PREOP-${(selectedLine || 'LINE').replace(/[^a-zA-Z0-9]/g, '')}-FAIL`,
+        lotNumber: `PREOP-${(selectedLine || "LINE").replace(/[^a-zA-Z0-9]/g, "")}-FAIL`,
         reason: `Pre-Op Startup Failure on ${selectedLine}`,
         severity: "HIGH"
       }).catch(() => null);
@@ -190,24 +200,42 @@ export function PreOpChecklist() {
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      await qualityService.submitPreOp({
-        line: selectedLine,
-        batchRun: selectedBatch,
-        officer: inspectorName,
-        status: "PASS",
-        items
-      });
-    } catch (e) {
-      console.warn("Submit check err:", e);
-      setIsSubmitting(false);
-      addToast(`Failed to submit Pre-Op approval for ${selectedLine || 'Line'}.`, "error");
+    setSignaturePin("");
+    setShowSignModal(true);
+  };
+
+  const handleConfirmSignOff = async (e) => {
+    e.preventDefault();
+    const cleanPin = String(signaturePin || "").trim();
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      addToast("Enter your 4-6 digit electronic signature PIN.", "warning");
       return;
     }
 
-    setIsSubmitting(false);
-    addToast(`PRE-OP APPROVED: ${selectedLine || 'Line'} is certified clean and cleared for startup!`, "success");
+    setIsSubmitting(true);
+    try {
+      const res = await qualityService.submitPreOp({
+        line: selectedLine,
+        batchRun: selectedBatch,
+        signaturePin: cleanPin,
+        status: "PASS",
+        items
+      });
+      const data = res?.data?.data ?? res?.data ?? res ?? {};
+      setShowSignModal(false);
+      setSignaturePin("");
+      await fetchPreOp();
+      addToast(
+        data?.message || `PRE-OP APPROVED: ${selectedLine || "Line"} is certified clean and e-signed by ${data?.signedBy || signedInName}!`,
+        "success"
+      );
+    } catch (err) {
+      console.warn("Submit check err:", err);
+      const errMsg = err?.data?.error?.message || err?.message || `Failed to submit Pre-Op approval for ${selectedLine || "Line"}.`;
+      addToast(errMsg, "error");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const getCriticalityBadge = (criticality) => {
@@ -405,21 +433,23 @@ export function PreOpChecklist() {
 
           <div style={{ display: "flex", flexDirection: "column", gap: "4px", minWidth: "200px", flex: 1 }}>
             <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
-              Authorized QA Officer:
+              Authorized QA Officer (Signed-In User):
             </label>
             <input
               type="text"
-              value={inspectorName}
-              onChange={(e) => setInspectorName(e.target.value)}
+              value={signedInName || "Authenticated User"}
+              readOnly
+              disabled
               style={{
                 padding: "8px 12px",
                 borderRadius: "8px",
                 border: "1px solid #E8DDCF",
                 backgroundColor: "#F6F3EE",
-                color: "#261603",
+                color: "#6B5B4E",
                 fontSize: "13px",
                 fontWeight: 700,
-                outline: "none"
+                outline: "none",
+                cursor: "not-allowed"
               }}
             />
           </div>
@@ -462,12 +492,14 @@ export function PreOpChecklist() {
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "12px" }}>
                       <ClipboardCheck size={36} color="#B27E33" />
                       <div style={{ fontSize: "15px", fontWeight: 800, color: "#2B1D11" }}>
-                        No Inspection Checkpoints Found
+                        No Pre-Op Inspection Checkpoints Configured
                       </div>
-                      <p style={{ fontSize: "13px", color: "#6B5B4E", margin: 0, maxWidth: "450px" }}>
-                        No inspection checkpoints found for this production line. You can add a new checkpoint manually or load the standard HACCP protocol.
+                      <p style={{ fontSize: "13px", color: "#6B5B4E", margin: 0, maxWidth: "560px", lineHeight: 1.5 }}>
+                        Pre-op checkpoints are loaded from your organization&apos;s Pre-Op checklist store (<code>preop_checks</code>) and are currently empty.
+                        Add checkpoints directly here via <strong>+ Add Checkpoint Manually</strong> or <strong>Add Standard HACCP Checkpoints</strong>, and configure related sanitation &amp; allergen rules in{" "}
+                        <strong>Master Data → Sanitation &amp; Allergens</strong> (<code>/master-data/sanitation-allergens</code>).
                       </p>
-                      <div style={{ display: "flex", gap: "12px", marginTop: "8px" }}>
+                      <div style={{ display: "flex", gap: "12px", marginTop: "8px", flexWrap: "wrap", justifyContent: "center" }}>
                         <button
                           type="button"
                           onClick={() => setShowAddModal(true)}
@@ -852,6 +884,133 @@ export function PreOpChecklist() {
                   }}
                 >
                   Save Checkpoint
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 21 CFR Part 11 Pre-Op Electronic Signature Modal */}
+      {showSignModal && (
+        <div style={{
+          position: "fixed",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: "rgba(30, 20, 10, 0.55)",
+          backdropFilter: "blur(4px)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          zIndex: 10000,
+          padding: "20px"
+        }}>
+          <div style={{
+            backgroundColor: "#FFFFFF",
+            borderRadius: "16px",
+            border: "1px solid #E8DDCF",
+            boxShadow: "0 20px 40px rgba(40, 25, 10, 0.25)",
+            maxWidth: "480px",
+            width: "100%",
+            padding: "24px",
+            boxSizing: "border-box"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <Lock size={19} color="#B27E33" />
+                <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 850, color: "#2B1D11" }}>
+                  21 CFR Part 11 Pre-Op Sign-Off
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSignModal(false)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmSignOff} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div style={{ padding: "12px 14px", borderRadius: "10px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF", fontSize: "12.5px", color: "#2B1D11", display: "flex", flexDirection: "column", gap: "4px" }}>
+                <div><strong>Production Line:</strong> {selectedLine || "—"}</div>
+                <div><strong>Scheduled Batch:</strong> {selectedBatch || "Not specified"}</div>
+                <div><strong>Verified Checkpoints:</strong> {passedCount} / {totalCount} Passed</div>
+                <div><strong>QA Officer (Read-Only):</strong> {signedInName || "Authenticated User"}</div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
+                  Electronic Signature PIN (4–6 Digits) *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="Enter your PIN"
+                  value={signaturePin}
+                  onChange={(e) => setSignaturePin(e.target.value.replace(/\D/g, ""))}
+                  required
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid #D8CBBA",
+                    backgroundColor: "#FFFFFF",
+                    color: "#261603",
+                    fontSize: "14px",
+                    fontWeight: 700,
+                    outline: "none"
+                  }}
+                />
+              </div>
+
+              <div style={{ fontSize: "11px", color: "#6B5B4E", lineHeight: 1.4 }}>
+                Need to set or update your signature PIN? Configure it in{" "}
+                <button
+                  type="button"
+                  onClick={() => { setShowSignModal(false); navigate("/quality/profile"); }}
+                  style={{ background: "none", border: "none", padding: 0, color: "#B27E33", fontWeight: 750, cursor: "pointer", textDecoration: "underline", fontSize: "11px" }}
+                >
+                  Quality Profile
+                </button>.
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowSignModal(false)}
+                  style={{
+                    padding: "9px 16px",
+                    borderRadius: "8px",
+                    border: "1px solid #E8DDCF",
+                    backgroundColor: "#FFFFFF",
+                    color: "#6B5B4E",
+                    fontSize: "13px",
+                    fontWeight: 750,
+                    cursor: "pointer"
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  style={{
+                    padding: "9px 20px",
+                    borderRadius: "8px",
+                    border: "none",
+                    background: "linear-gradient(135deg, #E2B670 0%, #C89547 50%, #B27E33 100%)",
+                    color: "#1A0F02",
+                    fontSize: "13px",
+                    fontWeight: 800,
+                    cursor: isSubmitting ? "wait" : "pointer",
+                    opacity: isSubmitting ? 0.65 : 1,
+                    boxShadow: "0 3px 10px rgba(200, 149, 71, 0.3)"
+                  }}
+                >
+                  {isSubmitting ? "Signing..." : "Sign & Clear Line"}
                 </button>
               </div>
             </form>

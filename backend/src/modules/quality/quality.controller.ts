@@ -25,6 +25,12 @@ export class QualityController {
     return reply.send(formatSuccess(data));
   }
 
+  async getCcpContext(request: FastifyRequest, reply: FastifyReply) {
+    const tenantId = requireTenantId((request as any).user?.tenantId);
+    const data = await qualityService.getCcpContext(tenantId);
+    return reply.send(formatSuccess(data));
+  }
+
   async recordCcpCheck(request: FastifyRequest, reply: FastifyReply) {
     const input = recordCcpCheckSchema.parse(request.body);
     const plantId = await resolvePlantId(request.user.tenantId, request.user.plantId);

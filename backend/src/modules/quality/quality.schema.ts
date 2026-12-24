@@ -1,24 +1,50 @@
 import { z } from "zod";
 
+const numericActualValue = z.preprocess(
+  (val) => (val === null || val === undefined || (typeof val === "string" && val.trim() === "") ? NaN : Number(val)),
+  z.number({ invalid_type_error: "A valid numeric measured value is required." }).finite("A valid numeric measured value is required.")
+);
+
 export const recordCcpCheckSchema = z.object({
   batchId: z.string().optional(),
   batchNumber: z.string().optional(),
+  skuId: z.string().optional(),
   specId: z.string().optional(),
   lineId: z.string().optional(),
-  ccpCode: z.string().min(2), // "CCP-1"
-  ccpName: z.string().min(2), // "Thermal Cook Core Temp"
+  lineName: z.string().optional(),
+  ccpCode: z.string().optional(),
+  ccpName: z.string().optional(),
   targetValue: z.coerce.number().optional(),
-  actualValue: z.coerce.number(),
+  actualValue: numericActualValue,
   criticalLimitMin: z.coerce.number().optional(),
   criticalLimitMax: z.coerce.number().optional(),
   uom: z.string().default("°C"),
   notes: z.string().optional(),
+  signaturePin: z.string().optional(),
+  digitalPin: z.string().optional(),
+  pin: z.string().optional(),
+}).superRefine((data, ctx) => {
+  const pin = String(data.signaturePin ?? data.digitalPin ?? data.pin ?? "").trim();
+  if (!/^\d{4,6}$/.test(pin)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["signaturePin"],
+      message: "A 4-6 digit electronic signature PIN is required.",
+    });
+  }
+  if (!data.specId && (!data.ccpCode || data.ccpCode.trim().length < 2)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["ccpCode"],
+      message: "Select a CCP specification (specId or ccpCode).",
+    });
+  }
 });
 
 export type RecordCcpCheckInput = z.infer<typeof recordCcpCheckSchema>;
 
 export const qaBatchReleaseSchema = z.object({
-  batchId: z.string().uuid(),
+  batchId: z.string().trim().min(2, "Batch ID or batch number is required."),
   disposition: z.enum(["RELEASED", "REJECTED", "REWORK", "QUARANTINED"]),
   signaturePin: z.string().min(4, "4-digit signature PIN required"),
   comments: z.string().optional(),
@@ -94,11 +120,25 @@ export const reviewBatchSchema = z.object({
 });
 
 export const submitPreOpSchema = z.object({
-  line: z.string().default("Line 1 (High-Speed Rotary 580 BPM)"),
-  batchRun: z.string().default("BAT-2026-0885"),
-  officer: z.string().default("Dr. Rachel Thorne (QA Manager & HACCP Lead)"),
+  line: z.string().min(1, "Production line is required."),
+  batchRun: z.string().optional().default(""),
+  officer: z.string().optional(),
+  items: z.array(z.any()).optional(),
   checkpoints: z.array(z.any()).optional(),
+  status: z.string().optional(),
   clearanceStatus: z.string().default("CLEARED"),
+  signaturePin: z.string().optional(),
+  digitalPin: z.string().optional(),
+  pin: z.string().optional(),
+}).superRefine((data, ctx) => {
+  const pin = String(data.signaturePin ?? data.digitalPin ?? data.pin ?? "").trim();
+  if (!/^\d{4,6}$/.test(pin)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["signaturePin"],
+      message: "A 4-6 digit electronic signature PIN is required for Pre-Op clearance.",
+    });
+  }
 });
 
 export const submitSanitationSchema = z.object({
