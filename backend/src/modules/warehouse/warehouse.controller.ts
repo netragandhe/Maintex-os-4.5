@@ -380,9 +380,6 @@ export class WarehouseController {
 
   async getTraceability(request: FastifyRequest<{ Querystring: { lot?: string }; Params: { lotNumber?: string } }>, reply: FastifyReply) {
     const lotNumber = request.params?.lotNumber || (request.query as any)?.lot || (request.query as any)?.lotNumber || "";
-    if (!lotNumber) {
-      return reply.send(formatSuccess(null));
-    }
     const data = await warehouseService.getTraceability(request.user.tenantId, lotNumber);
     return reply.send(formatSuccess(data));
   }

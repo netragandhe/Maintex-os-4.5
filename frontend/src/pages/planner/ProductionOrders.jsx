@@ -109,27 +109,21 @@ export function ProductionOrders() {
     status: "SCHEDULED"
   });
 
-  // Fetch production orders from backend API
+  // Fetch production orders from backend API (strictly tenant-scoped; clear when empty)
   const fetchOrders = useCallback(async () => {
     setIsLoading(true);
     try {
       const res = await productionService.getOrders();
       const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.data?.data) ? res.data.data : []));
-      if (Array.isArray(list) && list.length > 0) {
-        setOrders(list);
-        if (setCtxOrders) setCtxOrders(list);
-      } else if (ctxOrders.length > 0) {
-        setOrders(ctxOrders);
-      }
+      setOrders(list);
+      if (setCtxOrders) setCtxOrders(list);
     } catch (err) {
-      console.warn("Using contextual production orders fallback:", err.message);
-      if (ctxOrders.length > 0) {
-        setOrders(ctxOrders);
-      }
+      console.warn("Failed to fetch production orders from API:", err.message);
+      setOrders([]);
     } finally {
       setIsLoading(false);
     }
-  }, [ctxOrders, setCtxOrders]);
+  }, [setCtxOrders]);
 
   const fetchProcessingBatches = useCallback(async () => {
     try {
@@ -138,6 +132,7 @@ export function ProductionOrders() {
       setProcessingBatches(list);
     } catch (err) {
       console.warn("Failed to fetch processing batches from API:", err.message);
+      setProcessingBatches([]);
     }
   }, []);
 
@@ -437,7 +432,7 @@ export function ProductionOrders() {
         <StatCard
           title="Total Orders"
           value={totalOrders.toString()}
-          unit="Active Runs"
+          unit={`${processingBatches.length} Batches`}
           icon={Factory}
           colorVariant="amber"
         />
@@ -671,6 +666,7 @@ export function ProductionOrders() {
               <thead>
                 <tr>
                   <th>Batch Number</th>
+                  <th>Production Order</th>
                   <th>Assigned Vessel / Tank</th>
                   <th>Recipe & SKU</th>
                   <th>Target Volume</th>
@@ -686,6 +682,20 @@ export function ProductionOrders() {
                     <tr key={b.id} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
                       <td style={{ padding: "12px 14px", fontWeight: 800, fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>
                         {b.batchNumber}
+                      </td>
+                      <td style={{ padding: "12px 14px" }}>
+                        {b.productionOrderNumber ? (
+                          <div>
+                            <div style={{ fontWeight: 800, fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--text-primary)" }}>
+                              {b.productionOrderNumber}
+                            </div>
+                            <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                              {b.productionOrderType || "PROCESSING"} • {b.productionOrderStatus || "OPEN"}
+                            </div>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Unlinked</span>
+                        )}
                       </td>
                       <td style={{ padding: "12px 14px", fontWeight: 700 }}>
                         <Badge variant="cyan">{b.tankNumber || "Tank-01"}</Badge>
@@ -730,7 +740,7 @@ export function ProductionOrders() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={8} style={{ padding: "36px", textAlign: "center", color: "var(--text-muted)" }}>
+                    <td colSpan={9} style={{ padding: "36px", textAlign: "center", color: "var(--text-muted)" }}>
                       No processing batches found in PostgreSQL database. Click "+ Create Bulk Processing Batch" to create one.
                     </td>
                   </tr>

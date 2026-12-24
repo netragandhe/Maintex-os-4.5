@@ -4522,9 +4522,9 @@ export class WarehouseService {
     };
   }
 
-  // 360° Supply Lot Traceability API (Connected directly to PostgreSQL `batches`, `skus`, `inventory_transactions`, `quality_holds`, `ccp_checks`, `finished_goods`, `shipment_orders`)
+  // 360° Supply Lot Traceability API (tenant-scoped across batches -> production_order -> customer_order -> lots -> shipments)
   async getTraceability(tenantId: string, lotNumber?: string) {
-    const validTenant = isValidUuid(tenantId);
+    const tId = requireTenantId(tenantId);
     let dbBatches: any[] = [];
     try {
       dbBatches = await db
@@ -4547,85 +4547,99 @@ export class WarehouseService {
           skuName: skus.name
         })
         .from(batches)
-        .leftJoin(skus, eq(batches.skuId, skus.id))
-        .where(eq(batches.tenantId, requireTenantId(tenantId)))
+        .leftJoin(skus, and(eq(batches.skuId, skus.id), eq(skus.tenantId, tId)))
+        .where(eq(batches.tenantId, tId))
         .orderBy(desc(batches.createdAt));
     } catch (err) {
       console.warn("Could not query batches table:", err);
       dbBatches = [];
     }
 
+    const [allFgCount, allShipCount] = await Promise.all([
+      db.select({ count: sql<number>`count(*)` }).from(finishedGoods).where(eq(finishedGoods.tenantId, tId)).catch(() => [{ count: 0 }]),
+      db.select({ count: sql<number>`count(*)` }).from(shipmentOrders).where(eq(shipmentOrders.tenantId, tId)).catch(() => [{ count: 0 }]),
+    ]);
+
     if (!dbBatches || dbBatches.length === 0) {
       return {
         batches: [],
         activeLot: null,
+        notFound: Boolean((lotNumber || "").trim()),
+        searchQuery: (lotNumber || "").trim(),
         metrics: {
           traceIntegrityScore: "0%",
           linkedBatches: 0,
-          finishedGoodsOutput: "0 Cases",
-          customerDispatchDestinations: 0
+          finishedGoodsOutput: `${Number(allFgCount[0]?.count || 0)} Pallets / Lots`,
+          customerDispatchDestinations: Number(allShipCount[0]?.count || 0)
         }
       };
     }
 
-    const searchKey = (lotNumber || "").trim().toUpperCase();
-    let selectedBatch = dbBatches[0];
+    const rawSearch = (lotNumber || "").trim();
+    const searchKey = rawSearch.toUpperCase();
+    let selectedBatch: any = searchKey ? null : dbBatches[0];
     let searchedLotRecord: any = null;
+
     if (searchKey) {
-      const matched = dbBatches.find(b =>
+      // 1. Exact batch_number match first
+      const exactBatch = dbBatches.find((b) => (b.batchNumber || "").toUpperCase() === searchKey);
+      // 2. Partial match on batch_number / skuCode / skuName
+      const partialBatch = exactBatch || dbBatches.find((b) =>
         (b.batchNumber && b.batchNumber.toUpperCase().includes(searchKey)) ||
         (b.skuCode && b.skuCode.toUpperCase().includes(searchKey)) ||
         (b.skuName && b.skuName.toUpperCase().includes(searchKey))
       );
-      if (matched) {
-        selectedBatch = matched;
+      if (partialBatch) {
+        selectedBatch = partialBatch;
       } else {
-        // Resolve via inventory_lots or finished_goods (supports Forward Traceability from raw lot & Backward Traceability from FG lot)
+        // 3. Reverse lookup via tenant-scoped inventory_lots, lot_genealogies, finished_goods, or inventory_transactions
         const [foundLot] = await db
           .select()
           .from(inventoryLots)
           .where(
             and(
-              eq(inventoryLots.tenantId, requireTenantId(tenantId)),
-              ilike(inventoryLots.lotNumber, `%${lotNumber?.trim()}%`)
+              eq(inventoryLots.tenantId, tId),
+              or(
+                ilike(inventoryLots.lotNumber, `%${rawSearch}%`),
+                ilike(inventoryLots.supplierLotNumber, `%${rawSearch}%`)
+              )
             )
           )
           .limit(1);
 
         if (foundLot) {
           searchedLotRecord = foundLot;
-          // 1. Check lotGenealogies (as parentLotId for Forward, or childLotId for Backward)
           const [gen] = await db
             .select({ batchId: lotGenealogies.batchId })
             .from(lotGenealogies)
+            .innerJoin(batches, and(eq(lotGenealogies.batchId, batches.id), eq(batches.tenantId, tId)))
             .where(or(eq(lotGenealogies.parentLotId, foundLot.id), eq(lotGenealogies.childLotId, foundLot.id)))
             .limit(1);
 
           let resolvedBatchId = gen?.batchId || null;
           if (!resolvedBatchId) {
-            // 2. Check finished_goods for batchNumber
             const [fgMatch] = await db
               .select({ batchNumber: finishedGoods.batchNumber })
               .from(finishedGoods)
-              .where(eq(finishedGoods.finishedLot, foundLot.lotNumber))
+              .where(and(eq(finishedGoods.tenantId, tId), eq(finishedGoods.finishedLot, foundLot.lotNumber)))
               .limit(1);
             const batchRef = fgMatch?.batchNumber || foundLot.supplierLotNumber;
             if (batchRef) {
-              const bMatch = dbBatches.find(b => b.batchNumber === batchRef);
+              const bMatch = dbBatches.find((b) => b.batchNumber === batchRef);
               if (bMatch) resolvedBatchId = bMatch.id;
             }
           }
           if (!resolvedBatchId) {
-            // 3. Check inventoryTransactions for processingOrderId / referenceId
             const lotTxs = await db
               .select({ referenceId: inventoryTransactions.referenceId, processingOrderId: inventoryTransactions.processingOrderId })
               .from(inventoryTransactions)
-              .where(eq(inventoryTransactions.lotId, foundLot.id))
+              .where(and(eq(inventoryTransactions.tenantId, tId), eq(inventoryTransactions.lotId, foundLot.id)))
               .limit(10);
             for (const txRow of lotTxs) {
               const bMatch = dbBatches.find(
-                b => (txRow.processingOrderId && b.productionOrderId === txRow.processingOrderId) ||
-                     (txRow.referenceId && b.batchNumber === txRow.referenceId)
+                (b) =>
+                  (txRow.processingOrderId && b.productionOrderId === txRow.processingOrderId) ||
+                  (txRow.referenceId && (b.batchNumber === txRow.referenceId || txRow.referenceId.includes(b.batchNumber)))
               );
               if (bMatch) {
                 resolvedBatchId = bMatch.id;
@@ -4633,24 +4647,69 @@ export class WarehouseService {
               }
             }
           }
+          if (!resolvedBatchId) {
+            const tokenMatch = foundLot.lotNumber.match(/(\d{5,})$/);
+            if (tokenMatch) {
+              const bMatch = dbBatches.find((b) => (b.batchNumber || "").includes(tokenMatch[1]));
+              if (bMatch) resolvedBatchId = bMatch.id;
+            }
+          }
           if (resolvedBatchId) {
-            const bMatch = dbBatches.find(b => b.id === resolvedBatchId);
-            if (bMatch) selectedBatch = bMatch;
+            selectedBatch = dbBatches.find((b) => b.id === resolvedBatchId) || null;
+          }
+        } else {
+          // Direct finished_goods lot lookup within tenant
+          const [fgMatch] = await db
+            .select({ batchNumber: finishedGoods.batchNumber })
+            .from(finishedGoods)
+            .where(and(eq(finishedGoods.tenantId, tId), ilike(finishedGoods.finishedLot, `%${rawSearch}%`)))
+            .limit(1);
+          if (fgMatch?.batchNumber) {
+            selectedBatch = dbBatches.find((b) => b.batchNumber === fgMatch.batchNumber) || null;
           }
         }
       }
     }
 
-    // Fetch real connected records for selectedBatch
+    // Never silently fall back to an unrelated batch when an explicit search finds nothing in this tenant.
+    if (!selectedBatch) {
+      return {
+        batches: dbBatches,
+        activeLot: null,
+        notFound: true,
+        searchQuery: rawSearch,
+        metrics: {
+          traceIntegrityScore: "0%",
+          linkedBatches: dbBatches.length,
+          finishedGoodsOutput: `${Number(allFgCount[0]?.count || 0)} Pallets / Lots`,
+          customerDispatchDestinations: Number(allShipCount[0]?.count || 0)
+        }
+      };
+    }
+
     const bNum = selectedBatch.batchNumber;
-    const [holds, ccps, genealogies, fgList, txConsumptions] = await Promise.all([
+    const tokenMatch = (bNum || "").match(/(\d{5,})$/);
+    const orderToken = tokenMatch ? tokenMatch[1] : null;
+
+    // Resolve batch -> production order, holds, CCPs, genealogies, finished_goods, and candidate lots (all tenant-scoped)
+    const [poRow, holds, ccps, genealogies, fgList, tokenLots] = await Promise.all([
+      selectedBatch.productionOrderId
+        ? db
+            .select()
+            .from(productionOrders)
+            .where(and(eq(productionOrders.tenantId, tId), eq(productionOrders.id, selectedBatch.productionOrderId)))
+            .limit(1)
+            .then((rows) => rows[0] || null)
+            .catch(() => null)
+        : Promise.resolve(null),
       db.select().from(qualityHolds).where(
-        and(eq(qualityHolds.tenantId, requireTenantId(tenantId)), or(eq(qualityHolds.batch, bNum), eq(qualityHolds.lotNumber, bNum), eq(qualityHolds.batchId, selectedBatch.id)))
+        and(eq(qualityHolds.tenantId, tId), or(eq(qualityHolds.batch, bNum), eq(qualityHolds.lotNumber, bNum), eq(qualityHolds.batchId, selectedBatch.id)))
       ).catch(() => []),
       db.select().from(ccpChecks).where(
-        and(eq(ccpChecks.tenantId, requireTenantId(tenantId)), or(eq(ccpChecks.batchNumber, bNum), eq(ccpChecks.batchId, selectedBatch.id)))
+        and(eq(ccpChecks.tenantId, tId), or(eq(ccpChecks.batchNumber, bNum), eq(ccpChecks.batchId, selectedBatch.id)))
       ).catch(() => []),
       db.select({
+        lotId: inventoryLots.id,
         lotNumber: inventoryLots.lotNumber,
         supplierName: inventoryLots.supplierName,
         lotStatus: inventoryLots.status,
@@ -4659,87 +4718,262 @@ export class WarehouseService {
         uom: lotGenealogies.uom,
       })
       .from(lotGenealogies)
-      .innerJoin(inventoryLots, eq(lotGenealogies.parentLotId, inventoryLots.id))
-      .leftJoin(skus, eq(inventoryLots.skuId, skus.id))
+      .innerJoin(inventoryLots, and(eq(lotGenealogies.parentLotId, inventoryLots.id), eq(inventoryLots.tenantId, tId)))
+      .leftJoin(skus, and(eq(inventoryLots.skuId, skus.id), eq(skus.tenantId, tId)))
       .where(eq(lotGenealogies.batchId, selectedBatch.id))
       .catch(() => []),
       db.select().from(finishedGoods).where(
-        and(eq(finishedGoods.tenantId, requireTenantId(tenantId)), eq(finishedGoods.batchNumber, bNum))
+        and(eq(finishedGoods.tenantId, tId), eq(finishedGoods.batchNumber, bNum))
       ).catch(() => []),
-      db.select({
+      orderToken
+        ? db
+            .select({
+              id: inventoryLots.id,
+              lotNumber: inventoryLots.lotNumber,
+              supplierLotNumber: inventoryLots.supplierLotNumber,
+              supplierName: inventoryLots.supplierName,
+              status: inventoryLots.status,
+              currentQuantity: inventoryLots.currentQuantity,
+              uom: inventoryLots.uom,
+              skuName: skus.name,
+              binCode: locationBins.binCode,
+            })
+            .from(inventoryLots)
+            .leftJoin(skus, and(eq(inventoryLots.skuId, skus.id), eq(skus.tenantId, tId)))
+            .leftJoin(locationBins, eq(inventoryLots.locationBinId, locationBins.id))
+            .where(
+              and(
+                eq(inventoryLots.tenantId, tId),
+                or(
+                  ilike(inventoryLots.lotNumber, `%${orderToken}%`),
+                  ilike(inventoryLots.supplierLotNumber, `%${orderToken}%`)
+                )
+              )
+            )
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const fgLots = fgList.map((f) => f.finishedLot).filter(Boolean);
+    const candidateLotIds = Array.from(new Set([
+      ...tokenLots.map((l) => l.id),
+      ...genealogies.map((g) => g.lotId),
+      ...(searchedLotRecord ? [searchedLotRecord.id] : []),
+    ].filter(Boolean)));
+
+    const txConsumptions = await db
+      .select({
+        lotId: inventoryLots.id,
         lotNumber: inventoryLots.lotNumber,
+        supplierLotNumber: inventoryLots.supplierLotNumber,
         supplierName: inventoryLots.supplierName,
         lotStatus: inventoryLots.status,
         skuName: skus.name,
         binCode: locationBins.binCode,
+        type: inventoryTransactions.type,
+        referenceType: inventoryTransactions.referenceType,
+        referenceId: inventoryTransactions.referenceId,
         qty: inventoryTransactions.quantity,
         uom: inventoryTransactions.uom
       })
       .from(inventoryTransactions)
-      .innerJoin(inventoryLots, eq(inventoryTransactions.lotId, inventoryLots.id))
-      .leftJoin(skus, eq(inventoryLots.skuId, skus.id))
+      .innerJoin(inventoryLots, and(eq(inventoryTransactions.lotId, inventoryLots.id), eq(inventoryLots.tenantId, tId)))
+      .leftJoin(skus, and(eq(inventoryLots.skuId, skus.id), eq(skus.tenantId, tId)))
       .leftJoin(locationBins, eq(inventoryLots.locationBinId, locationBins.id))
       .where(
         and(
-          eq(inventoryTransactions.tenantId, requireTenantId(tenantId)),
+          eq(inventoryTransactions.tenantId, tId),
           or(
             eq(inventoryTransactions.referenceId, bNum),
-            selectedBatch.productionOrderId ? eq(inventoryTransactions.processingOrderId, selectedBatch.productionOrderId) : sql`1=0`
+            ilike(inventoryTransactions.referenceId, `%${bNum}%`),
+            selectedBatch.productionOrderId ? eq(inventoryTransactions.processingOrderId, selectedBatch.productionOrderId) : sql`1=0`,
+            candidateLotIds.length > 0 ? inArray(inventoryTransactions.lotId, candidateLotIds) : sql`1=0`
           )
         )
-      ).catch(() => [])
-    ]);
+      )
+      .catch(() => []);
 
-    const fgLots = fgList.map(f => f.finishedLot).filter(Boolean);
-    const allTraceLotKeys = Array.from(new Set([bNum, ...fgLots, ...(searchedLotRecord ? [searchedLotRecord.lotNumber] : [])].filter(Boolean)));
+    // Unified unique lot list for this batch chain
+    const lotMap = new Map<string, any>();
+    const classifyLotRole = (ln: string) => {
+      const upper = (ln || "").toUpperCase();
+      if (upper.includes("LOT-RM") || upper.includes("-RM-")) return "RAW_MATERIAL";
+      if (upper.includes("LOT-EXP") || upper.includes("-EXP-")) return "EXPORT_FG";
+      if (upper.includes("FG-BAT") || upper.includes("LOT-FG") || upper.includes("-FG-")) return "FINISHED_GOODS";
+      return "TRACE_LOT";
+    };
+    for (const l of tokenLots) {
+      lotMap.set(l.lotNumber, {
+        id: l.id,
+        lotNumber: l.lotNumber,
+        supplierLotNumber: l.supplierLotNumber || null,
+        supplierName: l.supplierName || null,
+        skuName: l.skuName || null,
+        status: l.status,
+        currentQuantity: l.currentQuantity,
+        uom: l.uom || "",
+        location: l.binCode || "Warehouse",
+        role: classifyLotRole(l.lotNumber),
+      });
+    }
+    for (const t of txConsumptions) {
+      if (!lotMap.has(t.lotNumber)) {
+        lotMap.set(t.lotNumber, {
+          id: t.lotId,
+          lotNumber: t.lotNumber,
+          supplierLotNumber: t.supplierLotNumber || null,
+          supplierName: t.supplierName || null,
+          skuName: t.skuName || null,
+          status: t.lotStatus,
+          currentQuantity: t.qty,
+          uom: t.uom || "",
+          location: t.binCode || "Production Line",
+          role: classifyLotRole(t.lotNumber),
+        });
+      }
+    }
+    for (const g of genealogies) {
+      if (!lotMap.has(g.lotNumber)) {
+        lotMap.set(g.lotNumber, {
+          id: g.lotId,
+          lotNumber: g.lotNumber,
+          supplierLotNumber: null,
+          supplierName: g.supplierName || null,
+          skuName: g.skuName || null,
+          status: g.lotStatus,
+          currentQuantity: g.qtyUsed,
+          uom: g.uom || "",
+          location: "Batch Genealogy",
+          role: "RAW_MATERIAL",
+        });
+      }
+    }
+    const chainLots = Array.from(lotMap.values());
+
+    // Exact tenant-scoped customer_orders lookup (production_orders has no customer_order_id FK)
+    const coCandidates = Array.from(new Set([
+      ...(poRow?.orderNumber ? [poRow.orderNumber.replace(/^PO-/i, "CO-")] : []),
+      bNum.replace(/^BAT-/i, "CO-"),
+    ].filter(Boolean)));
+    const customerOrderRow = coCandidates.length > 0
+      ? await db
+          .select()
+          .from(customerOrders)
+          .where(and(eq(customerOrders.tenantId, tId), inArray(customerOrders.orderNumber, coCandidates)))
+          .limit(1)
+          .then((rows) => rows[0] || null)
+          .catch(() => null)
+      : null;
+
+    const allTraceLotKeys = Array.from(new Set([
+      bNum,
+      ...fgLots,
+      ...chainLots.map((l) => l.lotNumber),
+      ...(searchedLotRecord ? [searchedLotRecord.lotNumber] : []),
+    ].filter(Boolean)));
+
     const shipments = await db.select().from(shipmentOrders).where(
       and(
-        eq(shipmentOrders.tenantId, requireTenantId(tenantId)),
+        eq(shipmentOrders.tenantId, tId),
         or(
           eq(shipmentOrders.batchLot, bNum),
           fgLots.length > 0 ? inArray(shipmentOrders.batchLot, fgLots) : sql`1=0`,
-          ...allTraceLotKeys.map(k => sql`${shipmentOrders.shippedLots}::text ILIKE ${`%${k}%`}`)
+          customerOrderRow?.orderNumber ? eq(shipmentOrders.orderNumber, customerOrderRow.orderNumber) : sql`1=0`,
+          ...allTraceLotKeys.map((k) => sql`${shipmentOrders.shippedLots}::text ILIKE ${`%${k}%`}`)
         )
       )
     ).catch(() => []);
 
-    const activeHold = holds.find(h => h.status === "ACTIVE_HOLD");
-    const ccpFailed = ccps.some(c => (c.status || "").toUpperCase() === "FAIL");
+    const activeHold = holds.find((h) => h.status === "ACTIVE_HOLD");
+    const ccpFailed = ccps.some((c) => (c.status || "").toUpperCase() === "FAIL");
     const ccpPassed = ccps.length > 0 && !ccpFailed;
     const ccpSummary = ccps.length === 0
       ? "Pending CCP Check"
-      : (ccpFailed ? `CCP Deviation (${ccps.find(c => c.status === "FAIL")?.ccpCode || "Check"})` : `CCP Validated (${ccps.length} Pass)`);
+      : (ccpFailed ? `CCP Deviation (${ccps.find((c) => c.status === "FAIL")?.ccpCode || "Check"})` : `CCP Validated (${ccps.length} Pass)`);
 
-    const backwardInputs = [
-      ...txConsumptions.map(t => ({
-        componentType: "Consumed Input",
-        materialName: t.skuName || t.lotNumber,
-        lotNumber: t.lotNumber,
-        supplier: t.supplierName || "Approved Supplier",
-        qaStatus: t.lotStatus === "RELEASED" ? "Pass (RELEASED)" : t.lotStatus,
-        location: t.binCode || "Production Line"
-      })),
-      ...genealogies.map(g => ({
-        componentType: "Genealogy Parent Input",
-        materialName: g.skuName || g.lotNumber,
-        lotNumber: g.lotNumber,
-        supplier: g.supplierName || "Upstream Lot",
-        qaStatus: g.lotStatus === "RELEASED" ? "Pass (RELEASED)" : g.lotStatus,
-        location: `${g.qtyUsed || ""} ${g.uom || ""}`.trim() || "Batch Genealogy"
-      }))
-    ];
+    const backwardInputsMap = new Map<string, any>();
+    for (const l of chainLots.filter((item) => item.role === "RAW_MATERIAL")) {
+      backwardInputsMap.set(l.lotNumber, {
+        componentType: "Raw Material Lot",
+        materialName: l.skuName || l.lotNumber,
+        lotNumber: l.lotNumber,
+        supplier: l.supplierName || l.supplierLotNumber || "Approved Supplier",
+        qaStatus: l.status === "RELEASED" ? "Pass (RELEASED)" : l.status,
+        location: l.location || "Raw Receiving",
+      });
+    }
+    for (const t of txConsumptions) {
+      if (t.type === "DISPATCH" || t.type === "SHIPMENT") continue;
+      if (!backwardInputsMap.has(t.lotNumber)) {
+        backwardInputsMap.set(t.lotNumber, {
+          componentType: t.referenceType || "Inventory Movement",
+          materialName: t.skuName || t.lotNumber,
+          lotNumber: t.lotNumber,
+          supplier: t.supplierName || "Approved Supplier",
+          qaStatus: t.lotStatus === "RELEASED" ? "Pass (RELEASED)" : t.lotStatus,
+          location: t.binCode || "Production Line",
+        });
+      }
+    }
+    for (const g of genealogies) {
+      if (!backwardInputsMap.has(g.lotNumber)) {
+        backwardInputsMap.set(g.lotNumber, {
+          componentType: "Genealogy Parent Input",
+          materialName: g.skuName || g.lotNumber,
+          lotNumber: g.lotNumber,
+          supplier: g.supplierName || "Upstream Lot",
+          qaStatus: g.lotStatus === "RELEASED" ? "Pass (RELEASED)" : g.lotStatus,
+          location: `${g.qtyUsed || ""} ${g.uom || ""}`.trim() || "Batch Genealogy",
+        });
+      }
+    }
+    const backwardInputs = Array.from(backwardInputsMap.values());
 
-    const realCustomers = Array.from(new Set(shipments.map(s => `${s.customerName}${s.destination ? ` (${s.destination})` : ""}`).filter(Boolean)));
+    const realCustomers = Array.from(new Set([
+      ...shipments.map((s) => `${s.customerName}${s.destination ? ` (${s.destination})` : ""}`),
+      ...(customerOrderRow?.customerName ? [customerOrderRow.customerName] : []),
+    ].filter(Boolean)));
     const firstShip = shipments[0];
 
-    const pallets = fgList.map(fg => ({
+    const pallets = fgList.map((fg) => ({
       palletId: fg.palletSerial || fg.finishedLot,
       cases: fg.quantity,
       lpn: fg.finishedLot,
       dest: fg.destination || realCustomers[0] || fg.storageLocation || "Warehouse Staging"
     }));
 
+    const productionOrderInfo = poRow ? {
+      id: poRow.id,
+      orderNumber: poRow.orderNumber,
+      orderType: poRow.orderType,
+      status: poRow.status,
+      targetQuantity: Number(poRow.targetQuantity || 0),
+      producedQuantity: Number(poRow.producedQuantity || 0),
+      uom: poRow.uom || selectedBatch.uom || "",
+    } : null;
+
+    const customerOrderInfo = customerOrderRow ? {
+      id: customerOrderRow.id,
+      orderNumber: customerOrderRow.orderNumber,
+      customerName: customerOrderRow.customerName,
+      status: customerOrderRow.status,
+      requestedDate: customerOrderRow.requestedDate,
+    } : null;
+
+    const shipmentList = shipments.map((s) => ({
+      id: s.id,
+      shipmentNumber: s.shipmentNumber,
+      orderNumber: s.orderNumber,
+      customer: s.customerName,
+      destination: s.destination,
+      status: s.status,
+      carrier: s.carrier || null,
+      bolNumber: s.bolNumber || null,
+      shippedLots: s.shippedLots || [],
+    }));
+
     const activeLot = {
+      id: selectedBatch.id,
       lotNumber: bNum,
       materialName: selectedBatch.skuName || "Manufactured Product",
       materialCode: selectedBatch.skuCode || "PROD-BATCH",
@@ -4753,10 +4987,22 @@ export class WarehouseService {
       qaStatus: activeHold ? `Quarantined (${activeHold.reason})` : (selectedBatch.status === "Released" ? "Approved / Released" : selectedBatch.status),
       qaCert: ccpPassed ? `COA-VERIFIED (${ccps.length} CCPs)` : (holds.length > 0 ? `HOLD (${holds[0].holdId || "HLD"})` : "Pending QA Sign-off"),
       tempLog: ccps[0]?.actualValue ? `${ccps[0].actualValue} ${ccps[0].uom || ""}`.trim() : "Awaiting Sensor Log",
-      integrityScore: (backwardInputs.length > 0 || ccps.length > 0 || fgList.length > 0) ? "100%" : "85%",
+      integrityScore: (backwardInputs.length > 0 || ccps.length > 0 || fgList.length > 0 || shipmentList.length > 0) ? "100%" : "85%",
       isQuarantined: Boolean(activeHold) || selectedBatch.status === "Held",
+      productionOrder: productionOrderInfo,
+      customerOrder: customerOrderInfo,
+      lots: chainLots,
+      transactions: txConsumptions.map((t) => ({
+        lotNumber: t.lotNumber,
+        type: t.type,
+        referenceType: t.referenceType,
+        referenceId: t.referenceId,
+        quantity: t.qty,
+        uom: t.uom,
+      })),
       backwardInputs,
       shipmentManifest: firstShip ? {
+        shipmentNumber: firstShip.shipmentNumber,
         carrier: firstShip.carrier || "Assigned Carrier",
         trailerNo: firstShip.trailerNo || "N/A",
         sealNo: firstShip.sealNo || "N/A",
@@ -4787,14 +5033,19 @@ export class WarehouseService {
         sourceLot: searchedLotRecord ? searchedLotRecord.lotNumber : (backwardInputs[0]?.lotNumber || bNum),
         supplier: searchedLotRecord?.supplierName || backwardInputs[0]?.supplier || "Internal / Approved Supplier",
         productionBatches: [bNum],
-        finishedGoodsLots: fgLots,
-        pallets: pallets.map(p => p.palletId),
-        shipments: shipments.map(s => ({ shipmentNumber: s.shipmentNumber, customer: s.customerName, destination: s.destination, status: s.status })),
+        productionOrder: productionOrderInfo,
+        customerOrder: customerOrderInfo,
+        lots: chainLots,
+        finishedGoodsLots: Array.from(new Set([...fgLots, ...chainLots.filter((l) => l.role !== "RAW_MATERIAL").map((l) => l.lotNumber)])),
+        pallets: pallets.map((p) => p.palletId),
+        shipments: shipmentList,
         customers: realCustomers,
       },
       backwardTrace: {
-        finishedLots: fgLots,
+        finishedLots: Array.from(new Set([...fgLots, ...chainLots.filter((l) => l.role !== "RAW_MATERIAL").map((l) => l.lotNumber)])),
         productionBatch: bNum,
+        productionOrder: productionOrderInfo,
+        customerOrder: customerOrderInfo,
         sourceMaterialLots: backwardInputs,
         qaChecksCount: ccps.length,
         holdsCount: holds.length,
@@ -4802,12 +5053,11 @@ export class WarehouseService {
       }
     };
 
-    const allFgCount = await db.select({ count: sql<number>`count(*)` }).from(finishedGoods).where(eq(finishedGoods.tenantId, requireTenantId(tenantId))).catch(() => [{ count: 0 }]);
-    const allShipCount = await db.select({ count: sql<number>`count(*)` }).from(shipmentOrders).where(eq(shipmentOrders.tenantId, requireTenantId(tenantId))).catch(() => [{ count: 0 }]);
-
     return {
       batches: dbBatches,
       activeLot,
+      notFound: false,
+      searchQuery: rawSearch,
       metrics: {
         traceIntegrityScore: activeLot.integrityScore,
         linkedBatches: dbBatches.length,
@@ -4845,9 +5095,10 @@ export class WarehouseService {
       batchNumber: newBatchNumber,
       targetVolume: String(target),
       actualVolume: "0",
-      uom: input.uom || order.uom || "KG",
-      tankNumber: input.tankNumber || null,
-      recipeVersion: input.recipeVersion || null,
+      uom: String(input.uom || "").trim() || order.uom || "KG",
+      tankNumber: String(input.tankNumber || "").trim() || null,
+      recipeVersion: String(input.recipeVersion || "").trim() || "v1.0",
+      notes: input.notes || null,
       status: "PLANNED",
       currentStep: 1,
       progressPercent: 0,
@@ -4980,6 +5231,37 @@ export class WarehouseService {
             .where(and(eq(finishedGoods.tenantId, validTenant), or(eq(finishedGoods.batchNumber, lotNumber), eq(finishedGoods.finishedLot, lotNumber))));
           await db.update(batches).set({ status: "Held", updatedAt: new Date() })
             .where(and(eq(batches.tenantId, validTenant), eq(batches.batchNumber, lotNumber)));
+
+          // Ensure an active quality_holds record exists so Quality views reflect warehouse holds (without weakening /quality write RBAC).
+          const [existingHold] = await db
+            .select({ id: qualityHolds.id })
+            .from(qualityHolds)
+            .where(and(
+              eq(qualityHolds.tenantId, validTenant),
+              eq(qualityHolds.status, "ACTIVE_HOLD"),
+              or(eq(qualityHolds.lotNumber, lotNumber), eq(qualityHolds.batch, lotNumber))
+            ))
+            .limit(1);
+          if (!existingHold) {
+            const [matchedBatch] = await db
+              .select({ id: batches.id })
+              .from(batches)
+              .where(and(eq(batches.tenantId, validTenant), eq(batches.batchNumber, lotNumber)))
+              .limit(1);
+            await db.insert(qualityHolds).values({
+              tenantId: validTenant,
+              plantId: firstPlant.id,
+              holdId: recallCode,
+              batch: matchedBatch ? lotNumber : null,
+              batchId: matchedBatch?.id || null,
+              lotNumber,
+              reason,
+              severity: "HIGH",
+              status: "ACTIVE_HOLD",
+              holdBy: initiatorId,
+              notes: reason,
+            } as any);
+          }
         }
 
         await notifyHandoff({
