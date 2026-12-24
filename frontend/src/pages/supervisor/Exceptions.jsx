@@ -29,6 +29,10 @@ export function Exceptions() {
   }, [exceptions]);
 
   const getExceptionStage = (ex) => {
+    const explicitStage = (ex.stage || "").toUpperCase();
+    if (explicitStage === "PROCESSING" || explicitStage === "PACKAGING" || explicitStage === "SAFETY") {
+      return explicitStage;
+    }
     const str = `${ex.title || ""} ${ex.details || ""} ${ex.category || ""}`.toLowerCase();
     if (
       str.includes("vessel") ||
@@ -67,7 +71,9 @@ export function Exceptions() {
 
   const filteredList = (list || []).filter((ex) => {
     if (stageFilter === "ALL") return true;
-    return getExceptionStage(ex) === stageFilter;
+    const stg = getExceptionStage(ex);
+    if (stageFilter === "PACKAGING") return stg === "PACKAGING" || stg === "SAFETY";
+    return stg === stageFilter;
   });
 
   return (
@@ -145,8 +151,8 @@ export function Exceptions() {
                   <AlertOctagon size={16} color="#EF4444" />
                   <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>{ex.id}</span>
                   <Badge variant={ex.status === "Resolved" ? "emerald" : "danger"}>{ex.status}</Badge>
-                  <Badge variant={stg === "PROCESSING" ? "purple" : "blue"}>
-                    {stg === "PROCESSING" ? "⚡ Processing Hall" : "📦 Packaging Line"}
+                  <Badge variant={stg === "SAFETY" ? "rose" : stg === "PROCESSING" ? "purple" : "blue"}>
+                    {stg === "SAFETY" ? "🚨 Safety (Plant-Wide)" : stg === "PROCESSING" ? "⚡ Processing Hall" : "📦 Packaging Line"}
                   </Badge>
                 </div>
                 <div style={{ fontWeight: 700, marginTop: "6px", color: "var(--text-primary)" }}>{ex.title}</div>

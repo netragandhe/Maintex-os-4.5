@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   AlertTriangle,
   AlertOctagon,
@@ -61,7 +61,11 @@ function formatExceptionTime(exc) {
 }
 
 export function ExceptionControlTower() {
-  const { exceptions, addException, updateExceptionStatus, assignException } = useExceptions();
+  const { exceptions, addException, updateExceptionStatus, assignException, refreshExceptions } = useExceptions();
+
+  useEffect(() => {
+    refreshExceptions?.();
+  }, [refreshExceptions]);
   const { addToast } = useApp();
   const { currentRole } = useRole();
   const navigate = useNavigate();

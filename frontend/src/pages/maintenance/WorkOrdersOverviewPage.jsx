@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Wrench,
   Search,
@@ -17,10 +18,25 @@ import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
+import { useExceptions } from "../../context/ExceptionContext";
 
 export function WorkOrdersOverviewPage() {
+  const navigate = useNavigate();
   const { workOrders, updateWorkOrderStatus, addWorkOrder, assets } = useCMMS();
   const { addToast, setIsQuickActionOpen, openQuickAction } = useApp();
+  const { exceptions = [], refreshExceptions } = useExceptions() || {};
+
+  useEffect(() => {
+    refreshExceptions?.();
+  }, [refreshExceptions]);
+
+  const openP1WorkOrders = workOrders.filter(
+    (w) => w.priority?.includes("P1") && !["Completed", "Verified", "Closed", "Cancelled"].includes(w.status)
+  );
+  const openP1Exceptions = (exceptions || []).filter(
+    (e) => e.severity === "P1" && !["Resolved", "RESOLVED", "Closed", "CLOSED"].includes(e.status)
+  );
+  const criticalP1Count = openP1WorkOrders.length + openP1Exceptions.length;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
@@ -67,11 +83,11 @@ export function WorkOrdersOverviewPage() {
         />
         <StatCard
           title="Critical P1 Emergencies"
-          value={workOrders.filter((w) => w.priority.includes("P1")).length.toString()}
+          value={criticalP1Count.toString()}
           unit="Critical"
-          trend={{ value: "Immediate priority queue", isPositive: false, text: "" }}
+          trend={{ value: `${openP1WorkOrders.length} P1 WOs + ${openP1Exceptions.length} P1 Alarms`, isPositive: criticalP1Count === 0, text: "" }}
           icon={AlertOctagon}
-          colorVariant="rose"
+          colorVariant={criticalP1Count > 0 ? "rose" : "emerald"}
         />
         <StatCard
           title="Completed (MTD)"
@@ -81,6 +97,53 @@ export function WorkOrdersOverviewPage() {
           colorVariant="emerald"
         />
       </div>
+
+      {/* Open P1 Exception & Emergency Alarms */}
+      {openP1Exceptions.length > 0 && (
+        <Card style={{ borderLeft: "4px solid #DC2626" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", marginBottom: "12px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <AlertOctagon size={16} color="#DC2626" />
+              <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
+                Active P1 Emergency & Exception Alarms ({openP1Exceptions.length})
+              </span>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => navigate("/exception-control-tower")}>
+              Open Control Tower
+            </Button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {openP1Exceptions.map((ex) => (
+              <div
+                key={ex.id}
+                onClick={() => navigate("/exception-control-tower")}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  padding: "8px 12px",
+                  borderRadius: "6px",
+                  backgroundColor: "rgba(220, 38, 38, 0.04)",
+                  border: "1px solid #FECACA",
+                  cursor: "pointer"
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <Badge variant="rose">{ex.severity}</Badge>
+                  <span style={{ fontSize: "12px", fontWeight: 700, fontFamily: "var(--font-mono)", color: "#DC2626" }}>{ex.id}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{ex.title}</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Badge variant={(ex.stage || "").toUpperCase() === "SAFETY" ? "rose" : "amber"}>{ex.stage || "SAFETY"}</Badge>
+                  <Badge variant="amber">{ex.status}</Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Table Card */}
       <Card>

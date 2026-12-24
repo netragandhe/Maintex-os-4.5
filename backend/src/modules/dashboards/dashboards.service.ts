@@ -2122,6 +2122,7 @@ export class DashboardsService {
         P
       );
       const processingExceptions = exDetailRes.rows.filter((e: any) => (e.stage || "").toUpperCase() === "PROCESSING");
+      // Plant-wide SAFETY events remain visible under Plant Manager Packaging as well as All.
       const packagingExceptions = exDetailRes.rows.filter((e: any) => (e.stage || "").toUpperCase() !== "PROCESSING");
       const p1Count = exDetailRes.rows.filter((e: any) => e.severity === "P1").length;
 
@@ -4961,168 +4962,173 @@ export class DashboardsService {
     };
   }
 
-  async submitReportIssue(tenantId: string, payload: { issueType: string; assetId: string; severity: string; description: string }) {
-    const ticketId = `EXC-${randomUUID().slice(0, 8).toUpperCase()}`;
+  async submitReportIssue(
+    tenantId: string,
+    payload: { issueType: string; assetId: string; severity: string; description: string },
+    actorUserId: string
+  ) {
+    if (!actorUserId || !isValidUuid(actorUserId)) {
+      throw new UnauthorizedError("Authenticated user is required to log an issue.");
+    }
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+    if (!validPlant) {
+      throw new ValidationError("A valid plant is required for this organization.");
+    }
 
+    const severity = (payload.severity || "P1").toUpperCase();
+    const issueType = payload.issueType || "Operational Issue";
+    const assetRef = payload.assetId || "FM-001";
+    const description = payload.description || "No description provided";
+    const issueStage = issueType.toLowerCase().includes("safety") ? "SAFETY" : "PACKAGING";
+    const ticketId = `EX-2026-${randomUUID().slice(0, 8).toUpperCase()}`;
+
+    // Single source of truth: write pm_exceptions + digital_signatures atomically in one transaction.
+    const client = await pool.connect();
     try {
+      await client.query("BEGIN");
 
-      // 1. Insert into public.exceptions
-      await db.execute(sql`
-        INSERT INTO public.exceptions (tenant_id, plant_id, exception_code, severity, module, title, description, status, reported_at)
-        VALUES (
-          ${validTenant},
-          ${validPlant},
-          ${ticketId},
-          ${payload.severity || 'P1'},
-          'PRODUCTION',
-          ${(payload.issueType || 'Operational Issue') + ': ' + (payload.assetId || 'FM-001')},
-          ${payload.description || 'No description provided'},
-          'ACTIVE',
-          NOW()
-        )
-      `);
+      const userCheck = await client.query(
+        `SELECT id FROM public.users WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+        [actorUserId, validTenant]
+      );
+      if (!userCheck.rows[0]?.id) {
+        throw new UnauthorizedError("Authenticated user does not belong to this organization.");
+      }
 
-      // 2. Insert into public.pm_exceptions (Read by UI Exception Control Tower & Supervisor views)
-      const pmExceptionId = `EX-2026-${randomUUID().slice(0, 8).toUpperCase()}`;
-      await db.execute(sql`
-        INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, created_at, updated_at)
-        VALUES (
-          ${pmExceptionId},
-          ${validTenant},
-          ${validPlant},
-          ${(payload.issueType || 'Operational Issue') + ': ' + (payload.assetId || 'FM-001')},
-          ${payload.severity || 'P1'},
-          ${payload.issueType === 'Mechanical breakdown' ? 'Equipment Stoppage' : 'Quality Hold'},
-          ${payload.assetId || ''},
-          ${payload.description || 'No description provided'},
-          'Unassigned',
-          ${payload.severity === 'P1' ? 'L1 - Immediate Dispatch' : 'L1 - Shift Supervisor'},
-          'Active',
-          'PACKAGING',
-          NOW(),
-          NOW()
-        )
-      `);
+      await client.query(
+        `INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, created_at, updated_at)
+         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, 'Unassigned', $9, 'Active', $10, NOW(), NOW())`,
+        [
+          ticketId,
+          validTenant,
+          validPlant,
+          `${issueType}: ${assetRef}`,
+          severity,
+          issueType === "Mechanical breakdown"
+            ? "Equipment Stoppage"
+            : issueStage === "SAFETY"
+              ? "Safety Hazard"
+              : "Quality Hold",
+          payload.assetId || "",
+          description,
+          severity === "P1" ? "L1 - Immediate Dispatch" : "L1 - Shift Supervisor",
+          issueStage,
+        ]
+      );
 
-      console.log(`[submitReportIssue] Successfully inserted ticket ${ticketId} & ${pmExceptionId} into DB!`);
+      await client.query(
+        `INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'ISSUE_REPORT', $4, 'ISSUE_REPORT_SUBMITTED', $5, NOW())`,
+        [validTenant, validPlant, actorUserId, ticketId, `${issueType}: ${description}`]
+      );
 
-      // 3. Create Live Notification in public.notifications
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    // Best-effort live notification after commit so a notification hiccup never masks a saved ticket.
+    try {
       await createLiveNotification({
         tenantId: validTenant,
         plantId: validPlant,
-        title: `Issue Reported: ${payload.issueType || 'Operational Issue'}`,
-        message: `${payload.description || 'Issue logged on asset'} (${payload.assetId || 'FM-001'})`,
+        title: `Issue Reported: ${issueType}`,
+        message: `${description} (${assetRef}) [${ticketId}]`,
         category: "system",
-        severity: payload.severity || "P1",
+        severity,
         linkUrl: "/operator/report-issue"
       });
-    } catch (err: any) {
-      console.error("[submitReportIssue] DB insert error:", err.message);
+    } catch (notifyErr: any) {
+      console.warn("[submitReportIssue] notification warn:", notifyErr.message);
     }
 
     return {
+      id: ticketId,
       ticketId,
-      severity: payload.severity,
-      message: `Critical ${payload.severity || "P1"} Exception Ticket #${ticketId} logged successfully.`
+      severity,
+      status: "Active",
+      stage: issueStage,
+      signedByUserId: actorUserId,
+      message: `Critical ${severity} Exception Ticket #${ticketId} logged successfully.`
     };
   }
 
-  async triggerEmergencyCall(tenantId: string, payload: { hazardType: string }) {
+  async triggerEmergencyCall(
+    tenantId: string,
+    payload: { hazardType: string },
+    actorUserId: string
+  ) {
+    if (!actorUserId || !isValidUuid(actorUserId)) {
+      throw new UnauthorizedError("Authenticated user is required to trigger an emergency call.");
+    }
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
-    let validUser = null;
-    const ticketId = `EXC-EMG-${randomUUID().slice(0, 8).toUpperCase()}`;
+    if (!validPlant) {
+      throw new ValidationError("A valid plant is required for this organization.");
+    }
 
+    const hazardType = payload.hazardType || "Safety Hazard";
+    const ticketId = `EX-EMG-${randomUUID().slice(0, 8).toUpperCase()}`;
+
+    // Single source of truth: write pm_exceptions + digital_signatures atomically in one transaction.
+    const client = await pool.connect();
     try {
-      const uRes: any = await db.execute(sql`SELECT id FROM public.users LIMIT 1`);
-      const uRows = (uRes as any)?.rows || (Array.isArray(uRes) ? uRes : []);
-      validUser = uRows?.[0]?.id || null;
+      await client.query("BEGIN");
 
-      // 1. Insert into public.exceptions
-      try {
-        await db.execute(sql`
-          INSERT INTO public.exceptions (tenant_id, plant_id, exception_code, severity, module, title, description, status, reported_at)
-          VALUES (
-            ${validTenant},
-            ${validPlant},
-            ${ticketId},
-            'P1',
-            'SAFETY',
-            ${'EMERGENCY: ' + (payload.hazardType || 'Safety Hazard')},
-            'Priority P1 Emergency Maintenance Broadcast Dispatched',
-            'ACTIVE',
-            NOW()
-          )
-        `);
-      } catch (err: any) {
-        console.warn("[triggerEmergencyCall] exceptions insert warn:", err.message);
+      const userCheck = await client.query(
+        `SELECT id FROM public.users WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+        [actorUserId, validTenant]
+      );
+      if (!userCheck.rows[0]?.id) {
+        throw new UnauthorizedError("Authenticated user does not belong to this organization.");
       }
 
-      // 2. Insert into public.pm_exceptions
-      try {
-        const pmExceptionId = `EX-EMG-${randomUUID().slice(0, 8).toUpperCase()}`;
-        await db.execute(sql`
-          INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, created_at, updated_at)
-          VALUES (
-            ${pmExceptionId},
-            ${validTenant},
-            ${validPlant},
-            ${'EMERGENCY: ' + (payload.hazardType || 'Safety Hazard')},
-            'P1',
-            'Safety Hazard',
-            'PLANT-WIDE',
-            'Priority P1 Emergency Maintenance Broadcast Dispatched',
-            'On-Call Maintenance Tech',
-            'L1 - Immediate Dispatch',
-            'Active',
-            'SAFETY',
-            NOW(),
-            NOW()
-          )
-        `);
-      } catch (err: any) {
-        console.warn("[triggerEmergencyCall] pm_exceptions insert warn:", err.message);
-      }
+      await client.query(
+        `INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, created_at, updated_at)
+         VALUES ($1, $2::uuid, $3, $4, 'P1', 'Safety Hazard', 'PLANT-WIDE', 'Priority P1 Emergency Maintenance Broadcast Dispatched', 'On-Call Maintenance Tech', 'L1 - Immediate Dispatch', 'Active', 'SAFETY', NOW(), NOW())`,
+        [ticketId, validTenant, validPlant, `EMERGENCY: ${hazardType}`]
+      );
 
-      // 3. Insert into public.digital_signatures
-      if (validUser) {
-        try {
-          await db.execute(sql`
-            INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
-            VALUES (
-              ${validTenant},
-              ${validPlant},
-              ${validUser},
-              'EMERGENCY_MAINTENANCE_CALL',
-              ${ticketId},
-              'EMERGENCY_PAGER_BROADCAST',
-              ${payload.hazardType || 'Emergency Hazard'},
-              NOW()
-            )
-          `);
-        } catch (err: any) {
-          console.warn("[triggerEmergencyCall] digital_signatures insert warn:", err.message);
-        }
-      }
+      await client.query(
+        `INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'EMERGENCY_MAINTENANCE_CALL', $4, 'EMERGENCY_PAGER_BROADCAST', $5, NOW())`,
+        [validTenant, validPlant, actorUserId, ticketId, hazardType]
+      );
 
-      // 4. Create Live Notification in public.notifications
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    // Best-effort live notification after commit so a notification hiccup never masks a saved emergency.
+    try {
       await createLiveNotification({
         tenantId: validTenant,
         plantId: validPlant,
-        title: `EMERGENCY: ${payload.hazardType || 'Safety Hazard'}`,
-        message: "Priority P1 Emergency Maintenance Broadcast Dispatched",
+        title: `EMERGENCY: ${hazardType}`,
+        message: `Priority P1 Emergency Maintenance Broadcast Dispatched [${ticketId}]`,
         category: "system",
         severity: "CRITICAL",
         linkUrl: "/operator/report-issue"
       });
-      console.log(`[triggerEmergencyCall] Successfully logged emergency ticket ${ticketId} & created live notification!`);
-    } catch (err: any) {
-      console.error("[triggerEmergencyCall] DB insert error:", err.message);
+    } catch (notifyErr: any) {
+      console.warn("[triggerEmergencyCall] notification warn:", notifyErr.message);
     }
 
     return {
-      hazardType: payload.hazardType,
-      message: `EMERGENCY ALERT: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${payload.hazardType || "Emergency Hazard"}".`
+      id: ticketId,
+      ticketId,
+      severity: "P1",
+      status: "Active",
+      stage: "SAFETY",
+      signedByUserId: actorUserId,
+      hazardType,
+      message: `EMERGENCY ALERT [${ticketId}]: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${hazardType}".`
     };
   }
 
@@ -5367,15 +5373,7 @@ export class DashboardsService {
           sql`${downtimeLogs.endTime} IS NULL`
         ));
 
-      const [activeP1Exceptions] = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(exceptions)
-        .where(and(
-          eq(exceptions.tenantId, requireTenantId(tenantId)),
-          eq(exceptions.severity, "P1"),
-          sql`${exceptions.status} NOT IN ('RESOLVED', 'Resolved')`
-        ));
-
+      // Single source of truth: count active P1 exceptions from public.pm_exceptions only.
       const [activePmP1Exceptions] = await db
         .select({ count: sql<number>`count(*)` })
         .from(pmExceptions)
@@ -5388,7 +5386,6 @@ export class DashboardsService {
       const criticalAlarmsP1 =
         Number(p1Wos?.count || 0) +
         Number(openBreakdowns?.count || 0) +
-        Number(activeP1Exceptions?.count || 0) +
         Number(activePmP1Exceptions?.count || 0);
 
       // Active holds from quality_holds
@@ -5588,7 +5585,7 @@ export class DashboardsService {
         console.warn("Shift handoffs query notice:", hErr.message);
       }
 
-      // 5. Floor Exceptions Classified by Stage (unified pm_exceptions + exceptions)
+      // 5. Floor Exceptions Classified by Stage (single source of truth: public.pm_exceptions)
       let stageExceptions: any[] = [];
       try {
         const pmExcRows = await db
@@ -5601,37 +5598,15 @@ export class DashboardsService {
           .orderBy(desc(pmExceptions.createdAt))
           .limit(6);
 
-        const excRows = await db
-          .select()
-          .from(exceptions)
-          .where(and(
-            eq(exceptions.tenantId, requireTenantId(tenantId)),
-            sql`${exceptions.status} NOT IN ('RESOLVED', 'Resolved')`
-          ))
-          .orderBy(desc(exceptions.reportedAt))
-          .limit(6);
-
-        const combined = [
-          ...pmExcRows.map(e => ({
-            id: e.id,
-            title: e.title,
-            severity: e.severity,
-            category: e.category || "Operations",
-            stage: e.stage || ((e.title || "").toLowerCase().includes("vessel") || (e.title || "").toLowerCase().includes("cooker") || (e.title || "").toLowerCase().includes("batch") ? "PROCESSING" : "PACKAGING"),
-            status: e.status,
-            createdAt: e.createdAt
-          })),
-          ...excRows.map(e => ({
-            id: e.id,
-            title: e.title,
-            severity: e.severity,
-            category: e.module || "General",
-            stage: (e.title || "").toLowerCase().includes("vessel") || (e.title || "").toLowerCase().includes("cooker") || (e.title || "").toLowerCase().includes("batch") ? "PROCESSING" : "PACKAGING",
-            status: e.status,
-            createdAt: e.reportedAt
-          }))
-        ];
-        stageExceptions = combined.slice(0, 6);
+        stageExceptions = pmExcRows.map(e => ({
+          id: e.id,
+          title: e.title,
+          severity: e.severity,
+          category: e.category || "Operations",
+          stage: e.stage || ((e.title || "").toLowerCase().includes("vessel") || (e.title || "").toLowerCase().includes("cooker") || (e.title || "").toLowerCase().includes("batch") ? "PROCESSING" : "PACKAGING"),
+          status: e.status,
+          createdAt: e.createdAt
+        }));
       } catch (excErr: any) {
         console.warn("Exceptions query notice:", excErr.message);
       }

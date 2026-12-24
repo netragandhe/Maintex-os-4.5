@@ -69,7 +69,7 @@ export function CommandCenter() {
   const { holds = [] } = useQuality() || {};
   const { breakdowns = [], reliabilityMetrics = {} } = useCMMS() || {};
   const { materialShortages = [] } = useInventory() || {};
-  const { exceptions = [] } = useException() || {};
+  const { exceptions = [], refreshExceptions } = useException() || {};
 
   const activeBDs = useMemo(() => {
     return breakdowns.filter((b) => b.status === "Open" || b.status === "In Progress");
@@ -150,7 +150,8 @@ export function CommandCenter() {
 
   React.useEffect(() => {
     loadData(false);
-  }, [loadData]);
+    refreshExceptions?.();
+  }, [loadData, refreshExceptions]);
 
   // ==========================================
   // REAL MANUFACTURING TRANSACTION ENGINE (LIVE DB)
@@ -225,6 +226,13 @@ export function CommandCenter() {
 
   const filteredExceptions = useMemo(() => {
     if (exceptionFilter === "ALL") return allExceptions;
+    if (exceptionFilter === "PACKAGING") {
+      // Plant-wide SAFETY events remain visible under Plant Manager Packaging.
+      return allExceptions.filter((e) => {
+        const stg = (e.stage || "").toUpperCase();
+        return stg === "PACKAGING" || stg === "SAFETY";
+      });
+    }
     return allExceptions.filter((e) => (e.stage || "").toUpperCase() === exceptionFilter);
   }, [allExceptions, exceptionFilter]);
 
@@ -966,7 +974,10 @@ export function CommandCenter() {
                   color: exceptionFilter === "PACKAGING" ? "#059669" : "var(--text-secondary)"
                 }}
               >
-                Packaging ({allExceptions.filter((e) => (e.stage || "").toUpperCase() === "PACKAGING").length})
+                Packaging ({allExceptions.filter((e) => {
+                  const stg = (e.stage || "").toUpperCase();
+                  return stg === "PACKAGING" || stg === "SAFETY";
+                }).length})
               </button>
             </div>
 
@@ -986,7 +997,9 @@ export function CommandCenter() {
           {filteredExceptions.length > 0 ? (
             filteredExceptions.map((ex) => {
               const isP1 = ex.severity === "P1";
-              const isProcessing = (ex.stage || "").toUpperCase() === "PROCESSING";
+              const stg = (ex.stage || "").toUpperCase();
+              const isProcessing = stg === "PROCESSING";
+              const isSafety = stg === "SAFETY";
 
               return (
                 <div
@@ -994,7 +1007,7 @@ export function CommandCenter() {
                   onClick={() => navigate("/exception-control-tower")}
                   style={{
                     border: `1px solid ${isP1 ? "#FECACA" : "var(--border-subtle)"}`,
-                    borderLeft: `4px solid ${isP1 ? "#DC2626" : isProcessing ? "#0284C7" : "#059669"}`,
+                    borderLeft: `4px solid ${isP1 || isSafety ? "#DC2626" : isProcessing ? "#0284C7" : "#059669"}`,
                     borderRadius: "6px",
                     padding: "10px 14px",
                     cursor: "pointer",
@@ -1010,9 +1023,12 @@ export function CommandCenter() {
                     <Badge variant={isP1 ? "rose" : ex.severity === "P2" ? "amber" : "cyan"}>
                       {ex.severity}
                     </Badge>
-                    <Badge variant={isProcessing ? "cyan" : "emerald"}>
-                      {isProcessing ? "PROCESSING" : "PACKAGING"}
+                    <Badge variant={isSafety ? "rose" : isProcessing ? "cyan" : "emerald"}>
+                      {isSafety ? "SAFETY • PLANT-WIDE" : isProcessing ? "PROCESSING" : "PACKAGING"}
                     </Badge>
+                    <span style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", fontFamily: "var(--font-mono)", paddingTop: "2px" }}>
+                      {ex.id}
+                    </span>
                     <div>
                       <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
                         {(() => {

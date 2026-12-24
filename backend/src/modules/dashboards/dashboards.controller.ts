@@ -544,14 +544,16 @@ export class DashboardsController {
   async submitReportIssue(request: FastifyRequest, reply: FastifyReply) {
     const body = (request.body as any) || {};
     const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.submitReportIssue(tenantId, body);
+    const actorUserId = (request as any).user?.userId || (request as any).user?.id || "";
+    const data = await dashboardsService.submitReportIssue(tenantId, body, actorUserId);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 
   async triggerEmergencyCall(request: FastifyRequest, reply: FastifyReply) {
     const body = (request.body as any) || {};
     const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.triggerEmergencyCall(tenantId, body);
+    const actorUserId = (request as any).user?.userId || (request as any).user?.id || "";
+    const data = await dashboardsService.triggerEmergencyCall(tenantId, body, actorUserId);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 
