@@ -21,7 +21,7 @@ export function ProductionPerformance() {
     currentSpeedBPM: 0,
     targetSpeedBPM: 0,
     hoursLeft: 3.5,
-    unit: "Bottles"
+    unit: "Units"
   });
 
   const [hoursLeft, setHoursLeft] = useState(3.5);
@@ -160,7 +160,7 @@ export function ProductionPerformance() {
                 Target Override Active ({activeOrder.orderNumber})
               </span>
               <span style={{ fontSize: "12px", color: "var(--text-secondary)", display: "block" }}>
-                Target set to <strong>{overrideTarget.toLocaleString()}</strong> bottles. Recovery Speed: <strong style={{ color: "#A855F7" }}>{calculatedRecoveryBPM} BPM</strong>.
+                Target set to <strong>{overrideTarget.toLocaleString()}</strong> units. Recovery Speed: <strong style={{ color: "#A855F7" }}>{calculatedRecoveryBPM} UPM</strong>.
               </span>
             </div>
           </div>
@@ -178,10 +178,10 @@ export function ProductionPerformance() {
           </h3>
           <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
             <span style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
-              {actual.toLocaleString()} Bottles
+              {actual.toLocaleString()} Units
             </span>
             <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              Target: <strong style={{ color: "#B27E33", fontFamily: "var(--font-mono)" }}>{overrideTarget.toLocaleString()}</strong> Bottles
+              Target: <strong style={{ color: "#B27E33", fontFamily: "var(--font-mono)" }}>{overrideTarget.toLocaleString()}</strong> Units
             </span>
           </div>
 
@@ -234,7 +234,7 @@ export function ProductionPerformance() {
 
           <div>
             <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
-              Target Output (Bottles)
+              Target Output (Units)
             </label>
             <input
               type="number"
@@ -309,11 +309,11 @@ export function ProductionPerformance() {
           >
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px" , flexWrap: "wrap", gap: "10px" }}>
               <span style={{ color: "var(--text-secondary)" }}>Current Produced:</span>
-              <strong style={{ fontFamily: "var(--font-mono)", color: "#059669" }}>{actual.toLocaleString()} Bottles</strong>
+              <strong style={{ fontFamily: "var(--font-mono)", color: "#059669" }}>{actual.toLocaleString()} Units</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px" , flexWrap: "wrap", gap: "10px" }}>
               <span style={{ color: "var(--text-secondary)" }}>New Target Output:</span>
-              <strong style={{ fontFamily: "var(--font-mono)", color: "#7C3AED" }}>{overrideTarget.toLocaleString()} Bottles</strong>
+              <strong style={{ fontFamily: "var(--font-mono)", color: "#7C3AED" }}>{overrideTarget.toLocaleString()} Units</strong>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px" , flexWrap: "wrap", gap: "10px" }}>
               <span style={{ color: "var(--text-secondary)" }}>Required Speed Pace:</span>

@@ -42,53 +42,7 @@ export function PlanningProvider({ children }) {
 
   const [schedules, setSchedules] = useState(() => (isTenantActive ? [] : INITIAL_APS_SCHEDULES));
 
-  const [materialReservations, setMaterialReservations] = useState(() => {
-    if (isTenantActive) return [];
-    return [
-          {
-            reservationId: "RES-2026-001",
-            productionOrderId: "PO-2026-904",
-            orderNumber: "ORD-904-ASEPTIC-JUICE",
-            skuId: "SKU-101",
-            skuCode: "ING-1001",
-            materialName: "Liquid Cane Sugar 67°Bx",
-            requiredQty: 2040,
-            availableQty: 18500,
-            reservedQty: 2040,
-            uom: "Liters",
-            shortage: 0,
-            status: "Fully Reserved"
-          },
-          {
-            reservationId: "RES-2026-002",
-            productionOrderId: "PO-2026-904",
-            orderNumber: "ORD-904-ASEPTIC-JUICE",
-            skuId: "SKU-201",
-            skuCode: "PKG-2001",
-            materialName: "28mm Tamper-Evident HDPE Bottle Cap",
-            requiredQty: 24240,
-            availableQty: 14000,
-            reservedQty: 14000,
-            uom: "Units",
-            shortage: 10240,
-            status: "Partially Reserved"
-          },
-          {
-            reservationId: "RES-2026-003",
-            productionOrderId: "PO-2026-905",
-            orderNumber: "ORD-905-FORMULATION-BLEND",
-            skuId: "SKU-101",
-            skuCode: "ING-1001",
-            materialName: "Liquid Cane Sugar 67°Bx",
-            requiredQty: 1260,
-            availableQty: 16460,
-            reservedQty: 1260,
-            uom: "Liters",
-            shortage: 0,
-            status: "Fully Reserved"
-          }
-        ];
-  });
+  const [materialReservations, setMaterialReservations] = useState([]);
 
   // Removed localStorage sync for planning entities to enforce DB truth
   useEffect(() => {

@@ -83,11 +83,7 @@ export function AIPlanningAssistant() {
     try {
       const response = await planningService.chatAi(textToSend);
       setLoading(false);
-      const reply = response?.reply || (
-        textToSend.toLowerCase().includes("changeover")
-          ? "Analysis of Line 1: Sequencing '500ml Sparkling Citrus Soda' directly before '1L Tonic Water' merges clean-in-place CIP-04 washout cycles, saving 45 minutes of mechanical swap time and 1,200 Liters of sanitization fluids."
-          : `Evaluated schedule simulation for "${textToSend}". Live APS model calculated zero critical path violations. Work center Line 1 OEE projection improved by +1.4% with optimal sequencing.`
-      );
+      const reply = response?.reply || "AI assistant is not connected in this environment.";
       setChat((prev) => [...prev, { sender: "assistant", msg: reply }]);
       addToast("AI Planning recommendation generated.", "success");
     } catch (err) {
@@ -140,6 +136,25 @@ export function AIPlanningAssistant() {
         boxSizing: "border-box"
       }}
     >
+      <div
+        role="status"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          padding: "12px 16px",
+          borderRadius: "10px",
+          backgroundColor: "rgba(217, 119, 6, 0.12)",
+          border: "1px solid rgba(217, 119, 6, 0.35)",
+          color: "#92400E",
+          fontSize: "13px",
+          fontWeight: 700,
+        }}
+      >
+        <AlertTriangle size={18} />
+        <span>Demo feature – not connected to live data</span>
+      </div>
+
       {/* Header */}
       <div
         style={{
@@ -208,7 +223,7 @@ export function AIPlanningAssistant() {
             lineHeight: 1.6
           }}
         >
-          "Sequencing 500ml Sparkling Citrus Soda (SKU-5001) prior to 1L Tonic Water (SKU-5002) avoids a deep allergen CIP-04 flush, saving <strong style={{ color: "var(--text-primary)" }}>45 minutes</strong> of line downtime and ensuring on-time delivery for Crestview order PO-CR-99321."
+          AI planning recommendations are not connected in this environment. Connect an AI provider to generate live changeover sequencing insights.
         </p>
 
         {/* Buttons Row - Wrap cleanly on mobile */}

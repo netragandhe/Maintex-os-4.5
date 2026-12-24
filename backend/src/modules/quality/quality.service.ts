@@ -1866,18 +1866,22 @@ export class QualityService {
     plantId: string,
     input: any,
     userId: string,
-    auditMeta?: { ipAddress?: string | null; userAgent?: string | null }
+    auditMeta?: { ipAddress?: string | null; userAgent?: string | null },
+    userRole?: string
   ) {
     if (!isValidUuid(tenantId)) throw new ValidationError("Organization context is required.");
+    if (userRole) {
+      const normRole = String(userRole).toLowerCase();
+      if (!["quality", "qa_manager", "qa_lead", "qa_analyst", "admin", "company_admin", "system_admin", "super_admin", "master_admin"].includes(normRole)) {
+        throw new ForbiddenError("Segregation of duties (D3): only Quality or Admin role may release a quality hold.");
+      }
+    }
     if (!userId || !isValidUuid(userId)) {
       throw new UnauthorizedError("An authenticated user is required to release a quality hold.");
     }
     const pin = String(input?.signaturePin ?? input?.digitalPin ?? input?.pin ?? "").trim();
     if (!pin) {
-      throw new UnauthorizedError(
-        "Electronic signature PIN is required to release a quality hold.",
-        "SIGNATURE_PIN_REQUIRED"
-      );
+      throw new ValidationError("Electronic signature PIN is required to release a quality hold.");
     }
     const pinOk = await verifySignature(userId, tenantId, pin);
     if (!pinOk) {
@@ -1941,10 +1945,10 @@ export class QualityService {
         tenantId,
         plantId: effectivePlantId,
         userId: signer.id,
-        entityType: "QUALITY_HOLD_RELEASE",
+        entityType: "QUALITY_HOLD",
         entityId: String(releasedHold.id),
-        meaning: "QUALITY_HOLD_RELEASE_APPROVED",
-        comments: `Hold ${releasedHold.holdId || releasedHold.id} released: ${reasonText}`,
+        meaning: "HOLD_RELEASED",
+        comments: reasonText,
       });
 
       await client.query(
@@ -4008,7 +4012,7 @@ export class QualityService {
       status: c.status || "ACTIVE_MONITORING",
       assignedTo: c.assignedToName || "",
       targetDate: c.targetDate || (c.targetCompletionDate ? new Date(c.targetCompletionDate).toISOString().split("T")[0] : "2026-09-30"),
-      effectivenessRate: c.effectivenessRate || "98.5%"
+      effectivenessRate: c.effectivenessRate || null
     }));
   }
 
@@ -5126,8 +5130,8 @@ export class QualityService {
 }
 
 let preOpConfigStore = {
-  line: "Line 1 (High-Speed Rotary 580 BPM)",
-  batch: "BAT-2026-0885 (Sparkling Orange Soda 330ml)",
+  line: "",
+  batch: "",
   inspector: ""
 };
 

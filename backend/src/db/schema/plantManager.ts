@@ -144,6 +144,7 @@ export const pmExceptions = pgTable("pm_exceptions", {
   status: varchar("status", { length: 50 }).default("Active").notNull(), // "Active", "In Review", "Resolved"
   resolutionNotes: text("resolution_notes"),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  workOrderId: uuid("work_order_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

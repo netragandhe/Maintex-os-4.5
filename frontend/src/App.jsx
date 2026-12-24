@@ -348,7 +348,6 @@ import { BatchesPage } from "./pages/production/BatchesPage";
 import { DowntimeLossPage } from "./pages/production/DowntimeLossPage";
 import { ShiftPerformancePage } from "./pages/production/ShiftPerformancePage";
 import { QualityStatusPage } from "./pages/quality/QualityStatusPage";
-import { HoldsPage } from "./pages/quality/HoldsPage";
 import { QAReleasePage } from "./pages/quality/QAReleasePage";
 import { QualityTrendsPage } from "./pages/quality/QualityTrendsPage";
 import { AssetHealthPage } from "./pages/maintenance/AssetHealthPage";
@@ -359,7 +358,6 @@ import { StaffingPage } from "./pages/labour/StaffingPage";
 import { LabourPerformancePage } from "./pages/labour/LabourPerformancePage";
 import { LabourHoursPage } from "./pages/labour/LabourHoursPage";
 import { WarehouseInventoryPage } from "./pages/warehouse/WarehouseInventoryPage";
-import { FinishedGoodsPage } from "./pages/warehouse/FinishedGoodsPage";
 
 function RoleProtectedRoute({ children }) {
   const { currentRole, canAccessPath } = useRole();

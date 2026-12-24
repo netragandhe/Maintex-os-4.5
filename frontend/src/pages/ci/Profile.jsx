@@ -22,12 +22,14 @@ import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { useCI } from "../../context/CIContext";
 import { maintenanceService } from "../../services/maintenanceService";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function Profile() {
   const navigate = useNavigate();
   const { addToast } = useApp();
   const { currentRole } = useRole();
   const { currentUser } = useCI();
+  const { shifts } = usePlantShifts();
 
   const user = currentRole?.user || currentUser || {};
 
@@ -386,9 +388,13 @@ export function Profile() {
                     onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="Day Shift (08:00 - 17:00)">Day Shift (08:00 - 17:00)</option>
-                    <option value="Shift A (06:00 - 14:30)">Shift A (06:00 - 14:30)</option>
-                    <option value="Shift B (14:00 - 22:30)">Shift B (14:00 - 22:30)</option>
+                    {shifts.length === 0 ? (
+                      <option value="">No shifts configured — add them in Admin &gt; Shifts</option>
+                    ) : (
+                      shifts.map((s) => (
+                        <option key={s.id || s.name} value={s.label}>{s.label}</option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>

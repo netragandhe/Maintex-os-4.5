@@ -17,10 +17,12 @@ import { Button } from "../../components/common/Button";
 import { DataTable } from "../../components/tables/DataTable";
 import { INITIAL_EMPLOYEES, SKILLS_MATRIX } from "../../data/mockLabour";
 import { useApp } from "../../context/AppContext";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function LabourTrainingMatrix() {
   const { addToast } = useApp();
   const [employees, setEmployees] = useState(INITIAL_EMPLOYEES);
+  const { shifts, currentShift, shiftsLoaded } = usePlantShifts();
 
   const columns = [
     {
@@ -106,7 +108,11 @@ export function LabourTrainingMatrix() {
           title="Active Shift Headcount"
           value={employees.length.toString()}
           unit="rostered"
-          trend={{ value: "100% Filled", isPositive: true, text: "Shift A" }}
+          trend={{
+            value: `${employees.length} Rostered`,
+            isPositive: true,
+            text: currentShift?.name || (shiftsLoaded && shifts.length === 0 ? "No shifts configured" : "Active Shift")
+          }}
           icon={Users}
           colorVariant="blue"
         />

@@ -601,7 +601,7 @@ export const dashboardService = {
     return apiClient.get("/dashboards/supervisor/labour/productivity");
   },
 
-  async getLabourAllocations(shift = "Shift A") {
+  async getLabourAllocations(shift = "") {
     const query = shift ? `?shift=${encodeURIComponent(shift)}` : "";
     return apiClient.get(`/dashboards/labour/allocations${query}`);
   },

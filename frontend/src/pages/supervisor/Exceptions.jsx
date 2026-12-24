@@ -154,6 +154,9 @@ export function Exceptions() {
                   <Badge variant={stg === "SAFETY" ? "rose" : stg === "PROCESSING" ? "purple" : "blue"}>
                     {stg === "SAFETY" ? "🚨 Safety (Plant-Wide)" : stg === "PROCESSING" ? "⚡ Processing Hall" : "📦 Packaging Line"}
                   </Badge>
+                  {ex.workOrderNumber && (
+                    <Badge variant="cyan">WO: {ex.workOrderNumber}</Badge>
+                  )}
                 </div>
                 <div style={{ fontWeight: 700, marginTop: "6px", color: "var(--text-primary)" }}>{ex.title}</div>
                 <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>

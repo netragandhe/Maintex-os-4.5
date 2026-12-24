@@ -4,6 +4,7 @@ import {
   recordCcpCheckSchema, 
   qaBatchReleaseSchema, 
   createQualityHoldSchema,
+  releaseQualityHoldSchema,
   createDeviationSchema,
   submitPreOpSchema,
   submitSanitationSchema,
@@ -349,13 +350,15 @@ export class QualityController {
   }
 
   async releaseQualityHold(request: FastifyRequest, reply: FastifyReply) {
+    const input = releaseQualityHoldSchema.parse(request.body);
     const plantId = await resolvePlantId(request.user.tenantId, request.user.plantId);
     const data = await qualityService.releaseQualityHold(
       request.user.tenantId,
       plantId,
-      request.body,
+      input,
       request.user.userId,
-      { ipAddress: request.ip, userAgent: request.headers["user-agent"] as string | undefined }
+      { ipAddress: request.ip, userAgent: request.headers["user-agent"] as string | undefined },
+      request.user.role
     );
     return reply.send(formatSuccess(data, "Lot released from quarantine hold"));
   }
