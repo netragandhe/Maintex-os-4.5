@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { dashboardsController } from "./dashboards.controller.js";
 import { authenticate } from "../../middleware/authenticate.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 
 export async function dashboardsRoutes(fastify: FastifyInstance) {
   // Authentication preHandler hook
@@ -210,9 +211,13 @@ export async function dashboardsRoutes(fastify: FastifyInstance) {
   fastify.post("/operator/report-issue/emergency-call", { schema: { tags: ["Dashboards & Executive"], summary: "Trigger Priority P1 Emergency Maintenance Broadcast" } }, dashboardsController.triggerEmergencyCall.bind(dashboardsController));
 
   // ─── Operator Shift Handoff Routes ─────────────────────────────────────────
-  fastify.get("/operator/shift-handoff", { schema: { tags: ["Dashboards & Executive"], summary: "Get Operator Shift Handoff Logs" } }, dashboardsController.getShiftHandoffs.bind(dashboardsController));
+  const shiftHandoffGuard = authorizeRoles([
+    "operator", "line_lead", "supervisor", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  fastify.get("/operator/shift-handoff", { preHandler: [shiftHandoffGuard], schema: { tags: ["Dashboards & Executive"], summary: "Get Operator Shift Handoff Logs" } }, dashboardsController.getShiftHandoffs.bind(dashboardsController));
 
-  fastify.post("/operator/shift-handoff/submit", { schema: { tags: ["Dashboards & Executive"], summary: "Submit Operator Shift Handoff & Lock Session" } }, dashboardsController.submitShiftHandoff.bind(dashboardsController));
+  fastify.post("/operator/shift-handoff/submit", { preHandler: [shiftHandoffGuard], schema: { tags: ["Dashboards & Executive"], summary: "Submit Operator Shift Handoff & Lock Session" } }, dashboardsController.submitShiftHandoff.bind(dashboardsController));
 
   // ─── Operator Notifications Routes ────────────────────────────────────────
   fastify.get("/operator/notifications", { schema: { tags: ["Dashboards & Executive"], summary: "Get Operator Notifications" } }, dashboardsController.getOperatorNotifications.bind(dashboardsController));

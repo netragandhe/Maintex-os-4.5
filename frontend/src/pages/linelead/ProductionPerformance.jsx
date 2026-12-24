@@ -160,7 +160,7 @@ export function ProductionPerformance() {
                 Target Override Active ({activeOrder.orderNumber})
               </span>
               <span style={{ fontSize: "12px", color: "var(--text-secondary)", display: "block" }}>
-                Target set to <strong>{overrideTarget.toLocaleString()}</strong> units. Recovery Speed: <strong style={{ color: "#A855F7" }}>{calculatedRecoveryBPM} BPM</strong>.
+                Target set to <strong>{overrideTarget.toLocaleString()}</strong> units. Recovery Speed: <strong style={{ color: "#A855F7" }}>{calculatedRecoveryBPM} UPM</strong>.
               </span>
             </div>
           </div>

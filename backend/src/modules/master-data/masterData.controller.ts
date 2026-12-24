@@ -12,6 +12,12 @@ export class MasterDataController {
     return reply.send(formatSuccess(data));
   }
 
+  async getCompanyById(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const { id } = request.params;
+    const data = await masterDataService.getCompanyById(request.user?.tenantId, id);
+    return reply.send(formatSuccess(data));
+  }
+
   async createCompany(request: FastifyRequest, reply: FastifyReply) {
     const data = await masterDataService.createCompany(request.user?.tenantId, request.body);
     return reply.status(201).send(formatSuccess(data, "Legal corporate entity registered successfully"));
@@ -109,6 +115,12 @@ export class MasterDataController {
   async getLines(request: FastifyRequest<{ Querystring: { plantId?: string } }>, reply: FastifyReply) {
     const filterPlantId = request.query.plantId && request.query.plantId !== "ALL" && request.query.plantId !== "undefined" ? request.query.plantId : undefined;
     const data = await masterDataService.listLines(request.user?.tenantId, filterPlantId);
+    return reply.send(formatSuccess(data));
+  }
+
+  async getLineById(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const { id } = request.params;
+    const data = await masterDataService.getLineById(request.user?.tenantId, id);
     return reply.send(formatSuccess(data));
   }
 
@@ -423,6 +435,12 @@ export class MasterDataController {
 
   async getBoms(request: FastifyRequest, reply: FastifyReply) {
     const data = await masterDataService.listBoms(request.user?.tenantId);
+    return reply.send(formatSuccess(data));
+  }
+
+  async getBomById(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const { id } = request.params;
+    const data = await masterDataService.getBomById(request.user?.tenantId as string, id);
     return reply.send(formatSuccess(data));
   }
 

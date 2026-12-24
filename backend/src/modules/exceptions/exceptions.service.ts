@@ -11,31 +11,35 @@ export class ExceptionsService {
     const client = await pool.connect();
     try {
       let query = `
-        SELECT id, title, severity, category, stage,
-               asset_or_order as "assetOrOrder", 
-               impact_description as "impactDescription",
-               owner, escalation_level as "escalationLevel",
-               status, resolution_notes as "resolutionNotes",
-               resolved_at as "resolvedAt", created_at as "createdAt"
-        FROM pm_exceptions
-        WHERE tenant_id = $1::uuid
+        SELECT pe.id, pe.title, pe.severity, pe.category, pe.stage,
+               pe.asset_or_order as "assetOrOrder", 
+               pe.impact_description as "impactDescription",
+               pe.owner, pe.escalation_level as "escalationLevel",
+               pe.status, pe.resolution_notes as "resolutionNotes",
+               pe.resolved_at as "resolvedAt", pe.created_at as "createdAt",
+               pe.work_order_id as "workOrderId",
+               wo.wo_number as "workOrderNumber"
+        FROM pm_exceptions pe
+        LEFT JOIN public.work_orders wo
+          ON wo.id = pe.work_order_id AND wo.tenant_id = pe.tenant_id
+        WHERE pe.tenant_id = $1::uuid
       `;
       const params: any[] = [tenantId];
 
       if (plantId && plantId !== 'ALL' && plantId !== 'PLT-01') {
         params.push(plantId);
-        query += ` AND plant_id = $${params.length}`;
+        query += ` AND pe.plant_id = $${params.length}`;
       }
       if (severity && severity !== 'ALL') {
         params.push(severity);
-        query += ` AND severity = $${params.length}`;
+        query += ` AND pe.severity = $${params.length}`;
       }
       if (category && category !== 'ALL') {
         params.push(category);
-        query += ` AND category = $${params.length}`;
+        query += ` AND pe.category = $${params.length}`;
       }
 
-      query += ` ORDER BY CASE WHEN status != 'Resolved' THEN 0 ELSE 1 END, created_at DESC;`;
+      query += ` ORDER BY CASE WHEN pe.status != 'Resolved' THEN 0 ELSE 1 END, pe.created_at DESC;`;
 
       const res = await client.query(query, params);
       const assetRes = await client.query(`SELECT id::text as id, name FROM assets WHERE tenant_id = $1::uuid;`, [tenantId]);
@@ -70,14 +74,18 @@ export class ExceptionsService {
     const client = await pool.connect();
     try {
       const res = await client.query(`
-        SELECT id, title, severity, category, stage,
-               asset_or_order as "assetOrOrder", 
-               impact_description as "impactDescription",
-               owner, escalation_level as "escalationLevel",
-               status, resolution_notes as "resolutionNotes",
-               resolved_at as "resolvedAt", created_at as "createdAt"
-        FROM pm_exceptions
-        WHERE id = $1 AND tenant_id = $2::uuid;
+        SELECT pe.id, pe.title, pe.severity, pe.category, pe.stage,
+               pe.asset_or_order as "assetOrOrder", 
+               pe.impact_description as "impactDescription",
+               pe.owner, pe.escalation_level as "escalationLevel",
+               pe.status, pe.resolution_notes as "resolutionNotes",
+               pe.resolved_at as "resolvedAt", pe.created_at as "createdAt",
+               pe.work_order_id as "workOrderId",
+               wo.wo_number as "workOrderNumber"
+        FROM pm_exceptions pe
+        LEFT JOIN public.work_orders wo
+          ON wo.id = pe.work_order_id AND wo.tenant_id = pe.tenant_id
+        WHERE pe.id = $1 AND pe.tenant_id = $2::uuid;
       `, [id, tenantId]);
       return res.rows[0];
     } finally {

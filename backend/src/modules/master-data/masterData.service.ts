@@ -4,7 +4,7 @@ import { skus, boms, bomItems, productionLines, workCenters, assets, staff, qual
 import { tenants, plants } from "../../db/schema/tenants.js";
 import { eq, and, or, sql, desc, asc, ilike, isNull } from "drizzle-orm";
 import { CreateSkuInput, CreateBomInput } from "./masterData.schema.js";
-import { NotFoundError, BusinessRuleError, ValidationError, ConflictError } from "../../shared/errors/AppError.js";
+import { NotFoundError, BusinessRuleError, ValidationError, ConflictError, ForbiddenError } from "../../shared/errors/AppError.js";
 import { parsePositiveSpeed } from "../../shared/utils/validationHelpers.js";
 
 const isUuidValue = (v: unknown): v is string =>
@@ -382,7 +382,7 @@ export class MasterDataService {
         SELECT id, tenant_id, code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at
         FROM public.companies
         WHERE tenant_id = ${tenantId}::uuid
-        ORDER BY created_at DESC
+        ORDER BY created_at ASC
       `);
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
       if (rows && rows.length > 0) {
@@ -404,6 +404,41 @@ export class MasterDataService {
     }
 
     return [];
+  }
+
+  async getCompanyById(tenantId: string | undefined, id: string) {
+    const resolvedTenantId = requireTenantId(tenantId);
+    const trimmedId = String(id || "").trim();
+    if (!trimmedId) {
+      throw new ValidationError("Company identifier is required");
+    }
+
+    const res = await db.execute(sql`
+      SELECT id, tenant_id, code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at
+      FROM public.companies
+      WHERE id::text = ${trimmedId} OR lower(code) = lower(${trimmedId})
+      LIMIT 1
+    `);
+    const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
+    if (!row) {
+      throw new NotFoundError("Company", "Company not found");
+    }
+    if (!row.tenant_id || String(row.tenant_id) !== String(resolvedTenantId)) {
+      throw new ForbiddenError("You are not authorized to access this company");
+    }
+
+    return {
+      id: String(row.id),
+      companyId: String(row.id),
+      tenantId: String(row.tenant_id),
+      code: row.code,
+      name: row.name,
+      taxId: row.tax_id || "TAX-001",
+      currency: row.currency || "USD ($)",
+      hqLocation: row.hq_location || "Headquarters",
+      fiscalYearStart: row.fiscal_year_start || "January",
+      status: row.status || "Active",
+    };
   }
 
   async createCompany(tenantId: string | undefined, input: any) {
@@ -490,6 +525,15 @@ export class MasterDataService {
           status: updatedRow.status || "Active",
         };
       } else {
+        const anyMatch = await db.execute(sql`
+          SELECT id, tenant_id FROM public.companies
+          WHERE id::text = ${id} OR code = ${id} OR lower(code) = lower(${id})
+          LIMIT 1
+        `);
+        const other = (anyMatch as any)?.rows?.[0];
+        if (other) {
+          throw new ForbiddenError("You are not authorized to modify this company");
+        }
         throw new NotFoundError("Company", "Company not found in your organization");
       }
     } catch (err: any) {
@@ -508,6 +552,15 @@ export class MasterDataService {
         RETURNING id
       `);
       if (!(delRes as any)?.rows?.length) {
+        const anyMatch = await db.execute(sql`
+          SELECT id, tenant_id FROM public.companies
+          WHERE id::text = ${id} OR code = ${id} OR lower(code) = lower(${id})
+          LIMIT 1
+        `);
+        const other = (anyMatch as any)?.rows?.[0];
+        if (other) {
+          throw new ForbiddenError("You are not authorized to delete this company");
+        }
         throw new NotFoundError("Company", "Company not found in your organization");
       }
       return { id, message: "Company removed successfully" };
@@ -918,12 +971,61 @@ export class MasterDataService {
     }));
   }
 
+  async getLineById(tenantId: string | undefined, id: string) {
+    const resolvedTenantId = requireTenantId(tenantId);
+    const trimmed = String(id || "").trim();
+    if (!trimmed) throw new ValidationError("Production line ID is required.");
+    const res = await db.execute(sql`
+      SELECT pl.*, p.name AS plant_name_join, p.code AS plant_code, d.name AS department_name
+      FROM public.production_lines pl
+      LEFT JOIN public.plants p ON pl.plant_id = p.id
+      LEFT JOIN public.departments d ON pl.department_id = d.id
+      WHERE pl.tenant_id = ${resolvedTenantId}::uuid
+        AND (pl.id::text = ${trimmed} OR pl.code = ${trimmed} OR pl.line_code = ${trimmed})
+      LIMIT 1
+    `);
+    const l = (res as any)?.rows?.[0];
+    if (!l) {
+      const foreign = await db.execute(sql`
+        SELECT 1 FROM public.production_lines
+        WHERE id::text = ${trimmed} OR code = ${trimmed} OR line_code = ${trimmed}
+        LIMIT 1
+      `);
+      if ((foreign as any)?.rows?.length) {
+        throw new ForbiddenError("You are not authorized to access a production line belonging to another organization.");
+      }
+      throw new NotFoundError("Production line", "Production line not found in your organization");
+    }
+    return {
+      id: String(l.id),
+      lineId: String(l.id),
+      lineCode: l.code || l.line_code || "",
+      code: l.code || l.line_code || "",
+      name: l.name,
+      plantId: l.plant_id ? String(l.plant_id) : "",
+      plantName: l.plant_name_join || l.plant_name || "",
+      departmentId: l.department_id ? String(l.department_id) : "",
+      departmentName: l.department_name || "",
+      type: l.line_type || l.type || "",
+      lineType: l.line_type || l.type || "",
+      nominalSpeedBpm: l.nominal_speed_bpm || 0,
+      ratedSpeed: l.rated_speed || (l.nominal_speed_bpm ? `${(l.nominal_speed_bpm * 60).toLocaleString()} BPH` : "—"),
+      ratedSpeedBPH: l.rated_speed_bph || (l.nominal_speed_bpm ? l.nominal_speed_bpm * 60 : 0),
+      status: l.status || "Active",
+      healthScore: l.health_score ?? null,
+      supervisorId: l.supervisor_id || null,
+      supervisorName: l.supervisor_name || null,
+      ratedOEE: l.rated_oee || null,
+      currentRunningSku: l.current_running_sku || null,
+    };
+  }
+
   async createLine(tenantId: string | undefined, input: any) {
     if (!isUuidValue(tenantId)) throw new ValidationError("Valid organization tenant is required to create a Production Line.");
     const name = String(input.name || "").trim();
     if (name.length < 2) throw new ValidationError("Production line name is required.");
     const code = String(input.lineCode || input.code || `LINE-${Date.now().toString().slice(-6)}`).trim().toUpperCase();
-    const lineType = input.lineType || input.type || "Continuous Flow";
+    const lineType = String(input.lineType || input.type || "Continuous Flow").trim();
     let ratedSpeedBPH = 0;
     let nominalSpeedBpm = 0;
     if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null && String(input.ratedSpeedBPH).trim() !== "") {
@@ -937,22 +1039,24 @@ export class MasterDataService {
       ratedSpeedBPH = nominalSpeedBpm * 60;
     }
     const status = input.status || "RUNNING";
+    const ratedSpeedLabel = ratedSpeedBPH > 0 ? `${ratedSpeedBPH.toLocaleString()} BPH` : (nominalSpeedBpm > 0 ? `${(nominalSpeedBpm * 60).toLocaleString()} BPH` : null);
 
     // Plant and department must belong to the caller's company (no first-plant fallback).
     const plantId = await this.assertTenantPlant(tenantId as string, input.plantId, true);
     const departmentId = await this.assertTenantDepartment(tenantId as string, input.departmentId || null, plantId);
 
     const dup = await db.execute(sql`
-      SELECT 1 FROM public.production_lines WHERE tenant_id = ${tenantId}::uuid AND upper(code) = ${code} LIMIT 1
+      SELECT 1 FROM public.production_lines WHERE tenant_id = ${tenantId}::uuid AND (upper(code) = ${code} OR upper(COALESCE(line_code, '')) = ${code}) LIMIT 1
     `);
     if ((dup as any)?.rows?.length) throw new ConflictError(`Production line with code "${code}" already exists.`);
 
     const res = await db.execute(sql`
       INSERT INTO public.production_lines (
-        tenant_id, plant_id, department_id, code, name, line_type, nominal_speed_bpm, status, health_score, created_at
+        tenant_id, plant_id, department_id, code, line_code, name, line_type, type,
+        nominal_speed_bpm, rated_speed_bph, rated_speed, status, health_score, created_at
       ) VALUES (
-        ${tenantId}::uuid, ${plantId}::uuid, ${departmentId}, ${code}, ${name}, ${lineType}, ${nominalSpeedBpm},
-        ${status}, 100, NOW()
+        ${tenantId}::uuid, ${plantId}::uuid, ${departmentId}, ${code}, ${code}, ${name}, ${lineType}, ${lineType},
+        ${nominalSpeedBpm}, ${ratedSpeedBPH || null}, ${ratedSpeedLabel}, ${status}, 100, NOW()
       ) RETURNING *
     `);
     const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
@@ -974,34 +1078,28 @@ export class MasterDataService {
       console.warn("Sync to public.lines failed:", syncErr.message);
     }
 
-    return {
-      id: newId,
-      lineId: newId,
-      code,
-      lineCode: code,
-      name,
-      lineType,
-      type: lineType,
-      nominalSpeedBpm,
-      ratedSpeed: nominalSpeedBpm ? `${(nominalSpeedBpm * 60).toLocaleString()} units/hr` : "—",
-      ratedSpeedBPH: nominalSpeedBpm * 60,
-      status,
-      plantId: plantId || "",
-      departmentId: departmentId || "",
-      plantName: input.plantName || "",
-      healthScore: 100,
-    };
+    return await this.getLineById(tenantId, newId);
   }
 
-  /** Resolve a line (by UUID or code) inside the tenant, or throw 404. */
+  /** Resolve a line (by UUID or code) inside the tenant; 403 if owned by another tenant, 404 if missing. */
   private async findTenantLineId(tenantId: string, id: string): Promise<{ id: string; plantId: string | null }> {
     const res = await db.execute(sql`
       SELECT id, plant_id FROM public.production_lines
-      WHERE tenant_id = ${tenantId}::uuid AND (id::text = ${id} OR code = ${id})
+      WHERE tenant_id = ${tenantId}::uuid AND (id::text = ${id} OR code = ${id} OR line_code = ${id})
       LIMIT 1
     `);
     const row = (res as any)?.rows?.[0];
-    if (!row) throw new NotFoundError("Production line", "Production line not found in your organization");
+    if (!row) {
+      const foreign = await db.execute(sql`
+        SELECT 1 FROM public.production_lines
+        WHERE id::text = ${id} OR code = ${id} OR line_code = ${id}
+        LIMIT 1
+      `);
+      if ((foreign as any)?.rows?.length) {
+        throw new ForbiddenError("You are not authorized to access or modify a production line belonging to another organization.");
+      }
+      throw new NotFoundError("Production line", "Production line not found in your organization");
+    }
     return { id: String(row.id), plantId: row.plant_id ? String(row.plant_id) : null };
   }
 
@@ -1009,13 +1107,38 @@ export class MasterDataService {
     if (!isUuidValue(tenantId)) throw new ValidationError("Valid organization tenant is required to update a Production Line.");
     const line = await this.findTenantLineId(tenantId as string, id);
 
+    if (input.name !== undefined && String(input.name).trim().length < 2) {
+      throw new ValidationError("Production line name must be at least 2 characters.");
+    }
+    const nextCode = (input.code || input.lineCode) ? String(input.code || input.lineCode).trim().toUpperCase() : null;
+    if (nextCode) {
+      const dup = await db.execute(sql`
+        SELECT 1 FROM public.production_lines
+        WHERE tenant_id = ${tenantId}::uuid
+          AND id <> ${line.id}::uuid
+          AND (upper(code) = ${nextCode} OR upper(COALESCE(line_code, '')) = ${nextCode})
+        LIMIT 1
+      `);
+      if ((dup as any)?.rows?.length) {
+        throw new ConflictError(`Production line with code "${nextCode}" already exists.`);
+      }
+    }
+
     let nominalSpeedBpm: number | null = null;
+    let ratedSpeedBPH: number | null = null;
+    let ratedSpeedLabel: string | null = null;
     if (input.ratedSpeedBPH !== undefined && input.ratedSpeedBPH !== null && String(input.ratedSpeedBPH).trim() !== "") {
-      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (units/hr)") / 60);
+      ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeedBPH, "Rated speed (units/hr)");
+      nominalSpeedBpm = Math.round(ratedSpeedBPH / 60);
+      ratedSpeedLabel = `${ratedSpeedBPH.toLocaleString()} units/hr`;
     } else if (input.ratedSpeed !== undefined && input.ratedSpeed !== null && String(input.ratedSpeed).trim() !== "") {
-      nominalSpeedBpm = Math.round(parsePositiveSpeed(input.ratedSpeed, "Rated speed") / 60);
+      ratedSpeedBPH = parsePositiveSpeed(input.ratedSpeed, "Rated speed");
+      nominalSpeedBpm = Math.round(ratedSpeedBPH / 60);
+      ratedSpeedLabel = `${ratedSpeedBPH.toLocaleString()} units/hr`;
     } else if (input.nominalSpeedBpm !== undefined && input.nominalSpeedBpm !== null && String(input.nominalSpeedBpm).trim() !== "") {
       nominalSpeedBpm = Math.round(parsePositiveSpeed(input.nominalSpeedBpm, "Nominal speed (BPM)"));
+      ratedSpeedBPH = nominalSpeedBpm * 60;
+      ratedSpeedLabel = `${ratedSpeedBPH.toLocaleString()} units/hr`;
     }
     const newType = input.type || input.lineType || null;
     const plantId = input.plantId ? await this.assertTenantPlant(tenantId as string, input.plantId) : null;
@@ -1026,10 +1149,14 @@ export class MasterDataService {
     await db.execute(sql`
       UPDATE public.production_lines
       SET
-        name = COALESCE(${input.name || null}, name),
-        code = COALESCE(${input.code || input.lineCode || null}, code),
+        name = COALESCE(${input.name ? String(input.name).trim() : null}, name),
+        code = COALESCE(${nextCode}, code),
+        line_code = COALESCE(${nextCode}, line_code, code),
         line_type = COALESCE(${newType}, line_type),
+        type = COALESCE(${newType}, type),
         nominal_speed_bpm = COALESCE(${nominalSpeedBpm}, nominal_speed_bpm),
+        rated_speed_bph = COALESCE(${ratedSpeedBPH}, rated_speed_bph),
+        rated_speed = COALESCE(${ratedSpeedLabel}, rated_speed),
         status = COALESCE(${input.status || null}, status),
         plant_id = COALESCE(${plantId}::uuid, plant_id),
         department_id = COALESCE(${departmentId}::uuid, department_id),
@@ -1041,8 +1168,8 @@ export class MasterDataService {
       await db.execute(sql`
         UPDATE public.lines
         SET
-          name = COALESCE(${input.name || null}, name),
-          code = COALESCE(${input.code || input.lineCode || null}, code),
+          name = COALESCE(${input.name ? String(input.name).trim() : null}, name),
+          code = COALESCE(${nextCode}, code),
           line_type = COALESCE(${newType}, line_type),
           nominal_speed_bpm = COALESCE(${nominalSpeedBpm}, nominal_speed_bpm),
           status = COALESCE(${input.status || null}, status)
@@ -1052,12 +1179,19 @@ export class MasterDataService {
       console.warn("Sync update to public.lines failed:", syncErr.message);
     }
 
-    return { id: line.id, ...input };
+    return await this.getLineById(tenantId, line.id);
   }
 
   async deleteLine(tenantId: string | undefined, id: string) {
     if (!isUuidValue(tenantId)) throw new ValidationError("Valid organization tenant is required to delete a Production Line.");
     const line = await this.findTenantLineId(tenantId as string, id);
+    const inUse = await db.execute(sql`
+      SELECT count(*)::int AS n FROM public.production_orders
+      WHERE tenant_id = ${tenantId}::uuid AND line_id = ${line.id}::uuid
+    `);
+    if (Number((inUse as any)?.rows?.[0]?.n || 0) > 0) {
+      throw new BusinessRuleError("Production line is assigned to existing production orders and cannot be deleted.");
+    }
     await db.execute(sql`DELETE FROM public.production_lines WHERE id = ${line.id}::uuid AND tenant_id = ${tenantId}::uuid`);
     try {
       await db.execute(sql`DELETE FROM public.lines WHERE id = ${line.id}::uuid`);
@@ -3493,17 +3627,26 @@ export class MasterDataService {
     }
   }
 
-  async getBomById(tenantId: string, id: string) {
-    const list = await this.listBoms(tenantId);
-    const found = list.find((b: any) => b.id === id || b.bomId === id || b.bomNumber === id);
-    if (!found) throw new NotFoundError("BOM Recipe");
+  async getBomById(tenantId: string | undefined, id: string) {
+    const resolvedTenantId = requireTenantId(tenantId);
+    const trimmed = String(id || "").trim();
+    if (!trimmed) throw new ValidationError("BOM Recipe ID is required.");
+    const list = await this.listBoms(resolvedTenantId);
+    const found = list.find((b: any) => b.id === trimmed || b.bomId === trimmed || b.bomNumber === trimmed);
+    if (!found) {
+      const idCond = isUuidValue(trimmed) ? eq(boms.id, trimmed) : eq(boms.bomNumber, trimmed);
+      const [foreign] = await db.select({ id: boms.id }).from(boms).where(idCond).limit(1);
+      if (foreign) {
+        throw new ForbiddenError("You are not authorized to access a BOM recipe belonging to another organization.");
+      }
+      throw new NotFoundError("BOM Recipe");
+    }
     return found;
   }
 
   async createBom(tenantId: string | undefined, input: any) {
     // No fallback to another company: the caller's tenant is required.
-    const resolvedTenantId: string | undefined = requireTenantId(tenantId);
-    if (!resolvedTenantId) throw new ValidationError("Tenant context is required to create a BOM.");
+    const resolvedTenantId = requireTenantId(tenantId);
 
     // 1. Validate Finished Product SKU strictly (must exist in Item Master)
     const rawSku = String(input.finishedSkuId || input.skuId || input.finishedSkuCode || "").trim();
@@ -3514,6 +3657,11 @@ export class MasterDataService {
       : and(eq(skus.tenantId, resolvedTenantId), or(eq(skus.skuCode, rawSku), ilike(skus.name, rawSku)));
     const [finishedSku] = await db.select().from(skus).where(skuMatchCond).limit(1);
     if (!finishedSku) {
+      const foreignSkuCond = isUuidValue(rawSku) ? eq(skus.id, rawSku) : eq(skus.skuCode, rawSku);
+      const [foreignSku] = await db.select({ id: skus.id }).from(skus).where(foreignSkuCond).limit(1);
+      if (foreignSku) {
+        throw new ForbiddenError("You are not authorized to create a BOM recipe for a SKU belonging to another organization.");
+      }
       throw new NotFoundError("Finished Product SKU", `Finished Product "${rawSku}" not found in Item Master.`);
     }
 
@@ -3530,7 +3678,11 @@ export class MasterDataService {
     );
 
     // 3. Batch size, UOM, and Yield % = (Expected Output / Normalized Total Input) * 100
-    const batchSizeNum = Number(String(input.batchSizeNum ?? input.batchSize ?? "").replace(/[^\d.]/g, ""));
+    const rawBatchSize = String(input.batchSizeNum ?? input.batchSize ?? "").trim();
+    if (rawBatchSize.startsWith("-")) {
+      throw new ValidationError("Batch Size must be a positive number.");
+    }
+    const batchSizeNum = Number(rawBatchSize.replace(/[^\d.-]/g, ""));
     if (!Number.isFinite(batchSizeNum) || batchSizeNum <= 0) {
       throw new ValidationError("Batch Size must be a positive number.");
     }
@@ -3543,12 +3695,16 @@ export class MasterDataService {
 
     const calculatedYield = calculateNormalizedYieldPercent(batchSizeNum, batchUom, resolvedComponents);
     const rawYieldInput = input.expectedYieldPct ?? input.yieldPercent ?? input.yieldTarget;
-    const parsedYield = rawYieldInput !== undefined && rawYieldInput !== ""
-      ? Number(String(rawYieldInput).replace(/[^\d.]/g, ""))
-      : calculatedYield;
-    const yieldNum = Number.isFinite(parsedYield) && parsedYield > 0 ? Math.min(100, Math.round(parsedYield * 100) / 100) : calculatedYield;
+    let yieldNum = calculatedYield;
+    if (rawYieldInput !== undefined && rawYieldInput !== null && String(rawYieldInput).trim() !== "") {
+      const parsedYield = Number(String(rawYieldInput).replace(/[^\d.-]/g, ""));
+      if (!Number.isFinite(parsedYield) || parsedYield <= 0 || parsedYield > 100) {
+        throw new ValidationError("Expected Yield % must be between 0 and 100.");
+      }
+      yieldNum = Math.round(parsedYield * 100) / 100;
+    }
 
-    // 4. Auto-generate BOM Number and Version
+    // 4. Auto-generate BOM Number and Version; prevent duplicate version for same SKU
     const existingBoms = await db
       .select({ id: boms.id, version: boms.version, bomNumber: boms.bomNumber })
       .from(boms)
@@ -3559,6 +3715,9 @@ export class MasterDataService {
       return m ? Math.max(max, Number(m[1])) : max;
     }, 0);
     const version = String(input.revision || input.version || `v${maxVer + 1}.0`).trim();
+    if (existingBoms.some((b) => String(b.version || "").toLowerCase() === version.toLowerCase())) {
+      throw new ConflictError(`BOM recipe version "${version}" already exists for SKU "${finishedSku.skuCode}". Create a new version instead.`);
+    }
     const cleanSkuCode = finishedSku.skuCode.replace(/[^A-Za-z0-9-]/g, "").toUpperCase();
     const bomNumber = String(input.bomNumber || `BOM-${cleanSkuCode}-${version.toUpperCase().replace(/[^A-Z0-9]/g, "")}`).trim();
 
@@ -3568,48 +3727,56 @@ export class MasterDataService {
     const effectiveDate = input.effectiveDate ? new Date(input.effectiveDate) : new Date();
     const createdBy = input.createdBy || null;
 
-    const [inserted] = await db.insert(boms).values({
-      tenantId: resolvedTenantId,
-      skuId: finishedSku.id,
-      bomNumber,
-      name: finishedSku.name,
-      version,
-      batchSize: batchSizeNum.toFixed(2),
-      batchUom,
-      yieldPercent: yieldNum.toFixed(2),
-      status,
-      approvalStatus,
-      effectiveDate,
-      createdBy,
-      isDefault,
-    }).returning();
+    const insertedId = await db.transaction(async (tx) => {
+      const [inserted] = await tx.insert(boms).values({
+        tenantId: resolvedTenantId,
+        skuId: finishedSku.id,
+        bomNumber,
+        name: finishedSku.name,
+        version,
+        batchSize: batchSizeNum.toFixed(2),
+        batchUom,
+        yieldPercent: yieldNum.toFixed(2),
+        status,
+        approvalStatus,
+        effectiveDate,
+        createdBy,
+        isDefault,
+      }).returning();
 
-    for (let i = 0; i < resolvedComponents.length; i++) {
-      const comp = resolvedComponents[i];
-      await db.insert(bomItems).values({
-        bomId: inserted.id,
-        componentSkuId: comp.componentSkuId,
-        componentName: comp.name,
-        skuCode: comp.skuCode,
-        quantity: String(comp.quantity),
-        scrapPercentage: String(comp.scrapPercentage),
-        uom: comp.uom,
-        sequence: i + 1,
-        stage: comp.stage,
-      });
-    }
+      for (let i = 0; i < resolvedComponents.length; i++) {
+        const comp = resolvedComponents[i];
+        await tx.insert(bomItems).values({
+          bomId: inserted.id,
+          componentSkuId: comp.componentSkuId,
+          componentName: comp.name,
+          skuCode: comp.skuCode,
+          quantity: String(comp.quantity),
+          scrapPercentage: String(comp.scrapPercentage),
+          uom: comp.uom,
+          sequence: i + 1,
+          stage: comp.stage,
+        });
+      }
+      return inserted.id;
+    });
 
-    return await this.getBomById(resolvedTenantId, inserted.id);
+    return await this.getBomById(resolvedTenantId, insertedId);
   }
 
   async updateBom(tenantId: string | undefined, id: string, input: any) {
-    const validTenant = isUuidValue(tenantId) ? tenantId : undefined;
+    const resolvedTenantId = requireTenantId(tenantId);
     const isUuid = isUuidValue(id);
     const idCond = isUuid ? eq(boms.id, id) : or(eq(boms.bomNumber, id), eq(boms.name, id));
-    const whereCond = validTenant ? and(eq(boms.tenantId, validTenant), idCond) : idCond;
 
-    const [foundBom] = await db.select().from(boms).where(whereCond).limit(1);
-    if (!foundBom) throw new NotFoundError("BOM Recipe");
+    const [foundBom] = await db.select().from(boms).where(and(eq(boms.tenantId, resolvedTenantId), idCond)).limit(1);
+    if (!foundBom) {
+      const [foreignBom] = await db.select({ id: boms.id }).from(boms).where(idCond).limit(1);
+      if (foreignBom) {
+        throw new ForbiddenError("You are not authorized to modify a BOM recipe belonging to another organization.");
+      }
+      throw new NotFoundError("BOM Recipe");
+    }
 
     const hasRecipeEdits =
       input.components !== undefined ||
@@ -3630,18 +3797,29 @@ export class MasterDataService {
 
     const updates: any = { updatedAt: new Date() };
     if (input.bomNumber) updates.bomNumber = String(input.bomNumber).trim();
-    if (input.revision || input.version) updates.version = String(input.revision || input.version).trim();
+    if (input.revision || input.version) {
+      const nextVersion = String(input.revision || input.version).trim();
+      const sameSkuVersions = await db
+        .select({ id: boms.id, version: boms.version })
+        .from(boms)
+        .where(and(eq(boms.tenantId, resolvedTenantId), eq(boms.skuId, foundBom.skuId)));
+      if (sameSkuVersions.some((b) => b.id !== foundBom.id && String(b.version || "").toLowerCase() === nextVersion.toLowerCase())) {
+        throw new ConflictError(`BOM recipe version "${nextVersion}" already exists for this SKU.`);
+      }
+      updates.version = nextVersion;
+    }
     if (input.effectiveDate) updates.effectiveDate = new Date(input.effectiveDate);
 
     if (input.batchSizeNum !== undefined || input.batchSize !== undefined) {
-      const bSize = Number(String(input.batchSizeNum ?? input.batchSize).replace(/[^\d.]/g, ""));
+      const rawBatch = String(input.batchSizeNum ?? input.batchSize).trim();
+      const bSize = Number(rawBatch.replace(/[^\d.-]/g, ""));
       if (!Number.isFinite(bSize) || bSize <= 0) throw new ValidationError("Batch Size must be a positive number.");
       updates.batchSize = bSize.toFixed(2);
     }
     if (input.batchUom) updates.batchUom = String(input.batchUom).trim();
 
     if (input.expectedYieldPct !== undefined || input.yieldPercent !== undefined || input.yieldTarget !== undefined) {
-      const y = Number(String(input.expectedYieldPct ?? input.yieldPercent ?? input.yieldTarget).replace(/[^\d.]/g, ""));
+      const y = Number(String(input.expectedYieldPct ?? input.yieldPercent ?? input.yieldTarget).replace(/[^\d.-]/g, ""));
       if (!Number.isFinite(y) || y <= 0 || y > 100) throw new ValidationError("Expected Yield % must be between 0 and 100.");
       updates.yieldPercent = y.toFixed(2);
     }
@@ -3657,47 +3835,55 @@ export class MasterDataService {
       }
     }
 
-    if (Array.isArray(input.components)) {
-      const resolvedComponents = await this.resolveIngredientSkus(
-        foundBom.tenantId,
-        foundBom.skuId,
-        input.components
-      );
-      await db.delete(bomItems).where(eq(bomItems.bomId, foundBom.id));
-      for (let i = 0; i < resolvedComponents.length; i++) {
-        const comp = resolvedComponents[i];
-        await db.insert(bomItems).values({
-          bomId: foundBom.id,
-          componentSkuId: comp.componentSkuId,
-          componentName: comp.name,
-          skuCode: comp.skuCode,
-          quantity: String(comp.quantity),
-          scrapPercentage: String(comp.scrapPercentage),
-          uom: comp.uom,
-          sequence: i + 1,
-          stage: comp.stage,
-        });
-      }
-    }
+    const resolvedComponents = Array.isArray(input.components)
+      ? await this.resolveIngredientSkus(foundBom.tenantId, foundBom.skuId, input.components)
+      : null;
 
-    await db.update(boms).set(updates).where(and(eq(boms.id, foundBom.id), eq(boms.tenantId, foundBom.tenantId)));
-    return await this.getBomById(foundBom.tenantId, foundBom.id);
+    await db.transaction(async (tx) => {
+      if (resolvedComponents) {
+        await tx.delete(bomItems).where(eq(bomItems.bomId, foundBom.id));
+        for (let i = 0; i < resolvedComponents.length; i++) {
+          const comp = resolvedComponents[i];
+          await tx.insert(bomItems).values({
+            bomId: foundBom.id,
+            componentSkuId: comp.componentSkuId,
+            componentName: comp.name,
+            skuCode: comp.skuCode,
+            quantity: String(comp.quantity),
+            scrapPercentage: String(comp.scrapPercentage),
+            uom: comp.uom,
+            sequence: i + 1,
+            stage: comp.stage,
+          });
+        }
+      }
+      await tx.update(boms).set(updates).where(and(eq(boms.id, foundBom.id), eq(boms.tenantId, resolvedTenantId)));
+    });
+
+    return await this.getBomById(resolvedTenantId, foundBom.id);
   }
 
   async deleteBom(tenantId: string | undefined, id: string) {
-    const validTenant = isUuidValue(tenantId) ? tenantId : undefined;
+    const resolvedTenantId = requireTenantId(tenantId);
     const isUuid = isUuidValue(id);
     const idCond = isUuid ? eq(boms.id, id) : or(eq(boms.bomNumber, id), eq(boms.name, id));
-    const whereCond = validTenant ? and(eq(boms.tenantId, validTenant), idCond) : idCond;
 
-    const [foundBom] = await db.select().from(boms).where(whereCond).limit(1);
-    if (!foundBom) throw new NotFoundError("BOM Recipe");
+    const [foundBom] = await db.select().from(boms).where(and(eq(boms.tenantId, resolvedTenantId), idCond)).limit(1);
+    if (!foundBom) {
+      const [foreignBom] = await db.select({ id: boms.id }).from(boms).where(idCond).limit(1);
+      if (foreignBom) {
+        throw new ForbiddenError("You are not authorized to delete a BOM recipe belonging to another organization.");
+      }
+      throw new NotFoundError("BOM Recipe");
+    }
     if (foundBom.approvalStatus === "Approved") {
       throw new BusinessRuleError("Approved BOMs cannot be deleted to preserve historical audit records.");
     }
 
-    await db.delete(bomItems).where(eq(bomItems.bomId, foundBom.id));
-    await db.delete(boms).where(validTenant ? and(eq(boms.id, foundBom.id), eq(boms.tenantId, validTenant)) : eq(boms.id, foundBom.id));
+    await db.transaction(async (tx) => {
+      await tx.delete(bomItems).where(eq(bomItems.bomId, foundBom.id));
+      await tx.delete(boms).where(and(eq(boms.id, foundBom.id), eq(boms.tenantId, resolvedTenantId)));
+    });
     return { id: foundBom.id, message: "BOM deleted from public.boms" };
   }
 

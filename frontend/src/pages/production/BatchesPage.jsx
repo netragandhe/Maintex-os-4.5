@@ -916,7 +916,7 @@ export function BatchesPage() {
   };
 
   const handleExportCSV = () => {
-    const headers = "Batch ID,Product Recipe,Vessel Tank,Volume (L),Quality Reading,pH,Status\n";
+    const headers = "Batch ID,Product Recipe,Vessel / Line,Volume,Core Temp,pH,Status\n";
     const rows = filteredBatches
       .map((b) => `"${b.id}","${getProductName(b)}","${getTank(b)}",${getVolume(b)},"${b.brix || '—'}","${b.pH || '—'}","${b.qaStatus || b.status || 'Active'}"`)
       .join("\n");
@@ -1339,16 +1339,16 @@ export function BatchesPage() {
                     </div>
 
                     <div style={{ padding: "14px", backgroundColor: "rgba(200, 149, 71, 0.08)", borderRadius: "10px", border: "1px solid #C89547", textAlign: "center" }}>
-                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Product Specification Reading</span>
+                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>In-Line Refractometer (°Bx)</span>
                       <input
                         type="text"
-                        placeholder="Enter measured value"
+                        placeholder="Enter °Bx"
                         value={liveBrix}
                         onChange={(e) => setLiveBrix(e.target.value)}
                         className="form-input"
                         style={{ textAlign: "center", fontSize: "16px", fontWeight: 700, marginTop: "6px", backgroundColor: "#FFFFFF" }}
                       />
-                      <div style={{ fontSize: "10px", color: "var(--text-muted)", marginTop: "4px" }}>Target per product specification</div>
+                      <div style={{ fontSize: "10px", color: "var(--text-muted)", marginTop: "4px" }}>Target: 11.5 - 12.0°Bx</div>
                     </div>
 
                     <div style={{ padding: "14px", backgroundColor: "rgba(200, 149, 71, 0.08)", borderRadius: "10px", border: "1px solid #C89547", textAlign: "center" }}>
@@ -1405,7 +1405,7 @@ export function BatchesPage() {
 
                   <div style={{ padding: "16px", backgroundColor: "rgba(5, 150, 105, 0.08)", borderRadius: "10px", border: "1px solid #059669", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "14px" }}>
                     <div>
-                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Units Packed & Sealed</span>
+                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Units Packed &amp; Sealed</span>
                       <strong style={{ fontSize: "22px", color: "#059669", fontFamily: "var(--font-mono)" }}>24,000 Units</strong>
                     </div>
                     <div>
@@ -1502,7 +1502,7 @@ export function BatchesPage() {
                 <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>Critical Quality & CCP Logs</div>
                 <div style={{ fontSize: "11px", color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: "4px" }}>
                   <div>• HTST Thermal Sensor: {selectedBatchDetails.temperature ? `${selectedBatchDetails.temperature}°C` : "Nominal"} (Pass)</div>
-                  <div>• Product specification reading: {selectedBatchDetails.brix || "Nominal"} (Pass)</div>
+                  <div>• Thermal Probe / Core Temp: {selectedBatchDetails.brix ? `${selectedBatchDetails.brix}` : "Nominal"} (Pass)</div>
                   <div>• Acidity: {selectedBatchDetails.pH ? `pH ${selectedBatchDetails.pH}` : "Nominal"} (Pass)</div>
                 </div>
               </div>

@@ -47,7 +47,7 @@ export function AssetList() {
   // New asset form
   const [newId, setNewId] = useState("");
   const [newName, setNewName] = useState("");
-  const [newType, setNewType] = useState("Packaging");
+  const [newType, setNewType] = useState("Processing & Packaging");
   const [newPlant, setNewPlant] = useState(currentPlant?.name || "");
   const [newLine, setNewLine] = useState(lines[0]?.name || "");
   const [newLocation, setNewLocation] = useState("");
@@ -55,7 +55,7 @@ export function AssetList() {
 
   // Edit asset form
   const [editName, setEditName] = useState("");
-  const [editType, setEditType] = useState("Packaging");
+  const [editType, setEditType] = useState("Processing & Packaging");
   const [editLine, setEditLine] = useState("");
   const [editStatus, setEditStatus] = useState("Operational");
   const [editHealth, setEditHealth] = useState(100);
@@ -157,8 +157,8 @@ export function AssetList() {
   const openEditModal = (asset) => {
     setEditingAsset(asset);
     setEditName(asset.name || "");
-    setEditType(asset.type || "Packaging");
-    setEditLine(asset.line || "Line 1 (Processing Line)");
+    setEditType(asset.type || "Processing & Packaging");
+    setEditLine(asset.line || "");
     setEditStatus(asset.status || "Operational");
     setEditHealth(asset.health ?? 100);
     setEditCriticality(asset.criticality || "Medium");
@@ -480,7 +480,7 @@ export function AssetList() {
             <div className="form-group">
               <label className="form-label">Asset Classification</label>
               <select className="form-select" value={newType} onChange={(e) => setNewType(e.target.value)}>
-                <option value="Packaging & Bottling">Packaging</option>
+                <option value="Processing & Packaging">Processing &amp; Packaging</option>
                 <option value="Processing & Mixing">Processing & Mixing</option>
                 <option value="Thermal Processing">Thermal Processing</option>
                 <option value="Labeling">Labeling</option>
@@ -596,7 +596,7 @@ export function AssetList() {
             <div className="form-group">
               <label className="form-label">Asset Classification</label>
               <select className="form-select" value={editType} onChange={(e) => setEditType(e.target.value)}>
-                <option value="Packaging & Bottling">Packaging</option>
+                <option value="Processing & Packaging">Processing &amp; Packaging</option>
                 <option value="Processing & Mixing">Processing & Mixing</option>
                 <option value="Thermal Processing">Thermal Processing</option>
                 <option value="Labeling">Labeling</option>

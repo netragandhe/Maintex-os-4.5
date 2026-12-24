@@ -27,6 +27,7 @@ import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { dashboardService } from "../../services/dashboardService";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function Workforce() {
   const { addToast } = useApp();
@@ -84,13 +85,16 @@ export function Workforce() {
   const [viewShiftModal, setViewShiftModal] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
+  const { shifts, currentShift, shiftsLoaded } = usePlantShifts();
+  const defaultShiftName = currentShift?.name || shifts[0]?.name || "";
+
   // Form states
   const [newEmployee, setNewEmployee] = useState({
     id: "",
     name: "",
     role: "Operator",
     department: "Packaging",
-    shift: "Shift A (Day)",
+    shift: "",
     skills: "HMI Diagnostics",
     skillLevel: "Intermediate",
     trainingStatus: "Up to Date",
@@ -99,6 +103,12 @@ export function Workforce() {
     phone: "",
     activeStation: ""
   });
+
+  useEffect(() => {
+    if (shiftsLoaded && defaultShiftName) {
+      setNewEmployee((prev) => (prev.shift ? prev : { ...prev, shift: defaultShiftName }));
+    }
+  }, [shiftsLoaded, defaultShiftName]);
 
   const [skillForm, setSkillForm] = useState({
     skillName: "",
@@ -216,7 +226,7 @@ export function Workforce() {
       name: newEmployee.name.trim(),
       role: newEmployee.role || "Operator",
       department: newEmployee.department || "Packaging",
-      shift: newEmployee.shift || "Shift A (Day)",
+      shift: newEmployee.shift || defaultShiftName,
       skills: formattedSkills,
       skillLevel: newEmployee.skillLevel || "Intermediate",
       trainingStatus: newEmployee.trainingStatus || "Up to Date",
@@ -246,7 +256,7 @@ export function Workforce() {
       name: "",
       role: "Operator",
       department: "Packaging",
-      shift: "Shift A (Day)",
+      shift: defaultShiftName,
       skills: "HMI Diagnostics",
       skillLevel: "Intermediate",
       trainingStatus: "Up to Date",
@@ -384,9 +394,13 @@ export function Workforce() {
               style={{ fontSize: "12px", height: "36px", width: "100%", padding: "6px 10px", boxSizing: "border-box" }}
             >
               <option value="All">All Shifts</option>
-              <option value="Shift A">Shift A (Day)</option>
-              <option value="Shift B">Shift B (Evening)</option>
-              <option value="Shift C">Shift C (Night)</option>
+              {shifts.length === 0 ? (
+                <option value="" disabled>No shifts configured — add them in Admin &gt; Shifts</option>
+              ) : (
+                shifts.map((s) => (
+                  <option key={s.id || s.name} value={s.name}>{s.label}</option>
+                ))
+              )}
             </select>
           </div>
 
@@ -472,8 +486,8 @@ export function Workforce() {
 
                   {/* Shift */}
                   <td style={{ padding: "8px 14px", whiteSpace: "nowrap" }}>
-                    <Badge variant={(emp.shift || "").includes("Day") ? "cyan" : (emp.shift || "").includes("Evening") ? "amber" : "indigo"}>
-                      {emp.shift || "Shift A (Day)"}
+                    <Badge variant={(emp.shift || "").includes("Day") || (emp.shift || "").includes("A") ? "cyan" : (emp.shift || "").includes("Evening") || (emp.shift || "").includes("B") ? "amber" : "indigo"}>
+                      {emp.shift || "—"}
                     </Badge>
                   </td>
 
@@ -951,9 +965,13 @@ export function Workforce() {
                   onChange={(e) => setEditEmployee({ ...editEmployee, shift: e.target.value })}
                   className="input-field"
                 >
-                  <option value="Shift A (Day)">Shift A (Day)</option>
-                  <option value="Shift B (Evening)">Shift B (Evening)</option>
-                  <option value="Shift C (Night)">Shift C (Night)</option>
+                  {shifts.length === 0 ? (
+                    <option value="">No shifts configured — add them in Admin &gt; Shifts</option>
+                  ) : (
+                    shifts.map((s) => (
+                      <option key={s.id || s.name} value={s.name}>{s.label}</option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
@@ -1255,7 +1273,7 @@ export function Workforce() {
         isOpen={!!viewShiftModal}
         onClose={() => setViewShiftModal(null)}
         title={`Shift Roster Assignment — ${viewShiftModal?.name}`}
-        subtitle={`Shift: ${viewShiftModal?.shift} • Timing: ${viewShiftModal?.shiftTiming || '06:00 - 14:30'}`}
+        subtitle={`Shift: ${viewShiftModal?.shift || "—"} • Timing: ${viewShiftModal?.shiftTiming || (() => { const m = shifts.find((s) => s.name === viewShiftModal?.shift || s.label === viewShiftModal?.shift); return m?.startTime && m?.endTime ? `${m.startTime} - ${m.endTime}` : "—"; })()}`}
         maxWidth="500px"
         footer={
           <Button variant="secondary" onClick={() => setViewShiftModal(null)}>
@@ -1271,7 +1289,7 @@ export function Workforce() {
                 <Badge variant="emerald">{viewShiftModal.status}</Badge>
               </div>
               <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "6px" }}>
-                Scheduled Timing: <strong>{viewShiftModal.shiftTiming || '06:00 - 14:30'}</strong>
+                Scheduled Timing: <strong>{viewShiftModal.shiftTiming || (() => { const m = shifts.find((s) => s.name === viewShiftModal.shift || s.label === viewShiftModal.shift); return m?.startTime && m?.endTime ? `${m.startTime} - ${m.endTime}` : "—"; })()}</strong>
               </div>
             </div>
 
@@ -1376,9 +1394,13 @@ export function Workforce() {
                 onChange={(e) => setNewEmployee({ ...newEmployee, shift: e.target.value })}
                 className="input-field"
               >
-                <option value="Shift A (Day)">Shift A (Day)</option>
-                <option value="Shift B (Evening)">Shift B (Evening)</option>
-                <option value="Shift C (Night)">Shift C (Night)</option>
+                {shifts.length === 0 ? (
+                  <option value="">No shifts configured — add them in Admin &gt; Shifts</option>
+                ) : (
+                  shifts.map((s) => (
+                    <option key={s.id || s.name} value={s.name}>{s.label}</option>
+                  ))
+                )}
               </select>
             </div>
             <div>

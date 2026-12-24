@@ -9,6 +9,17 @@ import { dashboardService } from "../../services/dashboardService";
 import masterDataService from "../../services/masterDataService";
 import { normalizeShiftsResponse, getNextShiftInfo } from "../../utils/shiftHelper";
 
+const extractApiError = (err, fallback) => {
+  const data = err?.response?.data || err?.data;
+  return (
+    data?.error?.message ||
+    data?.message ||
+    (typeof data?.error === "string" ? data.error : null) ||
+    err?.message ||
+    fallback
+  );
+};
+
 export function ShiftHandoff() {
   const { addToast, user } = useApp();
   const operatorDisplayName = user?.firstName
@@ -101,7 +112,7 @@ export function ShiftHandoff() {
       setOperatorPin("");
       setIsSignModalOpen(false);
     } catch (err) {
-      addToast(`Failed to submit shift handoff: ${err.message}`, "error");
+      addToast(`Failed to submit shift handoff: ${extractApiError(err, "Request failed")}`, "error");
     } finally {
       setSubmittingHandoff(false);
     }

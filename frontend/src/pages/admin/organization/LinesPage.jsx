@@ -108,7 +108,7 @@ export function LinesPage() {
   }, [lines, assets]);
 
   const avgSpeedDisplay = useMemo(() => {
-    if (!lines.length) return "0 BPH";
+    if (!lines.length) return "0 UPH";
     const speeds = lines
       .map((l) => {
         if (l.ratedSpeedBPH && !isNaN(Number(l.ratedSpeedBPH)) && Number(l.ratedSpeedBPH) > 0) {
@@ -128,9 +128,9 @@ export function LinesPage() {
       })
       .filter((s) => s !== null);
 
-    if (!speeds.length) return "0 BPH";
+    if (!speeds.length) return "0 UPH";
     const avg = Math.round(speeds.reduce((a, b) => a + b, 0) / speeds.length);
-    return `${avg.toLocaleString()} BPH`;
+    return `${avg.toLocaleString()} UPH`;
   }, [lines]);
 
   const avgOeeDisplay = useMemo(() => {
@@ -191,7 +191,7 @@ export function LinesPage() {
     plantId: plants[0]?.id || "",
     departmentId: "",
     ratedSpeed: "",
-    type: "Processing"
+    type: "Packaging"
   });
 
   const validateRatedSpeed = (val) => {
@@ -202,7 +202,7 @@ export function LinesPage() {
       .replace(/\s*(bph|bpm|upm|uph|units?\/hr|units?\/h|units?\/min|bottles?\/hour|bottles?\/hr|bottles?\/min|cases?\/hr|packs?\/hr|packs?\/min|\/hr|\/min|\/h|\/m)\s*$/i, "")
       .trim();
     if (!/^-?\d+(\.\d+)?$/.test(cleaned)) {
-      return "Rated speed must be a valid positive number (e.g. 36,000 BPH).";
+      return "Rated speed must be a valid positive number (e.g. 1,200 UPH).";
     }
     const num = Number(cleaned);
     if (!Number.isFinite(num) || num <= 0) {
@@ -229,7 +229,7 @@ export function LinesPage() {
       const created = await addLine(newLine);
       addToast(`Line "${created?.name || newLine.name}" registered in database!`, "success");
       setIsModalOpen(false);
-      setNewLine({ lineCode: "", name: "", plantId: plants[0]?.id || "", departmentId: "", ratedSpeed: "", type: "Processing" });
+      setNewLine({ lineCode: "", name: "", plantId: plants[0]?.id || "", departmentId: "", ratedSpeed: "", type: "Packaging" });
       await fetchLines();
       if (quickCreateCtx) {
         completeQuickCreateAndReturn(navigate, {
@@ -449,9 +449,9 @@ export function LinesPage() {
                     l.ratedSpeed && l.ratedSpeed !== "—"
                       ? l.ratedSpeed
                       : l.ratedSpeedBPH
-                      ? `${Number(l.ratedSpeedBPH).toLocaleString()} BPH`
+                      ? `${Number(l.ratedSpeedBPH).toLocaleString()} UPH`
                       : l.nominalSpeedBpm
-                      ? `${(Number(l.nominalSpeedBpm) * 60).toLocaleString()} BPH`
+                      ? `${(Number(l.nominalSpeedBpm) * 60).toLocaleString()} UPH`
                       : "—";
 
                   const isRunning = (l.status || "").toUpperCase() === "RUNNING" || (l.status || "").toUpperCase() === "ACTIVE";
@@ -548,7 +548,7 @@ export function LinesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. High-Care Processing Line 6"
+                    placeholder="e.g. Vacuum Packaging Line 1"
                     value={newLine.name}
                     onChange={(e) => setNewLine({ ...newLine, name: e.target.value })}
                     className="form-input"
@@ -611,10 +611,10 @@ export function LinesPage() {
               </div>
 
               <div>
-                <label className="form-label">Rated Speed (BPH)</label>
+                <label className="form-label">Rated Speed (UPH)</label>
                 <input
                   type="text"
-                  placeholder="e.g. 36,000 BPH"
+                  placeholder="e.g. 1,200 UPH"
                   value={newLine.ratedSpeed}
                   onChange={(e) => setNewLine({ ...newLine, ratedSpeed: e.target.value })}
                   className="form-input"
@@ -631,7 +631,7 @@ export function LinesPage() {
                 <label className="form-label">Packaging Format / Cell Type</label>
                 <input
                   type="text"
-                  placeholder="e.g. Processing, Packaging"
+                  placeholder="e.g. Processing, Packaging, Smokehouse"
                   value={newLine.type}
                   onChange={(e) => setNewLine({ ...newLine, type: e.target.value })}
                   className="form-input"
@@ -713,7 +713,7 @@ export function LinesPage() {
                   <input
                     type="text"
                     value={editingLine.ratedSpeed || ""}
-                    placeholder="e.g. 38,000 BPH"
+                    placeholder="e.g. 1,200 UPH"
                     onChange={(e) => setEditingLine({ ...editingLine, ratedSpeed: e.target.value })}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF", borderColor: editLineSpeedError ? "#DC2626" : undefined }}
@@ -814,9 +814,9 @@ export function LinesPage() {
                     {viewingLine.ratedSpeed && viewingLine.ratedSpeed !== "—"
                       ? viewingLine.ratedSpeed
                       : viewingLine.ratedSpeedBPH
-                      ? `${Number(viewingLine.ratedSpeedBPH).toLocaleString()} BPH`
+                      ? `${Number(viewingLine.ratedSpeedBPH).toLocaleString()} UPH`
                       : viewingLine.nominalSpeedBpm
-                      ? `${(Number(viewingLine.nominalSpeedBpm) * 60).toLocaleString()} BPH`
+                      ? `${(Number(viewingLine.nominalSpeedBpm) * 60).toLocaleString()} UPH`
                       : "—"}
                   </div>
                 </div>

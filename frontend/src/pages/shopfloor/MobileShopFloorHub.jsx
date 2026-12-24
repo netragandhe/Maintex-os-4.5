@@ -20,9 +20,11 @@ import { useApp } from "../../context/AppContext";
 import { useCMMS } from "../../context/CMMSContext";
 import { useProduction } from "../../context/ProductionContext";
 import { useExceptions } from "../../context/ExceptionContext";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function MobileShopFloorHub() {
   const navigate = useNavigate();
+  const { currentShift } = usePlantShifts();
   const { openQrModal, setIsQuickActionOpen, addToast } = useApp();
   const { assets, pmSchedules, workOrders = [] } = useCMMS();
   const { productionOrders } = useProduction();
@@ -58,7 +60,7 @@ export function MobileShopFloorHub() {
           </p>
         </div>
         <Badge variant="emerald" dot>
-          Shift A Active
+          {currentShift?.name ? `${currentShift.name} Active` : "Active"}
         </Badge>
       </div>
 

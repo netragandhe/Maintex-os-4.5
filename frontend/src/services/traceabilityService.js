@@ -5,8 +5,8 @@ export const traceabilityService = {
     return apiClient.get(`/traceability/genealogy/${encodeURIComponent(lotNumber)}`);
   },
 
-  async simulateRecall(lotNumber) {
-    return apiClient.post("/traceability/recall/simulate", { lotNumber });
+  async simulateRecall(lotNumber, reason = "Digital 360 Recall Simulation") {
+    return apiClient.post("/traceability/recall/simulate", { lotNumber, reason });
   },
 };
 

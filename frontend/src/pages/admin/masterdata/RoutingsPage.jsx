@@ -156,7 +156,7 @@ export function RoutingsPage() {
       ...newRouting,
       routingCode: (newRouting.routingCode || `RTG-${selSku?.skuCode || "5000"}-${selLine?.lineCode || "L1"}`).toUpperCase(),
       skuId: selSku?.id || selSku?.skuId || newRouting.skuId,
-      skuCode: selSku?.skuCode || "SKU-5001",
+      skuCode: selSku?.skuCode || "—",
       skuName: selSku?.name || "Product",
       lineId: selLine?.id || selLine?.lineId || newRouting.lineId,
       lineCode: selLine?.lineCode || selLine?.code || "LINE-1",
@@ -170,7 +170,7 @@ export function RoutingsPage() {
         {
           sequence: 10,
           operationCode: "OP-10",
-          operationName: "De-palletizing & Packaging Material Infeed",
+          operationName: "Raw Material Prep & Infeed",
           crewSize: 2,
           stdDurationMin: 10,
           setupDurationMin: 5,
@@ -185,7 +185,7 @@ export function RoutingsPage() {
           stdDurationMin: 20,
           setupDurationMin: 15,
           isQualityGate: true,
-          instructions: "Quality Gate: Verify product specification tolerance and batch uniformity"
+          instructions: "Quality Gate: Verify temperature & weight tolerance"
         },
         {
           sequence: 30,
@@ -329,7 +329,7 @@ export function RoutingsPage() {
         />
         <StatCard
           title="Avg Standard Speed"
-          value={routings.length > 0 ? `${Math.round(routings.reduce((sum, r) => sum + (Number(r.stdRunRateBPH) || 0), 0) / routings.length).toLocaleString()} BPH` : "0 BPH"}
+          value={routings.length > 0 ? `${Math.round(routings.reduce((sum, r) => sum + (Number(r.stdRunRateBPH) || 0), 0) / routings.length).toLocaleString()} UPH` : "0 UPH"}
           unit=""
           icon={Cpu}
           colorVariant="amber"
@@ -486,7 +486,7 @@ export function RoutingsPage() {
                         </button>
                       </td>
                       <td style={{ padding: "12px 16px", fontFamily: "var(--font-mono)", fontWeight: 800, color: "#D97706", fontSize: "12px" }}>
-                        {r.stdRunRateBPH ? `${Number(r.stdRunRateBPH).toLocaleString()} BPH` : "—"}
+                        {r.stdRunRateBPH ? `${Number(r.stdRunRateBPH).toLocaleString()} UPH` : "—"}
                       </td>
                       <td style={{ padding: "12px 16px", fontFamily: "var(--font-mono)", fontWeight: 700, color: "#059669", fontSize: "12px" }}>
                         {r.expectedYieldPct != null ? `${r.expectedYieldPct}%` : "—"}
@@ -600,7 +600,7 @@ export function RoutingsPage() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "10px", padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>Speed</div>
-                  <div style={{ fontSize: "14px", fontWeight: 800, color: "#D97706" }}>{(Number(viewingRouting.stdRunRateBPH) || 35000).toLocaleString()} BPH</div>
+                  <div style={{ fontSize: "14px", fontWeight: 800, color: "#D97706" }}>{viewingRouting.stdRunRateBPH ? `${Number(viewingRouting.stdRunRateBPH).toLocaleString()} UPH` : "—"}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", textTransform: "uppercase", fontWeight: 700 }}>Setup Time</div>
@@ -830,7 +830,7 @@ export function RoutingsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Std Run Rate (BPH)</label>
+                  <label className="form-label">Std Run Rate (UPH)</label>
                   <input
                     type="number"
                     min="1000"
@@ -971,7 +971,7 @@ export function RoutingsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Std Run Rate (BPH)</label>
+                  <label className="form-label">Std Run Rate (UPH)</label>
                   <input
                     type="number"
                     value={editingRouting.stdRunRateBPH || 35000}

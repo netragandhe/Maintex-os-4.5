@@ -13,7 +13,8 @@ import { documents, notifications } from "../../db/schema/common.js";
 import { users } from "../../db/schema/users.js";
 import { eq, and, or, isNull, sql, desc, inArray, ilike, like } from "drizzle-orm";
 import { CreateLotInput, CreateTransactionInput } from "./warehouse.schema.js";
-import { NotFoundError, BusinessRuleError, ConflictError, ValidationError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { NotFoundError, BusinessRuleError, ConflictError, ValidationError, ForbiddenError, UnauthorizedError } from "../../shared/errors/AppError.js";
+import { verifySignature } from "../../shared/services/signature.service.js";
 
 import { isValidUuid, requireTenantId, requirePlantRef, resolvePlantId } from "../../shared/utils/tenantContext.js";
 
@@ -5076,7 +5077,17 @@ export class WarehouseService {
       .from(productionOrders)
       .where(and(eq(productionOrders.tenantId, tenantId), or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef))))
       .limit(1);
-    if (!order) throw new NotFoundError("Production Order", `Order "${orderRef}" was not found for this company.`);
+    if (!order) {
+      const [foreignOrder] = await db
+        .select({ id: productionOrders.id })
+        .from(productionOrders)
+        .where(or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef)))
+        .limit(1);
+      if (foreignOrder) {
+        throw new ForbiddenError("You are not authorized to link a production order belonging to another organization.");
+      }
+      throw new NotFoundError("Production Order", `Order "${orderRef}" was not found for this company.`);
+    }
     if (input.skuId && input.skuId !== order.skuId) throw new ValidationError("Batch SKU must match the production order SKU.");
 
     const target = Number(input.targetVolume ?? input.quantity ?? order.targetQuantity);
@@ -5119,6 +5130,26 @@ export class WarehouseService {
   async updateTraceabilityBatch(tenantId: string, idOrBatch: string, input: any) {
     const batch = await this.findTenantBatch(tenantId, idOrBatch);
     const updateData: any = { updatedAt: new Date() };
+    if (input.productionOrderId !== undefined && String(input.productionOrderId || "").trim() !== "") {
+      const orderRef = String(input.productionOrderId).trim();
+      const [po] = await db
+        .select({ id: productionOrders.id, skuId: productionOrders.skuId, plantId: productionOrders.plantId })
+        .from(productionOrders)
+        .where(and(eq(productionOrders.tenantId, tenantId), or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef))))
+        .limit(1);
+      if (!po) {
+        const [foreignPo] = await db
+          .select({ id: productionOrders.id })
+          .from(productionOrders)
+          .where(or(sql`${productionOrders.id}::text = ${orderRef}`, eq(productionOrders.orderNumber, orderRef)))
+          .limit(1);
+        if (foreignPo) {
+          throw new ForbiddenError("You are not authorized to assign a production order belonging to another organization.");
+        }
+        throw new NotFoundError("Production Order", `Order "${orderRef}" was not found for this company.`);
+      }
+      updateData.productionOrderId = po.id;
+    }
     if (input.targetVolume !== undefined) updateData.targetVolume = String(input.targetVolume);
     if (input.actualVolume !== undefined) updateData.actualVolume = String(input.actualVolume);
     if (input.uom) updateData.uom = input.uom;
@@ -5163,11 +5194,30 @@ export class WarehouseService {
       throw new BusinessRuleError("Lot or batch number is required for recall / quarantine action.");
     }
     const action = (input.action || "HOLD").toUpperCase();
+    let releaseReason = "";
     if (action === "RELEASE") {
       // Anyone may raise a recall hold; lifting it is a Quality decision.
-      const qaRoles = ["quality", "admin", "company_admin", "system_admin", "super_admin", "master_admin"];
+      const qaRoles = ["quality", "qa_manager", "qa_lead", "qa_analyst", "admin", "company_admin", "system_admin", "super_admin", "master_admin"];
       if (!qaRoles.includes(String(role || "").toLowerCase())) {
         throw new ForbiddenError("Only Quality may lift a recall / quarantine hold.");
+      }
+      if (!userId || !isValidUuid(userId)) {
+        throw new UnauthorizedError("An authenticated QA user is required to lift a recall / quarantine hold.");
+      }
+      releaseReason = String(input.reason || "").trim();
+      if (!releaseReason) {
+        throw new ValidationError("A release justification is required to lift a quarantine hold.");
+      }
+      const pin = String(input?.signaturePin ?? input?.digitalPin ?? input?.pin ?? "").trim();
+      if (!pin) {
+        throw new ValidationError("Electronic signature PIN is required to lift a quarantine hold.");
+      }
+      const pinOk = await verifySignature(userId, validTenant, pin);
+      if (!pinOk) {
+        throw new UnauthorizedError(
+          "Invalid e-signature PIN. If you have not set a signature PIN yet, set it from your profile before signing.",
+          "INVALID_SIGNATURE_PIN"
+        );
       }
     }
     const lotCheck = await pool.query(
@@ -5177,7 +5227,7 @@ export class WarehouseService {
       [validTenant, lotNumber]
     );
     if (!lotCheck.rows.length) throw new NotFoundError("Lot / Batch", `"${lotNumber}" was not found for this company.`);
-    const reason = input.reason || "Digital QA Recall / Quarantine Lock";
+    const reason = action === "RELEASE" ? releaseReason : (input.reason || "Digital QA Recall / Quarantine Lock");
     const recallCode = `REC-${new Date().getFullYear()}-` + randomUUID().slice(0, 8).toUpperCase();
 
     const impactSummary = {
@@ -5205,6 +5255,11 @@ export class WarehouseService {
             .where(and(eq(batches.tenantId, validTenant), eq(batches.batchNumber, lotNumber)));
           await db.update(qualityHolds).set({ status: "RELEASED", releasedAt: new Date(), updatedAt: new Date() })
             .where(and(eq(qualityHolds.tenantId, validTenant), or(eq(qualityHolds.batch, lotNumber), eq(qualityHolds.lotNumber, lotNumber))));
+          await pool.query(
+            `INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'WAREHOUSE_RECALL_RELEASE', $4, 'QUARANTINE_HOLD_RELEASED', $5, NOW())`,
+            [validTenant, firstPlant.id, userId, lotNumber, reason]
+          );
         } else {
           let initiatorId: string | null = userId && isValidUuid(userId) ? userId : null;
           if (!initiatorId) {

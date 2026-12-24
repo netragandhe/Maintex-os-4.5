@@ -26,6 +26,7 @@ import { QuickCreateButton } from "../../../components/common/QuickCreateButton"
 import { useRole } from "../../../context/RoleContext";
 import { isAdminRole } from "../../../utils/roleNormalizer";
 import { startQuickCreate, consumeQuickCreateResume } from "../../../utils/quickCreateNav";
+import { usePlantShifts } from "../../../hooks/usePlantShifts";
 
 export function LineTargetsPage() {
   const { lineTargets = [], setLineTargets, addLineTarget, updateLineTarget, deleteLineTarget, lines = [], setLines, skus = [], setSkus, plants = [], activePlantId } = useMasterData();
@@ -71,12 +72,21 @@ export function LineTargetsPage() {
     plantId: activePlantId || "PLT-01",
     lineId: lines[0]?.lineId || lines[0]?.id || "",
     skuId: finishedSkus[0]?.skuId || finishedSkus[0]?.id || "",
-    shift: "Morning Shift (06:00 - 14:00)",
+    shift: "",
     targetQuantity: 300000,
-    targetHB: "37,500 Units/Hour",
+    targetHB: "",
     stdRunRate: 42000,
     oeeTargetPct: 88.5
   });
+
+  const { shifts, currentShift, shiftsLoaded } = usePlantShifts(activePlantId);
+
+  useEffect(() => {
+    if (shiftsLoaded && shifts.length > 0) {
+      const defLabel = currentShift?.label || shifts[0].label;
+      setNewTarget((prev) => (prev.shift ? prev : { ...prev, shift: defLabel }));
+    }
+  }, [shiftsLoaded, shifts, currentShift]);
 
   // Live fetch from backend API on mount + resume Quick-Create state
   useEffect(() => {
@@ -140,8 +150,8 @@ export function LineTargetsPage() {
       const created = await addLineTarget({
         ...newTarget,
         lineName: selLine ? selLine.name : "Line 1",
-        skuCode: selSku ? (selSku.skuCode || selSku.code || "SKU-5001") : "SKU-5001",
-        skuName: selSku ? (selSku.name || selSku.skuName || "Product") : "Product",
+        skuCode: selSku ? (selSku.skuCode || selSku.code || "—") : "—",
+        skuName: selSku ? (selSku.name || selSku.skuName || "—") : "—",
         targetQuantity: Number(newTarget.targetQuantity) || 250000,
         stdRunRate: Number(newTarget.stdRunRate) || 40000,
         oeeTargetPct: Number(newTarget.oeeTargetPct) || 88.0
@@ -153,9 +163,9 @@ export function LineTargetsPage() {
         plantId: activePlantId || "PLT-01",
         lineId: lines[0]?.lineId || lines[0]?.id || "LIN-01",
         skuId: finishedSkus[0]?.skuId || finishedSkus[0]?.id || "SKU-001",
-        shift: "Morning Shift (06:00 - 14:00)",
+        shift: currentShift?.label || shifts[0]?.label || "",
         targetQuantity: 300000,
-        targetHB: "37,500 Units/Hour",
+        targetHB: "",
         stdRunRate: 42000,
         oeeTargetPct: 88.5
       });
@@ -528,16 +538,25 @@ export function LineTargetsPage() {
               </div>
 
               <div>
-                <label className="form-label">Shift Description *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Morning Shift (06:00 - 14:00)"
-                  value={newTarget.shift}
-                  onChange={(e) => setNewTarget({ ...newTarget, shift: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
+                <label className="form-label">Shift *</label>
+                {shiftsLoaded && shifts.length === 0 ? (
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)", padding: "8px 10px", border: "1px solid var(--border-subtle)", borderRadius: "6px" }}>
+                    No shifts configured — add them in Admin &gt; Shifts
+                  </div>
+                ) : (
+                  <select
+                    required
+                    value={newTarget.shift}
+                    onChange={(e) => setNewTarget({ ...newTarget, shift: e.target.value })}
+                    className="form-input"
+                    style={{ backgroundColor: "#FFFFFF" }}
+                  >
+                    <option value="">Select shift...</option>
+                    {shifts.map((s) => (
+                      <option key={s.id || s.name} value={s.label}>{s.label}</option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
@@ -557,7 +576,7 @@ export function LineTargetsPage() {
                   <label className="form-label">Target H/B Rate</label>
                   <input
                     type="text"
-                    placeholder="e.g. 37,500 Units/Hour"
+                    placeholder="e.g. 1,200 Units/Hour"
                     value={newTarget.targetHB}
                     onChange={(e) => setNewTarget({ ...newTarget, targetHB: e.target.value })}
                     className="form-input"
@@ -568,7 +587,7 @@ export function LineTargetsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Std Speed (BPH)</label>
+                  <label className="form-label">Std Speed (UPH)</label>
                   <input
                     type="number"
                     min="1000"
@@ -662,7 +681,7 @@ export function LineTargetsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Std Speed (BPH)</label>
+                  <label className="form-label">Std Speed (UPH)</label>
                   <input
                     type="number"
                     value={editingTarget.stdRunRate || 40000}
@@ -875,7 +894,7 @@ export function LineTargetsPage() {
                     Rated Std Speed
                   </div>
                   <div style={{ fontSize: "13px", fontWeight: 700, fontFamily: "var(--font-mono)", color: "var(--text-primary)", marginTop: "2px" }}>
-                    {(Number(viewingTarget.stdRunRate) || 38000).toLocaleString()} BPH
+                    {viewingTarget.stdRunRate ? `${Number(viewingTarget.stdRunRate).toLocaleString()} UPH` : "—"}
                   </div>
                 </div>
               </div>

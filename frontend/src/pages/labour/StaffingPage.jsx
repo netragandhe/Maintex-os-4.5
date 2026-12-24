@@ -23,12 +23,14 @@ import { StatCard } from "../../components/common/StatCard";
 import { useApp } from "../../context/AppContext";
 import { dashboardService } from "../../services/dashboardService";
 import masterDataService from "../../services/masterDataService";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function StaffingPage() {
   const { addToast } = useApp();
+  const { shifts, currentShift, shiftsLoaded } = usePlantShifts();
 
   // State
-  const [selectedShift, setSelectedShift] = useState("Shift A");
+  const [selectedShift, setSelectedShift] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [staffingLines, setStaffingLines] = useState([]);
   const [kpis, setKpis] = useState({
@@ -52,9 +54,17 @@ export function StaffingPage() {
     required: 6,
     assigned: 6,
     supervisor: "",
-    shift: "Shift A",
+    shift: "",
     notes: ""
   });
+
+  useEffect(() => {
+    if (shiftsLoaded && shifts.length > 0) {
+      const defShift = currentShift?.name || shifts[0].name;
+      setSelectedShift((prev) => prev || defShift);
+      setFormData((prev) => (prev.shift ? prev : { ...prev, shift: defShift }));
+    }
+  }, [shiftsLoaded, shifts, currentShift]);
 
   // Fetch Allocations from Backend API
   const fetchAllocations = useCallback(async (shiftToFetch = selectedShift) => {
@@ -234,25 +244,31 @@ export function StaffingPage() {
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           {/* Shift Selector */}
           <div style={{ display: "flex", backgroundColor: "var(--bg-card-subtle)", borderRadius: "6px", border: "1px solid var(--border-subtle)", padding: "2px" }}>
-            {["Shift A", "Shift B", "Shift C"].map((shift) => (
-              <button
-                key={shift}
-                onClick={() => setSelectedShift(shift)}
-                style={{
-                  padding: "5px 12px",
-                  fontSize: "12px",
-                  fontWeight: 600,
-                  borderRadius: "4px",
-                  border: "none",
-                  cursor: "pointer",
-                  backgroundColor: selectedShift === shift ? "var(--primary-color, #f59e0b)" : "transparent",
-                  color: selectedShift === shift ? "#ffffff" : "var(--text-secondary)",
-                  transition: "all 0.15s ease"
-                }}
-              >
-                {shift}
-              </button>
-            ))}
+            {shiftsLoaded && shifts.length === 0 ? (
+              <span style={{ padding: "5px 12px", fontSize: "12px", color: "var(--text-muted)" }}>
+                No shifts configured — add them in Admin &gt; Shifts
+              </span>
+            ) : (
+              shifts.map((s) => (
+                <button
+                  key={s.id || s.name}
+                  onClick={() => setSelectedShift(s.name)}
+                  style={{
+                    padding: "5px 12px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    borderRadius: "4px",
+                    border: "none",
+                    cursor: "pointer",
+                    backgroundColor: selectedShift === s.name ? "var(--primary-color, #f59e0b)" : "transparent",
+                    color: selectedShift === s.name ? "#ffffff" : "var(--text-secondary)",
+                    transition: "all 0.15s ease"
+                  }}
+                >
+                  {s.name}
+                </button>
+              ))
+            )}
           </div>
 
           <Button
@@ -537,10 +553,15 @@ export function StaffingPage() {
                     onChange={(e) => setFormData({ ...formData, shift: e.target.value })}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
+                    required
                   >
-                    <option value="Shift A">Shift A (Morning)</option>
-                    <option value="Shift B">Shift B (Evening)</option>
-                    <option value="Shift C">Shift C (Night)</option>
+                    {shifts.length === 0 ? (
+                      <option value="">No shifts configured — add them in Admin &gt; Shifts</option>
+                    ) : (
+                      shifts.map((s) => (
+                        <option key={s.id || s.name} value={s.name}>{s.label}</option>
+                      ))
+                    )}
                   </select>
                 </div>
 

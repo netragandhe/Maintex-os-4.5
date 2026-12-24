@@ -48,6 +48,8 @@ export function WorkOrderDetail() {
   const { addToast } = useApp();
 
   const wo = workOrders.find((w) => w.id === id || w.woNumber === id || w.dbId === id) || workOrders[0];
+  const ticketMatch = String(wo?.description || "").match(/\b(EX-(?:EMG-)?[0-9A-Z-]+)\b/i);
+  const linkedTicketId = ticketMatch ? ticketMatch[1] : null;
 
   const [commentText, setCommentText] = useState("");
   const [repairActionText, setRepairActionText] = useState(wo?.repairAction || "");
@@ -331,6 +333,12 @@ export function WorkOrderDetail() {
                 <span style={{ color: "var(--text-muted)" }}>Assigned Technician:</span>
                 <span style={{ fontWeight: 600, color: "#38BDF8" }}>{wo.assignedTechnician}</span>
               </div>
+              {linkedTicketId && (
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-subtle)" , flexWrap: "wrap", gap: "10px" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Linked Exception Ticket:</span>
+                  <span style={{ fontWeight: 700, fontFamily: "var(--font-mono)", color: "#F59E0B" }}>{linkedTicketId}</span>
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-subtle)" , flexWrap: "wrap", gap: "10px" }}>
                 <span style={{ color: "var(--text-muted)" }}>Failure Code:</span>
                 <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{wo.failureCode || "MEC-004"}</span>

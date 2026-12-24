@@ -6,7 +6,7 @@ import { productionOrders } from "../../db/schema/production.js";
 import { plants } from "../../db/schema/tenants.js";
 import { inventoryLots, shipmentOrders, rawMaterialReservations } from "../../db/schema/warehouse.js";
 import { eq, and, or, sql, inArray, desc } from "drizzle-orm";
-import { BusinessRuleError, ConflictError, ValidationError, NotFoundError } from "../../shared/errors/AppError.js";
+import { BusinessRuleError, ConflictError, ValidationError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
 import {
   CreateCustomerOrderInput,
   UpdateCustomerOrderInput,
@@ -4009,7 +4009,16 @@ export class PlanningService {
         [tenantId, orderRef]
       );
       const po = poRes.rows[0];
-      if (!po) throw new ValidationError(`Production order "${orderRef}" was not found for this company.`);
+      if (!po) {
+        const foreignCheck = await client.query(
+          `SELECT id FROM public.production_orders WHERE id::text = $1 OR LOWER(order_number) = LOWER($1) LIMIT 1`,
+          [orderRef]
+        );
+        if (foreignCheck.rows.length > 0) {
+          throw new ForbiddenError("You are not authorized to link a production order belonging to another organization.");
+        }
+        throw new ValidationError(`Production order "${orderRef}" was not found for this company.`);
+      }
       const poStatus = String(po.status || "").toUpperCase();
       if (["CANCELLED", "COMPLETED", "QA_PENDING", "RELEASED_TO_WAREHOUSE"].includes(poStatus)) {
         throw new BusinessRuleError(`Cannot create a batch for order ${po.order_number} in status ${poStatus}.`);

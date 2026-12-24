@@ -113,6 +113,16 @@ export const reviewHoldSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const releaseQualityHoldSchema = z.object({
+  holdId: z.string().trim().min(1).optional(),
+  id: z.string().trim().min(1).optional(),
+  reason: z.string().trim().min(1, "A release justification is required to lift a quality hold."),
+  signaturePin: z.string().trim().min(1, "Electronic signature PIN is required to release a quality hold."),
+}).refine((data) => Boolean(data.holdId || data.id), {
+  message: "Hold ID is required.",
+  path: ["holdId"],
+});
+
 export const reviewBatchSchema = z.object({
   batchId: z.string().min(2),
   comments: z.string().optional(),

@@ -199,12 +199,10 @@ export function MasterDataProvider({ children }) {
   const isTenantActive = Boolean(hasTenant || hasAuthToken);
   const tenantName = typeof window !== "undefined" ? (localStorage.getItem("maintenx_tenant_name") || "") : "";
 
-  const [companies, setCompanies] = useState(() => {
-    if (isTenantActive) {
-      return [{ id: "CMP-01", companyId: "CMP-01", name: tenantName || "Company", code: "CMP", status: "Active" }];
-    }
-    return INITIAL_COMPANIES;
-  });
+  // Tenant-scoped companies loaded strictly from authenticated GET /master-data/companies
+  // Never seed fake placeholder IDs (e.g. "CMP-01") or cross-tenant fallback records.
+  const [companies, setCompanies] = useState([]);
+  const [companiesLoaded, setCompaniesLoaded] = useState(false);
   const [plants, setPlants] = useState(INITIAL_PLANTS);
   const [activePlantId, setActivePlantId] = useState("");
   const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
@@ -336,7 +334,12 @@ export function MasterDataProvider({ children }) {
         };
 
         const compArr = safeArr(liveCompanies);
-        if (compArr) setCompanies(compArr);
+        if (compArr) {
+          setCompanies(compArr.filter((c) => c && c.id && c.id !== "CMP-01"));
+        } else {
+          setCompanies([]);
+        }
+        setCompaniesLoaded(true);
 
         const plantsArr = safeArr(livePlants);
         if (plantsArr) setPlants(plantsArr);
@@ -407,7 +410,7 @@ export function MasterDataProvider({ children }) {
             id: a.id || a.allergenId || a.ruleId,
             allergenId: a.allergenId || a.id || a.ruleId,
             allergenName: a.allergenName || a.allergenType || "Active Allergen Control",
-            skuCode: a.skuCode || "SKU-5001",
+            skuCode: a.skuCode || "—",
             riskLevel: a.riskLevel || "High",
             cleaningProtocol: a.cleaningProtocol || a.protocol || "Class A Full CIP + Sensory Swab Verification",
             changeoverRestriction: a.changeoverRestriction || a.verificationTest || "Mandatory QA clearance sign-off",
@@ -461,11 +464,9 @@ export function MasterDataProvider({ children }) {
     }
     fetchLiveMasterData();
 
-    const onTenantChanged = (evt) => {
-      const tName = evt?.detail?.name || localStorage.getItem("maintenx_tenant_name") || "";
-      if (tName) {
-        setCompanies([{ id: "CMP-01", companyId: "CMP-01", name: tName, code: "CMP", status: "Active" }]);
-      }
+    const onTenantChanged = () => {
+      setCompanies([]);
+      setCompaniesLoaded(false);
       setPlants([]);
       setActivePlantId("");
       setDepartments([]);
@@ -863,7 +864,7 @@ export function MasterDataProvider({ children }) {
       customerId: csmData.customerId,
       customerName: csmData.customerName || customers.find((c) => c.customerId === csmData.customerId)?.name || "Retail Partner",
       skuId: csmData.skuId,
-      internalSkuCode: csmData.internalSkuCode || skus.find((s) => s.skuId === csmData.skuId)?.skuCode || "SKU-5001",
+      internalSkuCode: csmData.internalSkuCode || skus.find((s) => s.skuId === csmData.skuId)?.skuCode || "—",
       internalSkuName: csmData.internalSkuName || skus.find((s) => s.skuId === csmData.skuId)?.name || "",
       customerSkuCode: csmData.customerSkuCode,
       customerSkuName: csmData.customerSkuName,
@@ -1186,16 +1187,19 @@ export function MasterDataProvider({ children }) {
   const addLineTarget = async (targetData) => {
     const selLine = lines.find((l) => l.lineId === targetData.lineId || l.id === targetData.lineId);
     const selSku = skus.find((s) => s.skuId === targetData.skuId || s.id === targetData.skuId);
+    if (!String(targetData.shift || "").trim()) {
+      throw new Error("Shift is required.");
+    }
     const newRecord = {
       id: targetData.id || targetData.targetId || `TGT-0${lineTargets.length + 1}`,
       targetId: targetData.targetId || targetData.id || `TGT-0${lineTargets.length + 1}`,
       plantId: targetData.plantId || activePlantId || "PLT-01",
       lineId: targetData.lineId || undefined,
       lineName: selLine?.name || targetData.lineName || "Production Line",
-      skuId: targetData.skuId || "SKU-001",
-      skuCode: selSku?.skuCode || targetData.skuCode || "SKU-5001",
-      skuName: selSku?.name || targetData.skuName || "Beverage",
-      shift: targetData.shift || "Morning Shift",
+      skuId: targetData.skuId || "",
+      skuCode: selSku?.skuCode || targetData.skuCode || "—",
+      skuName: selSku?.name || targetData.skuName || "—",
+      shift: String(targetData.shift).trim(),
       targetQuantity: Number(targetData.targetQuantity) || 250000,
       targetHB: targetData.targetHB || `${(Number(targetData.targetQuantity) || 250000) / 8} Units/Hour`,
       stdRunRate: Number(targetData.stdRunRate) || 40000,
@@ -1996,8 +2000,9 @@ export function MasterDataProvider({ children }) {
   return (
     <MasterDataContext.Provider
       value={{
-        company: companies[0],
+        company: companies[0] || null,
         companies,
+        companiesLoaded,
         setCompanies,
         addCompany,
         updateCompany,

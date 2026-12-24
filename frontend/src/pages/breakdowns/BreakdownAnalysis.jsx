@@ -111,9 +111,9 @@ export function BreakdownAnalysis() {
         />
         <StatCard
           title="First-Time Fix Rate"
-          value="88.4%"
+          value="—"
           unit=""
-          trend={{ value: "+3.2% vs last month", isPositive: true, text: "" }}
+          trend={{ value: "No historical baseline", isPositive: true, text: "" }}
           icon={Activity}
           colorVariant="emerald"
         />

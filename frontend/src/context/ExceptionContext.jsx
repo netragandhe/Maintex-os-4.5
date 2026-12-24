@@ -28,6 +28,8 @@ export function ExceptionProvider({ children }) {
     status: e.status || "Active",
     resolutionNotes: e.resolutionNotes || e.resolution_notes || "",
     resolvedAt: e.resolvedAt || e.resolved_at || null,
+    workOrderId: e.workOrderId || e.work_order_id || null,
+    workOrderNumber: e.workOrderNumber || e.work_order_number || null,
     createdAt: e.createdAt || e.created_at || new Date().toISOString(),
     discoveredAt: e.createdAt ? new Date(e.createdAt).toISOString().replace("T", " ").substring(0, 16) : "Just now"
   }), []);
