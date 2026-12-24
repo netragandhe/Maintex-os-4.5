@@ -18,10 +18,12 @@ import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function MaintenanceLabourPage() {
   const { employees, skillsMatrix, logLabourHours, workOrders } = useCMMS();
   const { addToast } = useApp();
+  const { shifts } = usePlantShifts();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [shiftFilter, setShiftFilter] = useState("ALL");
@@ -95,7 +97,7 @@ export function MaintenanceLabourPage() {
           title="Total Maintenance Staff"
           value={employees.length.toString()}
           unit="Technicians"
-          trend={{ value: "Shift A & Shift B covered", isPositive: true, text: "" }}
+          trend={{ value: shifts.length > 0 ? `${shifts.length} shifts configured` : "No shifts configured", isPositive: true, text: "" }}
           icon={Users}
           colorVariant="cyan"
         />
@@ -199,8 +201,13 @@ export function MaintenanceLabourPage() {
               onChange={(e) => setShiftFilter(e.target.value)}
             >
               <option value="ALL">All Shifts</option>
-              <option value="Shift A">Shift A (Day)</option>
-              <option value="Shift B">Shift B (Evening)</option>
+              {shifts.length === 0 ? (
+                <option value="" disabled>No shifts configured — add them in Admin &gt; Shifts</option>
+              ) : (
+                shifts.map((s) => (
+                  <option key={s.id || s.name} value={s.name}>{s.label}</option>
+                ))
+              )}
             </select>
           </div>
         </div>

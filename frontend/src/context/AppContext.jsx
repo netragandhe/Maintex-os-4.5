@@ -15,11 +15,7 @@ export const DEPARTMENTS = [
   { id: "quality", name: "Quality Assurance (QA/QC)" }
 ];
 
-export const SHIFTS = [
-  { id: "shift-a", name: "Shift A (06:00 - 14:30) - Active", status: "Active" },
-  { id: "shift-b", name: "Shift B (14:30 - 23:00)", status: "Upcoming" },
-  { id: "shift-c", name: "Shift C (23:00 - 06:00)", status: "Scheduled" }
-];
+export const SHIFTS = [];
 
 const AppContext = createContext();
 

@@ -100,7 +100,11 @@ export function ReportIssue() {
 
       await refreshExceptions?.();
       const ticketLabel = res?.ticketId || res?.id || "";
-      addToast(res?.message || `Critical ${severity} Exception Ticket ${ticketLabel} logged for ${selectedAsset.name}.`, "danger");
+      const woSuffix = res?.workOrderNumber ? ` (Work Order: ${res.workOrderNumber})` : "";
+      const toastMsg = res?.message
+        ? (res?.workOrderNumber && !res.message.includes(res.workOrderNumber) ? `${res.message}${woSuffix}` : res.message)
+        : `Critical ${severity} Exception Ticket ${ticketLabel} logged for ${selectedAsset.name}.${woSuffix}`;
+      addToast(toastMsg, "danger");
       setDescription("");
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || "Failed to log exception ticket.", "error");
@@ -117,7 +121,11 @@ export function ReportIssue() {
       const res = await dashboardService.triggerEmergencyCall({ hazardType });
       await refreshExceptions?.();
       const ticketLabel = res?.ticketId || res?.id || "";
-      addToast(res?.message || `EMERGENCY ALERT ${ticketLabel}: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${hazardType}".`, "danger");
+      const woSuffix = res?.workOrderNumber ? ` (Work Order: ${res.workOrderNumber})` : "";
+      const toastMsg = res?.message
+        ? (res?.workOrderNumber && !res.message.includes(res.workOrderNumber) ? `${res.message}${woSuffix}` : res.message)
+        : `EMERGENCY ALERT ${ticketLabel}: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${hazardType}".${woSuffix}`;
+      addToast(toastMsg, "danger");
       setIsEmergencyModalOpen(false);
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || "Failed to dispatch emergency alert.", "error");

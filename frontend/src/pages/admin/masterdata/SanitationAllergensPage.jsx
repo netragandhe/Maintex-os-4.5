@@ -177,7 +177,7 @@ export function SanitationAllergensPage() {
     try {
       const created = await addAllergenRule({
         ...newAllergen,
-        skuCode: selSku ? (selSku.skuCode || selSku.code) : "SKU-5001"
+        skuCode: selSku ? (selSku.skuCode || selSku.code) : "—"
       });
       addToast(`Allergen rule "${created?.allergenName || newAllergen.allergenName}" registered!`, "success");
       setIsModalOpen(false);
@@ -219,7 +219,7 @@ export function SanitationAllergensPage() {
     const selSku = skus.find((s) => (s.skuId || s.id) === editingAllergen.skuId);
     const updated = {
       ...editingAllergen,
-      skuCode: selSku ? (selSku.skuCode || selSku.code) : editingAllergen.skuCode || "SKU-5001"
+      skuCode: selSku ? (selSku.skuCode || selSku.code) : editingAllergen.skuCode || "—"
     };
     try {
       await updateAllergenRule(editingAllergen.id || editingAllergen.allergenId || editingAllergen.ruleId, updated);

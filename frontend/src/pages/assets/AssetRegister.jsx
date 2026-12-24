@@ -35,10 +35,10 @@ export function AssetRegister() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
-    type: "Packaging & Bottling",
+    type: "Processing & Packaging",
     plant: "Plant 1 - North Facility",
     department: "Packaging",
-    line: "Line 1 (Aseptic Bottling)",
+    line: "",
     location: "Bay 4 - Zone A",
     criticality: "High",
     manufacturer: "",
@@ -72,10 +72,10 @@ export function AssetRegister() {
     setIsAddModalOpen(false);
     setFormData({
       name: "",
-      type: "Packaging & Bottling",
+      type: "Processing & Packaging",
       plant: "Plant 1 - North Facility",
       department: "Packaging",
-      line: "Line 1 (Aseptic Bottling)",
+      line: "",
       location: "Bay 4 - Zone A",
       criticality: "High",
       manufacturer: "",
@@ -458,7 +458,7 @@ export function AssetRegister() {
                     onChange={(e) => setFormData({ ...formData, type: e.target.value })}
                     style={{ backgroundColor: "#FFFFFF" }}
                   >
-                    <option value="Packaging & Bottling">Packaging & Bottling</option>
+                    <option value="Processing & Packaging">Processing &amp; Packaging</option>
                     <option value="Processing & Mixing">Processing & Mixing</option>
                     <option value="Thermal Processing">Thermal Processing</option>
                     <option value="Utilities & Facilities">Utilities & Facilities</option>
@@ -517,7 +517,7 @@ export function AssetRegister() {
                   <label className="form-label">Production Line</label>
                   <input
                     type="text"
-                    placeholder="e.g. Line 1 (Aseptic Bottling)"
+                    placeholder="e.g. Line 1 (Vacuum Packaging)"
                     value={formData.line}
                     onChange={(e) => setFormData({ ...formData, line: e.target.value })}
                     className="form-input"

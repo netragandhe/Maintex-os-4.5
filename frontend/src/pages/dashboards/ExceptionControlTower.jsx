@@ -594,6 +594,30 @@ export function ExceptionControlTower() {
                 <span style={{ color: "var(--text-muted)" }}>Priority Level:</span>
                 <span style={{ fontWeight: 600, color: "#F59E0B" }}>{activeDrawerException.escalationLevel}</span>
               </div>
+              {activeDrawerException.workOrderNumber && (
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-subtle)" , flexWrap: "wrap", gap: "10px" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Linked Work Order:</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(`/maintenance/work-orders/${activeDrawerException.workOrderId || activeDrawerException.workOrderNumber}`);
+                      setActiveDrawerException(null);
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      cursor: "pointer",
+                      fontWeight: 700,
+                      fontFamily: "var(--font-mono)",
+                      color: "#38BDF8",
+                      textDecoration: "underline"
+                    }}
+                  >
+                    {activeDrawerException.workOrderNumber}
+                  </button>
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-subtle)" , flexWrap: "wrap", gap: "10px" }}>
                 <span style={{ color: "var(--text-muted)" }}>Reported At:</span>
                 <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>
@@ -788,7 +812,7 @@ export function ExceptionControlTower() {
             <input
               type="text"
               className="form-input"
-              placeholder="e.g. N & N Mixer 450 EF / PO-2026-001"
+              placeholder="e.g. N & N Mixer 450 EF or Order #"
               value={newAssetOrOrder}
               onChange={(e) => setNewAssetOrOrder(e.target.value)}
             />

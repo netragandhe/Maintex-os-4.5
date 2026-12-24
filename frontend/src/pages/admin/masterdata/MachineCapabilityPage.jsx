@@ -1250,16 +1250,16 @@ export function MachineCapabilityPage() {
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>Active Production Telemetry</div>
                   <div style={{ border: "1px solid var(--border-subtle)", borderRadius: "8px", padding: "14px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
-                      <span>Current Speed / Throughput:</span>
-                      <strong>38,400 Bottles / Hour (96.2% Rated Speed)</strong>
+                      <span>Rated Speed / Throughput:</span>
+                      <strong>{selectedMachine?.ratedSpeed || selectedMachine?.maxSpeed || "—"}</strong>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Running Product:</span>
-                      <strong>SKU-5001 (500ml Sparkling Citrus Soda)</strong>
+                      <strong>{selectedMachine?.currentSku || selectedMachine?.activeProduct || "—"}</strong>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Shift Availability:</span>
-                      <strong style={{ color: "#059669" }}>99.1% (35.8 hrs MTBF)</strong>
+                      <strong style={{ color: "#059669" }}>{selectedMachine?.availability || "—"}</strong>
                     </div>
                   </div>
                 </div>

@@ -23,6 +23,7 @@ import { StatCard } from "../../components/common/StatCard";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { Modal } from "../../components/common/Modal";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 import { useApp } from "../../context/AppContext";
 import { dashboardService } from "../../services/dashboardService";
 
@@ -39,9 +40,16 @@ function SectionHeading({ eyebrow, title, description }) {
 export function SupervisorDashboard() {
   const navigate = useNavigate();
   const { addToast, selectedPlant } = useApp();
+  const { shifts, currentShift, shiftsLoaded } = usePlantShifts(selectedPlant?.id);
 
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
-  const [shiftName, setShiftName] = useState("Shift A (Day - 06:00 to 14:00)");
+  const [shiftName, setShiftName] = useState("");
+
+  useEffect(() => {
+    if (shiftsLoaded && shifts.length > 0) {
+      setShiftName((prev) => prev || currentShift?.label || shifts[0].label);
+    }
+  }, [shiftsLoaded, shifts, currentShift]);
   const [authorizingShift, setAuthorizingShift] = useState(false);
   const [loadError, setLoadError] = useState("");
 
@@ -464,9 +472,13 @@ export function SupervisorDashboard() {
               onChange={(e) => setShiftName(e.target.value)}
               className="input-field"
             >
-              <option value="Shift A (Day - 06:00 to 14:00)">Shift A (Day - 06:00 to 14:00)</option>
-              <option value="Shift B (Evening - 14:00 to 22:00)">Shift B (Evening - 14:00 to 22:00)</option>
-              <option value="Shift C (Night - 22:00 to 06:00)">Shift C (Night - 22:00 to 06:00)</option>
+              {shifts.length === 0 ? (
+                <option value="">No shifts configured — add them in Admin &gt; Shifts</option>
+              ) : (
+                shifts.map((s) => (
+                  <option key={s.id || s.name} value={s.label}>{s.label}</option>
+                ))
+              )}
             </select>
           </div>
           <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", fontSize: "12px", color: "var(--text-secondary)" }}>

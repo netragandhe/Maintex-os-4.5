@@ -1724,23 +1724,23 @@ export class DashboardsService {
   private getDynamicStepsForSKU(toSkuName: string, category: string = ""): any[] {
     const text = (toSkuName + " " + category).toLowerCase();
 
-    // 1. Can / Packaging / Size Changeover
-    if (text.includes("can") || text.includes("pkg") || text.includes("slimline") || text.includes("packaging")) {
+    // 1. Packaging / Size Changeover
+    if (text.includes("pkg") || text.includes("pack") || text.includes("vacuum") || text.includes("packaging")) {
       return [
-        { id: "CO-1", name: "Mechanical Guide Plate & Infeed Starwheel Swap", duration: "20 min", completed: false },
-        { id: "CO-2", name: "Stock Cap Chute & Barcode Reader Alignment", duration: "10 min", completed: false },
-        { id: "CO-3", name: "Capper & Filler Head Height Adjustment", duration: "15 min", completed: false },
-        { id: "CO-4", name: "Pre-Run Can Jam & Sensor Calibration Test", duration: "5 min", completed: false },
+        { id: "CO-1", name: "Mechanical Guide Plate & Forming Die Swap", duration: "20 min", completed: false },
+        { id: "CO-2", name: "Film / Label Feed & Barcode Reader Alignment", duration: "10 min", completed: false },
+        { id: "CO-3", name: "Sealer Head Height & Vacuum Calibration", duration: "15 min", completed: false },
+        { id: "CO-4", name: "Pre-Run Seal Integrity & Sensor Calibration Test", duration: "5 min", completed: false },
       ];
     }
 
-    // 2. Liquid / Juice / Soda Recipe Flush Changeover
-    if (text.includes("juice") || text.includes("soda") || text.includes("brix") || text.includes("concentrate") || text.includes("beverage")) {
+    // 2. Formulation / Processing Recipe Changeover
+    if (text.includes("marinat") || text.includes("season") || text.includes("blend") || text.includes("smoke") || text.includes("sausage") || text.includes("cure")) {
       return [
-        { id: "CO-1", name: "Automated Hot CIP Chemical Flush & Nozzles Sanitation", duration: "25 min", completed: false },
-        { id: "CO-2", name: "Line Purge & Residual Product Draining", duration: "10 min", completed: false },
-        { id: "CO-3", name: "Brix Scale, pH & Dosing Meter Calibration", duration: "15 min", completed: false },
-        { id: "CO-4", name: "Pre-op Quality Lab Sample Clearance & Sign-off", duration: "10 min", completed: false },
+        { id: "CO-1", name: "Automated Hot CIP Chemical Flush & Nozzle Sanitation", duration: "25 min", completed: false },
+        { id: "CO-2", name: "Hopper / Line Purge & Residual Product Clearing", duration: "10 min", completed: false },
+        { id: "CO-3", name: "Dosing Scale, Temperature & Metal Detector Calibration", duration: "15 min", completed: false },
+        { id: "CO-4", name: "Pre-op Quality Lab Swab Clearance & Sign-off", duration: "10 min", completed: false },
       ];
     }
 
@@ -2727,7 +2727,7 @@ export class DashboardsService {
           currentSpeedBPM: 0,
           targetSpeedBPM: targetSpeed,
           hoursLeft: 3.5,
-          unit: order.uom || "Bottles"
+          unit: order.uom || "Units"
         };
       }
     } catch (e: any) {
@@ -2742,7 +2742,7 @@ export class DashboardsService {
       currentSpeedBPM: 0,
       targetSpeedBPM: 0,
       hoursLeft: 0,
-      unit: "Bottles"
+      unit: "Units"
     };
   }
 
@@ -2941,24 +2941,41 @@ export class DashboardsService {
   async getEscalations(tenantId: string) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
     try {
-      const rows = await db
-        .select()
-        .from(pmExceptions)
-        .where(eq(pmExceptions.tenantId, validTenant))
-        .orderBy(desc(pmExceptions.createdAt));
+      const res = await pool.query(
+        `SELECT pe.id,
+                pe.severity,
+                pe.title,
+                pe.owner,
+                pe.impact_description AS "details",
+                pe.category,
+                pe.stage,
+                pe.status,
+                pe.resolved_at AS "resolvedAt",
+                pe.created_at AS "createdAt",
+                pe.work_order_id AS "workOrderId",
+                wo.wo_number AS "workOrderNumber"
+         FROM public.pm_exceptions pe
+         LEFT JOIN public.work_orders wo
+           ON wo.id = pe.work_order_id AND wo.tenant_id = pe.tenant_id
+         WHERE pe.tenant_id = $1::uuid
+         ORDER BY pe.created_at DESC`,
+        [validTenant]
+      );
 
-      if (rows && rows.length > 0) {
-        return rows.map(r => ({
+      if (res.rows && res.rows.length > 0) {
+        return res.rows.map(r => ({
           id: r.id,
           severity: r.severity || "P1",
           title: r.title,
           owner: r.owner || "Unassigned",
-          details: r.impactDescription,
+          details: r.details,
           category: r.category,
           stage: r.stage || "PACKAGING",
           status: r.status || "Active",
           resolvedAt: r.resolvedAt,
-          createdAt: r.createdAt
+          createdAt: r.createdAt,
+          workOrderId: r.workOrderId || null,
+          workOrderNumber: r.workOrderNumber || null,
         }));
       }
     } catch (e: any) {
@@ -5029,7 +5046,10 @@ export class DashboardsService {
 
   async parseBarcode(tenantId: string, payload: { code: string; type?: string }) {
     const validTenant = requireTenantId(tenantId);
-    const code = (payload.code || "LOT-ORG-442").trim();
+    const code = String(payload.code || "").trim();
+    if (!code) {
+      throw new ValidationError("Barcode or lot code is required.");
+    }
 
     try {
       // 1. Search in public.inventory_lots
@@ -5207,8 +5227,13 @@ export class DashboardsService {
     const description = payload.description || "No description provided";
     const issueStage = issueType.toLowerCase().includes("safety") ? "SAFETY" : "PACKAGING";
     const ticketId = `EX-2026-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const shouldCreateWorkOrder =
+      severity === "P1" && /mechanical|breakdown|equipment/i.test(issueType);
 
-    // Single source of truth: write pm_exceptions + digital_signatures atomically in one transaction.
+    let createdWorkOrderId: string | null = null;
+    let createdWorkOrderNumber: string | null = null;
+
+    // Single source of truth: write work_orders (when P1 mechanical/equipment breakdown), pm_exceptions + digital_signatures atomically in one transaction.
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -5221,9 +5246,40 @@ export class DashboardsService {
         throw new UnauthorizedError("Authenticated user does not belong to this organization.");
       }
 
+      if (shouldCreateWorkOrder) {
+        let resolvedAssetId: string | null = null;
+        let assetLabel = assetRef;
+        if (assetRef && assetRef.toUpperCase() !== "PLANT-WIDE") {
+          const assetRes = isValidUuid(assetRef)
+            ? await client.query(
+                `SELECT id, name, asset_code FROM public.assets WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+                [assetRef, validTenant]
+              )
+            : await client.query(
+                `SELECT id, name, asset_code FROM public.assets WHERE (asset_code = $1 OR name = $1) AND tenant_id = $2::uuid LIMIT 1`,
+                [assetRef, validTenant]
+              );
+          if (assetRes.rows[0]) {
+            resolvedAssetId = assetRes.rows[0].id;
+            assetLabel = assetRes.rows[0].name || assetRes.rows[0].asset_code || assetRef;
+          }
+        }
+
+        createdWorkOrderNumber = `WO-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+        const woTitle = `${issueType}: ${assetLabel}`.slice(0, 255);
+        const woDescription = `[Ticket: ${ticketId}] ${description}`;
+        const woRes = await client.query(
+          `INSERT INTO public.work_orders (tenant_id, plant_id, wo_number, asset_id, title, description, type, priority, status, reported_by, created_at, updated_at)
+           VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, 'EMERGENCY_BREAKDOWN', 'P1_CRITICAL', 'OPEN', $7::uuid, NOW(), NOW())
+           RETURNING id`,
+          [validTenant, validPlant, createdWorkOrderNumber, resolvedAssetId, woTitle, woDescription, actorUserId]
+        );
+        createdWorkOrderId = woRes.rows[0]?.id || null;
+      }
+
       await client.query(
-        `INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, created_at, updated_at)
-         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, 'Unassigned', $9, 'Active', $10, NOW(), NOW())`,
+        `INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, work_order_id, created_at, updated_at)
+         VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, 'Unassigned', $9, 'Active', $10, $11::uuid, NOW(), NOW())`,
         [
           ticketId,
           validTenant,
@@ -5239,6 +5295,7 @@ export class DashboardsService {
           description,
           severity === "P1" ? "L1 - Immediate Dispatch" : "L1 - Shift Supervisor",
           issueStage,
+          createdWorkOrderId,
         ]
       );
 
@@ -5262,7 +5319,7 @@ export class DashboardsService {
         tenantId: validTenant,
         plantId: validPlant,
         title: `Issue Reported: ${issueType}`,
-        message: `${description} (${assetRef}) [${ticketId}]`,
+        message: `${description} (${assetRef}) [${ticketId}]${createdWorkOrderNumber ? ` [WO: ${createdWorkOrderNumber}]` : ""}`,
         category: "system",
         severity,
         linkUrl: "/operator/report-issue"
@@ -5274,11 +5331,15 @@ export class DashboardsService {
     return {
       id: ticketId,
       ticketId,
+      workOrderId: createdWorkOrderId,
+      workOrderNumber: createdWorkOrderNumber,
       severity,
       status: "Active",
       stage: issueStage,
       signedByUserId: actorUserId,
-      message: `Critical ${severity} Exception Ticket #${ticketId} logged successfully.`
+      message: createdWorkOrderNumber
+        ? `Critical ${severity} Exception Ticket #${ticketId} logged with Work Order ${createdWorkOrderNumber}.`
+        : `Critical ${severity} Exception Ticket #${ticketId} logged successfully.`
     };
   }
 
@@ -5297,8 +5358,10 @@ export class DashboardsService {
 
     const hazardType = payload.hazardType || "Safety Hazard";
     const ticketId = `EX-EMG-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const woNumber = `WO-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    let createdWorkOrderId: string | null = null;
 
-    // Single source of truth: write pm_exceptions + digital_signatures atomically in one transaction.
+    // Single source of truth: write work_orders, pm_exceptions + digital_signatures atomically in one transaction.
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -5311,10 +5374,20 @@ export class DashboardsService {
         throw new UnauthorizedError("Authenticated user does not belong to this organization.");
       }
 
+      const woTitle = `${hazardType}: PLANT-WIDE`.slice(0, 255);
+      const woDescription = `[Ticket: ${ticketId}] Priority P1 Emergency Maintenance Broadcast Dispatched - ${hazardType}`;
+      const woRes = await client.query(
+        `INSERT INTO public.work_orders (tenant_id, plant_id, wo_number, asset_id, title, description, type, priority, status, reported_by, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, $3, NULL, $4, $5, 'EMERGENCY_BREAKDOWN', 'P1_CRITICAL', 'OPEN', $6::uuid, NOW(), NOW())
+         RETURNING id`,
+        [validTenant, validPlant, woNumber, woTitle, woDescription, actorUserId]
+      );
+      createdWorkOrderId = woRes.rows[0]?.id || null;
+
       await client.query(
-        `INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, created_at, updated_at)
-         VALUES ($1, $2::uuid, $3, $4, 'P1', 'Safety Hazard', 'PLANT-WIDE', 'Priority P1 Emergency Maintenance Broadcast Dispatched', 'On-Call Maintenance Tech', 'L1 - Immediate Dispatch', 'Active', 'SAFETY', NOW(), NOW())`,
-        [ticketId, validTenant, validPlant, `EMERGENCY: ${hazardType}`]
+        `INSERT INTO public.pm_exceptions (id, tenant_id, plant_id, title, severity, category, asset_or_order, impact_description, owner, escalation_level, status, stage, work_order_id, created_at, updated_at)
+         VALUES ($1, $2::uuid, $3, $4, 'P1', 'Safety Hazard', 'PLANT-WIDE', 'Priority P1 Emergency Maintenance Broadcast Dispatched', 'On-Call Maintenance Tech', 'L1 - Immediate Dispatch', 'Active', 'SAFETY', $5::uuid, NOW(), NOW())`,
+        [ticketId, validTenant, validPlant, `EMERGENCY: ${hazardType}`, createdWorkOrderId]
       );
 
       await client.query(
@@ -5337,7 +5410,7 @@ export class DashboardsService {
         tenantId: validTenant,
         plantId: validPlant,
         title: `EMERGENCY: ${hazardType}`,
-        message: `Priority P1 Emergency Maintenance Broadcast Dispatched [${ticketId}]`,
+        message: `Priority P1 Emergency Maintenance Broadcast Dispatched [${ticketId}] [WO: ${woNumber}]`,
         category: "system",
         severity: "CRITICAL",
         linkUrl: "/operator/report-issue"
@@ -5349,12 +5422,14 @@ export class DashboardsService {
     return {
       id: ticketId,
       ticketId,
+      workOrderId: createdWorkOrderId,
+      workOrderNumber: woNumber,
       severity: "P1",
       status: "Active",
       stage: "SAFETY",
       signedByUserId: actorUserId,
       hazardType,
-      message: `EMERGENCY ALERT [${ticketId}]: Pager broadcast dispatched to Maintenance Tech Lead & Safety Officer for "${hazardType}".`
+      message: `EMERGENCY ALERT [${ticketId}]: Pager broadcast dispatched & Work Order ${woNumber} created for "${hazardType}".`
     };
   }
 
@@ -6732,7 +6807,7 @@ export class DashboardsService {
         id: l.id,
         hour: l.hourWindow,
         shift: l.shiftCode,
-        line: "Line 1 — Bottling",
+        line: "Line 1 — Packaging",
         department: "Packaging",
         plannedHB: l.targetUnits,
         actualHB: l.actualUnits,
@@ -6754,7 +6829,7 @@ export class DashboardsService {
           id: "HB-LIVE",
           hour: h1,
           shift: staffList[0]?.shiftCode || "Shift A (Day)",
-          line: (staffList[0]?.certifications as any)?.activeStation || "Line 1 — Bottling",
+          line: (staffList[0]?.certifications as any)?.activeStation || "Line 1 — Packaging",
           department: (staffList[0]?.certifications as any)?.department || "Packaging",
           plannedHB: plannedCount,
           actualHB: activeCount,
@@ -7301,7 +7376,7 @@ export class DashboardsService {
         shiftName: sh.name,
         shiftTiming: `${sh.start_time || '06:00'} - ${sh.end_time || '14:30'}`,
         date: today,
-        line: sh.line || "Line 1 — High-Speed Bottling",
+        line: sh.line || "Line 1 — Packaging",
         supervisor: sh.supervisor || "Operations Supervisor",
         operators: Array.isArray(sh.operators) ? sh.operators : [],
         plannedHeadcount: sh.planned_headcount || 1,
@@ -7323,7 +7398,7 @@ export class DashboardsService {
     const startTime = timingParts[0] || "06:00";
     const endTime = timingParts[1] || "14:30";
     const code = `SHIFT_${Date.now().toString().slice(-4)}`;
-    const line = payload.line || "Line 1 — High-Speed Bottling";
+    const line = payload.line || "Line 1 — Packaging";
     const supervisor = payload.supervisor || "Operations Supervisor";
     const plannedHeadcount = Number(payload.plannedHeadcount) || 1;
     const actualHeadcount = Number(payload.actualHeadcount) || 1;
