@@ -90,11 +90,20 @@ export class ExecutiveService {
     return plantId;
   }
 
-  private async writeAudit(tenantId: string, userId: string | undefined, action: string, entityType: string, entityId: string | null, values: any) {
+  private async writeAudit(tenantId: string, userId: string | undefined, action: string, entityType: string, entityId: string | null | undefined, values: any) {
+    const rawId =
+      (entityId !== null && entityId !== undefined ? String(entityId).trim() : "") ||
+      (values?.plantId && values.plantId !== "ALL" ? String(values.plantId).trim() : "") ||
+      (values?.riskCode ? String(values.riskCode).trim() : "") ||
+      (values?.projectId ? String(values.projectId).trim() : "") ||
+      (values?.eventId ? String(values.eventId).trim() : "") ||
+      (tenantId ? String(tenantId).trim() : "") ||
+      "ALL";
+    const safeEntityId = rawId.slice(0, 255);
     const rows = await q(
       `INSERT INTO audit_logs (tenant_id, user_id, action, entity_type, entity_id, new_values)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`,
-      [tenantId, userId && isValidUuid(userId) ? userId : null, action, entityType, entityId && isValidUuid(entityId) ? entityId : null, JSON.stringify(values ?? {})]
+      [tenantId, userId && isValidUuid(userId) ? userId : null, action, entityType, safeEntityId, JSON.stringify(values ?? {})]
     );
     return rows[0];
   }
@@ -683,7 +692,7 @@ export class ExecutiveService {
   async syncDashboardData(tenantId: string, _input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const summary = await this.getDashboardSummary(tId);
-    await this.writeAudit(tId, userId, "EXECUTIVE_DASHBOARD_REFRESH", "executive_dashboard", null, { attainment: summary.productionAttainment });
+    await this.writeAudit(tId, userId, "EXECUTIVE_DASHBOARD_REFRESH", "executive_dashboard", tId, { attainment: summary.productionAttainment });
     return {
       success: true,
       syncedAt: summary.lastSyncedAt,
@@ -695,7 +704,7 @@ export class ExecutiveService {
   async exportBoardReport(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const summary = await this.getDashboardSummary(tId, input?.plantId);
-    const audit = await this.writeAudit(tId, userId, "EXECUTIVE_BOARD_REPORT_EXPORT", "executive_dashboard", null, { plantId: input?.plantId || "ALL" });
+    const audit = await this.writeAudit(tId, userId, "EXECUTIVE_BOARD_REPORT_EXPORT", "executive_dashboard", input?.plantId && input.plantId !== "ALL" ? String(input.plantId) : tId, { plantId: input?.plantId || "ALL" });
     return {
       success: true,
       reportId: audit?.id,
@@ -887,7 +896,7 @@ export class ExecutiveService {
     const tId = requireTenantId(tenantId);
     const v = await this.varianceSummary(tId);
     const over = [v.materialVar, v.labourVar].filter((x) => x !== null && (x as number) > 0).length;
-    const audit = await this.writeAudit(tId, userId, "COST_VARIANCE_VALIDATED", "cost_variance", null, {
+    const audit = await this.writeAudit(tId, userId, "COST_VARIANCE_VALIDATED", "cost_variance", tId, {
       totalVariance: v.netVar, materialVariance: v.materialVar, labourVariance: v.labourVar, batches: v.mtd.count,
     });
     return {
@@ -939,7 +948,7 @@ export class ExecutiveService {
     const adj = Number(input?.adjustmentPct);
     if (!Number.isFinite(adj)) throw new ValidationError("Rate adjustment percentage must be a number.");
     // Standard costs are master data; the executive records the agreed contract change for master-data owners.
-    const audit = await this.writeAudit(tId, userId, "CONTRACT_RATE_CHANGE_RECORDED", "material_contract", null, {
+    const audit = await this.writeAudit(tId, userId, "CONTRACT_RATE_CHANGE_RECORDED", "material_contract", tId, {
       vendor: input?.vendor || null,
       model: input?.model || null,
       adjustmentPct: adj,
@@ -984,7 +993,7 @@ export class ExecutiveService {
   async auditLabourAllocation(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const labour = await this.getLabourCosts(tId);
-    const audit = await this.writeAudit(tId, userId, "LABOUR_COST_AUDIT", "labour_cost", null, { ...labour, notes: input?.notes || null });
+    const audit = await this.writeAudit(tId, userId, "LABOUR_COST_AUDIT", "labour_cost", tId, { ...labour, notes: input?.notes || null });
     return { success: true, auditedAt: audit?.created_at, reportId: audit?.id, result: labour, message: "Labour cost audit recorded." };
   }
 
@@ -1014,7 +1023,7 @@ export class ExecutiveService {
   async auditMachineEfficiency(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const machine = await this.getMachineCosts(tId);
-    const audit = await this.writeAudit(tId, userId, "MACHINE_COST_AUDIT", "machine_cost", null, { ...machine, notes: input?.notes || null });
+    const audit = await this.writeAudit(tId, userId, "MACHINE_COST_AUDIT", "machine_cost", tId, { ...machine, notes: input?.notes || null });
     return { success: true, auditedAt: audit?.created_at, reportId: audit?.id, result: machine, message: "Machine cost audit recorded." };
   }
 
@@ -1090,7 +1099,7 @@ export class ExecutiveService {
     const events = await this.scrapEvents(tId);
     const event = events.find((e) => e.id === input?.eventId);
     if (!event) throw new NotFoundError(`Scrap/rework event '${input?.eventId || ""}' not found for this company`);
-    const audit = await this.writeAudit(tId, userId, "SCRAP_EVENT_AUDITED", "scrap_event", null, { eventId: event.id, batch: event.batch, notes: input?.notes || input?.comments || null });
+    const audit = await this.writeAudit(tId, userId, "SCRAP_EVENT_AUDITED", "scrap_event", String(event.id), { eventId: event.id, batch: event.batch, notes: input?.notes || input?.comments || null });
     const refreshed = await this.scrapEvents(tId);
     return {
       success: true,
@@ -1141,7 +1150,7 @@ export class ExecutiveService {
       `UPDATE ci_projects SET benefit_status = 'Verified & Locked', locked_by = $2, locked_at = NOW() WHERE id = $1 AND tenant_id = $3::uuid`,
       [project.id, userId && isValidUuid(userId) ? userId : null, tId]
     );
-    await this.writeAudit(tId, userId, "CI_SAVINGS_VERIFIED", "ci_project", null, { projectId: project.id, realized: num(project.realized_savings_ytd) });
+    await this.writeAudit(tId, userId, "CI_SAVINGS_VERIFIED", "ci_project", String(project.id), { projectId: project.id, realized: num(project.realized_savings_ytd) });
     const refreshed = await this.getCiSavings(tId);
     return { success: true, projectId: project.id, verifiedAt: new Date().toISOString(), projects: refreshed.projects, message: `Savings verified for ${project.name}.` };
   }
@@ -1205,7 +1214,7 @@ export class ExecutiveService {
   async simulateBusinessTrends(tenantId: string, _input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const trends = await this.getBusinessTrends(tId);
-    await this.writeAudit(tId, userId, "BUSINESS_TRENDS_RECALCULATED", "business_trends", null, {});
+    await this.writeAudit(tId, userId, "BUSINESS_TRENDS_RECALCULATED", "business_trends", tId, {});
     return {
       success: true,
       simulatedAt: new Date().toISOString(),
@@ -1255,7 +1264,7 @@ export class ExecutiveService {
   async syncCustomerDemand(tenantId: string, _input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const demand = await this.getCustomerDemand(tId);
-    await this.writeAudit(tId, userId, "CUSTOMER_DEMAND_REFRESH", "customer_orders", null, { openOrders: demand.backlog.length });
+    await this.writeAudit(tId, userId, "CUSTOMER_DEMAND_REFRESH", "customer_orders", tId, { openOrders: demand.backlog.length });
     return {
       success: true,
       syncedAt: new Date().toISOString(),
@@ -1361,7 +1370,7 @@ export class ExecutiveService {
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING risk_code, title, probability, impact, owner, status`,
       [tId, code, title, prob, impact, input?.owner || null, userId && isValidUuid(userId) ? userId : null]
     );
-    await this.writeAudit(tId, userId, "EXECUTIVE_RISK_LOGGED", "executive_risk", null, { riskCode: code, title });
+    await this.writeAudit(tId, userId, "EXECUTIVE_RISK_LOGGED", "executive_risk", code, { riskCode: code, title });
     const risk = { id: row.risk_code, title: row.title, prob: row.probability, impact: row.impact, owner: row.owner || "", status: row.status, source: "LOGGED" };
     return { success: true, risk, message: `Risk ${code} logged.` };
   }
@@ -1383,7 +1392,7 @@ export class ExecutiveService {
       [tId, riskId, action, input?.targetDate || null, userId && isValidUuid(userId) ? userId : null]
     );
     if (!rows.length) throw new NotFoundError(`Risk '${riskId}' not found for this company`);
-    await this.writeAudit(tId, userId, "EXECUTIVE_RISK_MITIGATION", "executive_risk", null, { riskCode: riskId, action, auditor: input?.auditor || null, department: input?.department || null });
+    await this.writeAudit(tId, userId, "EXECUTIVE_RISK_MITIGATION", "executive_risk", riskId, { riskCode: riskId, action, auditor: input?.auditor || null, department: input?.department || null });
     return { success: true, riskId, status: "Mitigating", actionTaken: action, message: `Mitigation recorded for ${riskId}.` };
   }
 
@@ -1413,7 +1422,7 @@ export class ExecutiveService {
     if (!project) throw new NotFoundError(`Opportunity '${input.opportunityId}' not found for this company`);
     if (String(project.status || "").toUpperCase() === "COMPLETED") throw new ValidationError("This project is already completed.");
     await pool.query(`UPDATE ci_projects SET status = 'Approved' WHERE id = $1 AND tenant_id = $2::uuid`, [project.id, tId]);
-    await this.writeAudit(tId, userId, "CI_OPPORTUNITY_APPROVED", "ci_project", null, { projectId: project.id, name: project.name });
+    await this.writeAudit(tId, userId, "CI_OPPORTUNITY_APPROVED", "ci_project", String(project.id), { projectId: project.id, name: project.name });
     return { success: true, opportunityId: project.id, approvedAt: new Date().toISOString(), message: `Approved ${project.name}.` };
   }
 
@@ -1441,7 +1450,7 @@ export class ExecutiveService {
   async generateAiBriefing(tenantId: string, _input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const briefingText = await this.buildBriefing(tId);
-    await this.writeAudit(tId, userId, "EXECUTIVE_BRIEFING_GENERATED", "executive_briefing", null, {});
+    await this.writeAudit(tId, userId, "EXECUTIVE_BRIEFING_GENERATED", "executive_briefing", tId, {});
     return { success: true, generatedAt: new Date().toISOString(), briefingText, message: "Briefing regenerated from live data." };
   }
 
@@ -1472,7 +1481,7 @@ export class ExecutiveService {
   async exportReport(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
     const data = await this.getDashboardSummary(tId, input?.plantId);
-    const audit = await this.writeAudit(tId, userId, "EXECUTIVE_REPORT_EXPORT", "executive_report", null, {
+    const audit = await this.writeAudit(tId, userId, "EXECUTIVE_REPORT_EXPORT", "executive_report", tId, {
       reportId: input?.reportId || null,
       facilityScope: input?.facilityScope || null,
       reportingPeriod: input?.reportingPeriod || null,

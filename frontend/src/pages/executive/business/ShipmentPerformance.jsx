@@ -1,35 +1,47 @@
-import React, { useState } from "react";
-import { Truck, Send, MapPin, CheckCircle2 } from "lucide-react";
+import React, { useState, useEffect, useCallback } from "react";
+import { Truck, MapPin, RefreshCw } from "lucide-react";
 import { Card } from "../../../components/common/Card";
 import { StatCard } from "../../../components/common/StatCard";
 import { Button } from "../../../components/common/Button";
-import { Modal } from "../../../components/common/Modal";
 import { Badge } from "../../../components/common/Badge";
 import { useApp } from "../../../context/AppContext";
+import executiveService from "../../../services/executiveService";
+
+const fmt = (v) => (!v || v === "N/A" ? "—" : v);
 
 export function ShipmentPerformance() {
   const { addToast } = useApp();
-  const [isRoutingModalOpen, setIsRoutingModalOpen] = useState(false);
-  const [optimizing, setOptimizing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState({
+    onTimeDispatches: "—",
+    delayedShipments: 0,
+    carrierAttainment: "—",
+    shipments: [],
+  });
 
-  const carriers = [
-    { carrier: "FedEx Freight", route: "Austin → Chicago East RDC", shipments: 8, onTime: "98.8%", status: "Optimal" },
-    { carrier: "DHL Express", route: "Austin → Boston Logistics Hub", shipments: 4, onTime: "99.1%", status: "Optimal" },
-    { carrier: "Schneider Logistics", route: "Chicago → regional retailers", shipments: 6, onTime: "96.5%", status: "Warning" }
-  ];
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await executiveService.getShipmentPerformance();
+      const payload = res?.data || res;
+      if (payload) {
+        setData({
+          onTimeDispatches: fmt(payload.onTimeDispatches),
+          delayedShipments: Number(payload.delayedShipments || 0),
+          carrierAttainment: fmt(payload.carrierAttainment),
+          shipments: Array.isArray(payload.shipments) ? payload.shipments : [],
+        });
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to load shipment performance.", "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [addToast]);
 
-  const handleOptimize = () => {
-    setIsRoutingModalOpen(true);
-  };
-
-  const handleConfirmOptimize = () => {
-    setOptimizing(true);
-    setTimeout(() => {
-      setOptimizing(false);
-      addToast("Carrier dispatch priority routing optimized. Schneider Logistics re-routed for improved on-time performance.", "success");
-      setIsRoutingModalOpen(false);
-    }, 1200);
-  };
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", width: "100%" }}>
@@ -37,67 +49,45 @@ export function ShipmentPerformance() {
         <h1 style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary)" }}>
           Shipment Performance
         </h1>
-        <Button variant="secondary" icon={Truck} onClick={handleOptimize}>
-          Optimize Carrier Routing
+        <Button variant="secondary" icon={RefreshCw} onClick={loadData} disabled={loading}>
+          {loading ? "Refreshing..." : "Refresh"}
         </Button>
       </div>
 
       <div className="grid-3">
-        <StatCard title="Active Carriers" value="5 Logistics Partners" description="All contract levels green" icon={Truck} color="#0284C7" />
-        <StatCard title="Carrier On-Time Score" value="98.5%" description="Target SLA: 98.0%" icon={Truck} color="#059669" />
-        <StatCard title="Dispatched Today" value="12,400 Cases" description="Across 14 shipments" icon={Truck} color="#7C3AED" />
+        <StatCard title="On-Time Dispatches" value={data.onTimeDispatches} description="Based on requested delivery date" icon={Truck} color="#0284C7" />
+        <StatCard title="Carrier On-Time Score" value={data.carrierAttainment} description="Dispatched shipments attainment" icon={Truck} color="#059669" />
+        <StatCard title="Delayed / Overdue" value={data.shipments.length > 0 ? String(data.delayedShipments) : "—"} description="Late or overdue open shipments" icon={Truck} color="#7C3AED" />
       </div>
 
       <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
-        <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", marginBottom: "16px", margin: "0 0 16px 0" }}>
-          Carrier Performance Ledger
+        <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", margin: "0 0 16px 0" }}>
+          Shipment & Carrier Ledger
         </h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {carriers.map((item, idx) => (
-            <div key={idx} style={{ padding: "14px 16px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
-              <div style={{ flex: 1, minWidth: "160px" }}>
-                <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", display: "block" }}>{item.carrier}</span>
-                <div style={{ display: "flex", gap: "12px", marginTop: "4px", fontSize: "12px", color: "var(--text-secondary)", flexWrap: "wrap" }}>
-                  <span><MapPin size={10} style={{ marginRight: 2 }} />{item.route}</span>
-                  <span>Shipments (MTD): <strong>{item.shipments}</strong></span>
+        {loading ? (
+          <div style={{ fontSize: "13px", color: "var(--text-muted)" }}>Loading shipment records...</div>
+        ) : data.shipments.length === 0 ? (
+          <div style={{ fontSize: "13px", color: "var(--text-muted)", padding: "16px 0" }}>No data yet.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+            {data.shipments.map((item, idx) => (
+              <div key={item.id || idx} style={{ padding: "14px 16px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+                <div style={{ flex: 1, minWidth: "160px" }}>
+                  <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", display: "block" }}>{item.carrier || "Unassigned Carrier"}</span>
+                  <div style={{ display: "flex", gap: "12px", marginTop: "4px", fontSize: "12px", color: "var(--text-secondary)", flexWrap: "wrap" }}>
+                    <span style={{ fontFamily: "var(--font-mono)" }}>{item.id}</span>
+                    <span><MapPin size={10} style={{ marginRight: 2 }} />{item.destination || "—"}</span>
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <Badge variant={item.eta === "On Time" ? "emerald" : item.eta === "Late" || item.eta === "Overdue" ? "warning" : "slate"}>{item.eta || "Pending"}</Badge>
+                  <Badge variant="cyan">{item.status || "—"}</Badge>
                 </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <span style={{ fontSize: "15px", fontWeight: 800, color: item.status === "Optimal" ? "#059669" : "#D97706", fontFamily: "var(--font-mono)" }}>{item.onTime}</span>
-                <Badge variant={item.status === "Optimal" ? "emerald" : "warning"}>{item.status}</Badge>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {/* Carrier Routing Modal */}
-      <Modal
-        isOpen={isRoutingModalOpen}
-        onClose={() => setIsRoutingModalOpen(false)}
-        title="Optimize Carrier Routing"
-        subtitle="AI-driven dispatch priority rebalancing for all active carriers"
-        maxWidth="520px"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setIsRoutingModalOpen(false)}>Cancel</Button>
-            <Button variant="primary" icon={CheckCircle2} onClick={handleConfirmOptimize}>
-              {optimizing ? "Optimizing..." : "Apply Routing Optimization"}
-            </Button>
-          </>
-        }
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13px" }}>
-          <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: "6px" }}>
-            <div>Active Carriers: <strong>3 Partners</strong></div>
-            <div>Current Overall Score: <strong style={{ color: "#059669" }}>98.5%</strong></div>
-            <div style={{ color: "#D97706" }}>⚠ Schneider Logistics at <strong>96.5%</strong> — AI suggests priority reroute to FedEx on Chicago regional runs</div>
+            ))}
           </div>
-          <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: 0 }}>
-            Running this optimization will re-balance dispatch loads between carriers to maximize on-time delivery scores across all routes.
-          </p>
-        </div>
-      </Modal>
+        )}
+      </Card>
     </div>
   );
 }

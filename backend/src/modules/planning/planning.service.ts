@@ -367,7 +367,7 @@ export class PlanningService {
         finalForecast: Number(f.finalForecast || f.baselineDemand || 0),
         method: f.modelType || "Holt-Winters Seasonal",
         modelType: f.modelType || "Moving Average (4-Week)",
-        mapeAccuracy: f.mapeAccuracy ? Number(f.mapeAccuracy) : 96.5,
+        mapeAccuracy: f.mapeAccuracy !== null && f.mapeAccuracy !== undefined && f.mapeAccuracy !== "" ? Number(f.mapeAccuracy) : null,
         reason: f.reason || (Number(f.overrideQuantity || 0) > 0 ? "Retailer promotion uplift expected" : "System baseline unadjusted"),
         justification: f.reason || "",
         owner: f.owner || null,
@@ -396,7 +396,7 @@ export class PlanningService {
         overrideQuantity: override.toString(),
         finalForecast: finalVal.toString(),
         modelType: input.method || input.modelType || "Moving Average (4-Week)",
-        mapeAccuracy: "96.50",
+        mapeAccuracy: (input as any).mapeAccuracy !== undefined && (input as any).mapeAccuracy !== null && (input as any).mapeAccuracy !== "" ? String((input as any).mapeAccuracy) : null,
         owner: input.owner || null,
         reason: input.reason || input.justification || "",
         status: input.status || "Submitted",
@@ -418,7 +418,7 @@ export class PlanningService {
       finalForecast: finalVal,
       method: fc.modelType,
       modelType: fc.modelType,
-      mapeAccuracy: 96.5,
+      mapeAccuracy: fc.mapeAccuracy !== null && fc.mapeAccuracy !== undefined ? Number(fc.mapeAccuracy) : null,
       reason: fc.reason || input.reason || input.justification || "",
       justification: fc.reason || input.justification || input.reason || "",
       owner: fc.owner || input.owner || null,
@@ -534,7 +534,7 @@ export class PlanningService {
       variancePercent: varianceStr,
       modelAccuracy: accStr,
       accuracyRate: accStr,
-      otifCompliance: input.otifCompliance || "98.5%",
+      otifCompliance: input.otifCompliance || null,
       createdAt: new Date().toISOString()
     };
     mem(tenantId).demandHistory = [newRecord, ...mem(tenantId).demandHistory];
