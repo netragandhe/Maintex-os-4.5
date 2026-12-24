@@ -134,7 +134,7 @@ export function ChangeoverMatrixPage() {
     const fromSku = skus.find((s) => (s.skuId || s.id || s.skuCode || s.sku_code) === newRule.fromSkuId);
     const toSku = skus.find((s) => (s.skuId || s.id || s.skuCode || s.sku_code) === newRule.toSkuId);
 
-    const fromCode = fromSku ? (fromSku.skuCode || fromSku.sku_code || fromSku.code || fromSku.name) : (newRule.fromSkuId || "SKU-5001");
+    const fromCode = fromSku ? (fromSku.skuCode || fromSku.sku_code || fromSku.code || fromSku.name) : (newRule.fromSkuId || "—");
     const fromFam = fromSku ? (fromSku.family || fromSku.productFamily || fromSku.name || fromSku.category) : "Finished Goods";
     const toCode = toSku ? (toSku.skuCode || toSku.sku_code || toSku.code || toSku.name) : (newRule.toSkuId || "SKU-5002");
     const toFam = toSku ? (toSku.family || toSku.productFamily || toSku.name || toSku.category) : "Finished Goods";

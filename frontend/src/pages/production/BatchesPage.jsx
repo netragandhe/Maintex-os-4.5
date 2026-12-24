@@ -916,7 +916,7 @@ export function BatchesPage() {
   };
 
   const handleExportCSV = () => {
-    const headers = "Batch ID,Product Recipe,Vessel Tank,Volume (L),Brix,pH,Status\n";
+    const headers = "Batch ID,Product Recipe,Vessel / Line,Volume,Core Temp,pH,Status\n";
     const rows = filteredBatches
       .map((b) => `"${b.id}","${getProductName(b)}","${getTank(b)}",${getVolume(b)},"${b.brix || '—'}","${b.pH || '—'}","${b.qaStatus || b.status || 'Active'}"`)
       .join("\n");
@@ -1405,7 +1405,7 @@ export function BatchesPage() {
 
                   <div style={{ padding: "16px", backgroundColor: "rgba(5, 150, 105, 0.08)", borderRadius: "10px", border: "1px solid #059669", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "14px" }}>
                     <div>
-                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Bottles Filled & Sealed</span>
+                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Units Packed &amp; Sealed</span>
                       <strong style={{ fontSize: "22px", color: "#059669", fontFamily: "var(--font-mono)" }}>24,000 Units</strong>
                     </div>
                     <div>
@@ -1502,7 +1502,7 @@ export function BatchesPage() {
                 <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>Critical Quality & CCP Logs</div>
                 <div style={{ fontSize: "11px", color: "var(--text-secondary)", display: "flex", flexDirection: "column", gap: "4px" }}>
                   <div>• HTST Thermal Sensor: {selectedBatchDetails.temperature ? `${selectedBatchDetails.temperature}°C` : "Nominal"} (Pass)</div>
-                  <div>• Digital In-Line Refractometer: {selectedBatchDetails.brix ? `${selectedBatchDetails.brix}° Brix` : "Nominal"} (Pass)</div>
+                  <div>• Thermal Probe / Core Temp: {selectedBatchDetails.brix ? `${selectedBatchDetails.brix}` : "Nominal"} (Pass)</div>
                   <div>• Acidity: {selectedBatchDetails.pH ? `pH ${selectedBatchDetails.pH}` : "Nominal"} (Pass)</div>
                 </div>
               </div>

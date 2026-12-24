@@ -714,7 +714,7 @@ export function PackagingMasterPage() {
                   {viewingPkg.skuName || "Finished Good SKU"}
                 </div>
                 <div style={{ fontSize: "12px", color: "var(--text-muted)", fontFamily: "var(--font-mono)", marginTop: "2px" }}>
-                  SKU Code: {viewingPkg.skuCode || "SKU-5001"}
+                  SKU Code: {viewingPkg.skuCode || "—"}
                 </div>
               </div>
 

@@ -281,7 +281,7 @@ Also connected:
 | 5 | Planner | Demand History | Add form pre-filled with sample soda record; OTIF falls back to "98.5%" | `frontend/src/pages/planner/forecast/DemandHistory.jsx` |
 | 6 | Planner | Promotions | Falls back to sample SKU "SKU-5001 Citrus Soda" when no SKUs exist | `frontend/src/pages/planner/forecast/PromotionsUplift.jsx` |
 | 7 | Planner | Production Orders | Fallback unit "Bottles", plant "Main Bottling Plant", tank option "Tank-02 Aseptic" | `frontend/src/pages/planner/ProductionOrders.jsx` |
-| 8 | Planner | AI Assistant | Canned replies about soda/tonic lines; see section 5 | `frontend/src/pages/planner/AIPlanningAssistant.jsx` |
+| 8 | Planner | AI Assistant | Banner "Demo feature – not connected to live data" added; canned soda/tonic text removed; shows backend reply as-is (**Fixed** UI; backend AI is **Dev A**) | `frontend/src/pages/planner/AIPlanningAssistant.jsx` |
 | 9 | Line Lead | Changeover | Fixed 4-step changeover list and current SKU "SKU-5001 Citrus Soda" | `frontend/src/pages/linelead/Changeover.jsx` |
 | 10 | Operator | Quality Checks | Brix field with fixed limits 71.1–76.0 (beverage spec), not from Quality Specs | `frontend/src/pages/operator/QualityChecks.jsx` |
 | 11 | Operator | Barcode Scan | "Simulate scan" button with sample lot LOT-ORG-442 | `frontend/src/pages/operator/BarcodeScan.jsx` |
@@ -293,10 +293,10 @@ Also connected:
 | 17 | Executive | Dashboard | Downloaded board report uses fixed values (88.4%, $64.6K, $273.4K, Smokehouse #3) when data is missing; plant cards fall back to $142.5K / 0.4% / 142 hrs | `frontend/src/pages/executive/ExecutiveDashboard.jsx` |
 | 18 | Executive | Profile | Certification list is hard-coded | `frontend/src/pages/executive/Profile.jsx` |
 | 19 | Quality | Quality Status | Sample parameter "Brix Sugar Level" | `frontend/src/pages/quality/QualityStatusPage.jsx` |
-| 20 | Supervisor | Holds | Disposition option "Brix & Concentration Re-Blending" (beverage wording) | `frontend/src/pages/supervisor/Holds.jsx` |
+| 20 | Supervisor | Holds | **Fixed** — replaced Brix options/placeholder with meat-processing dispositions (`Rework`, `Re-cook`, `Re-test microbiology`, `Downgrade`, `Destroy`) | `frontend/src/pages/supervisor/Holds.jsx` |
 | 21 | Admin | Product Families | Standard margin defaults to "55.0%" | `frontend/src/pages/admin/masterdata/ProductFamiliesPage.jsx` |
-| 22 | Admin | Lines | Rated OEE falls back to "85.0% Standard"; default line type "Bottling" | `frontend/src/pages/admin/organization/LinesPage.jsx` |
-| 23 | Planner | Safety Stock | Service-level options labelled "Aseptic Line / Beverage Pack" (wording only) | `frontend/src/pages/planner/mrp/SafetyStock.jsx` |
+| 22 | Admin | Lines | **Fixed** — replaced "Bottling" / "BPH" / "Aseptic" defaults with "Packaging" / "UPH" (OEE still falls back to "85.0% Standard" when unset) | `frontend/src/pages/admin/organization/LinesPage.jsx` |
+| 23 | Planner | Safety Stock | **Fixed** — replaced "Aseptic Line / Beverage Pack" with "Critical Cold-Chain / Standard Processing Line" | `frontend/src/pages/planner/mrp/SafetyStock.jsx` |
 | 24 | Maintenance | PM Checklists | Beverage wording in default checklist text | `frontend/src/pages/maintenance/PMChecklistList.jsx` |
 
 In addition, about 230 beverage-industry words (bottle, soda, Brix, aseptic, canning) remain across about 60 screens as labels, dropdown options or placeholders. They do not create data, but they do not fit a meat-processing customer.
@@ -307,35 +307,35 @@ In addition, about 230 beverage-industry words (bottle, soda, Brix, aseptic, can
 
 These pages can be opened by URL or from a dashboard card, but they are not in the sidebar of any role. They show hard-coded content and save nothing.
 
-| Route | Content | File |
+| Route | Status | File |
 |---|---|---|
-| `/planning/constraints` | 4 sample constraints (CIP, citrus allergen, can lids) | `pages/planning/ConstraintsPage.jsx` |
-| `/planning/capacity` | 3 sample lines with fixed utilisation | `pages/planning/CapacityPage.jsx` |
-| `/planning/recovery` | Calculator using fixed 4,200 units/hr; "Apply" only shows a message | `pages/planning/RecoveryPage.jsx` |
-| `/performance/hb-management` (Plant Manager card) | Sample hourly log (4,000 target rows) | `pages/performance/HBManagementPage.jsx` |
-| `/performance/kpi-analytics`, `/kpi-analytics` | Fixed KPIs (OTIF 98.6%, OEE 86.4%) | `pages/performance/KPIAnalyticsPage.jsx`, `pages/dashboards/KPIAnalytics.jsx` |
-| `/performance/production-performance` | Fixed changeover and micro-stop data, 98.2% | `pages/performance/ProductionPerformancePage.jsx` |
-| `/linelead/line-schedule` | Lock / readiness buttons only show messages; nothing saved | `pages/linelead/LineSchedule.jsx` |
-| `/machine-iot` (Maintenance card) | Sample telemetry curve; live feed depends on IoT simulator (off) | `pages/iot/MachineIoTPage.jsx` |
-| `/ai-analytics` | Mock AI chat and fixed insight list | `pages/dashboards/AIAnalytics.jsx` |
-| `/integrations/barcode` | 3 sample barcode formats | `pages/admin/integrations/BarcodeIntegrationPage.jsx` |
+| `/planning/constraints` | **Removed** (unrouted sample-only file deleted) | `pages/planning/ConstraintsPage.jsx` |
+| `/planning/capacity` | **Removed** (unrouted sample-only file deleted) | `pages/planning/CapacityPage.jsx` |
+| `/planning/recovery` | **Removed** (unrouted sample-only file deleted) | `pages/planning/RecoveryPage.jsx` |
+| `/performance/hb-management` | **Removed** (unrouted sample-only file deleted) | `pages/performance/HBManagementPage.jsx` |
+| `/performance/kpi-analytics`, `/kpi-analytics` | **Removed** (unrouted sample-only files deleted) | `pages/performance/KPIAnalyticsPage.jsx`, `pages/dashboards/KPIAnalytics.jsx` |
+| `/performance/production-performance` | **Removed** (unrouted sample-only file deleted) | `pages/performance/ProductionPerformancePage.jsx` |
+| `/linelead/line-schedule` | **Removed** (unrouted sample-only file deleted) | `pages/linelead/LineSchedule.jsx` |
+| `/machine-iot` (Maintenance card) | **Still simulated** (live feed depends on IoT simulator, switched off) | `pages/iot/MachineIoTPage.jsx` |
+| `/ai-analytics` | **Still simulated** (marked with "Demo feature – not connected to live data" banner) | `pages/dashboards/AIAnalytics.jsx` |
+| `/integrations/barcode` | **Removed** (unrouted sample-only file deleted) | `pages/admin/integrations/BarcodeIntegrationPage.jsx` |
 
-The following page files are not routed anywhere and are sample-only: executive AI Agents and Recommendations ("Austin Skid 2"), warehouse FinishedGoodsPage and MaterialShortagePage, planning SchedulePage (its route redirects to the APS Scheduler), and admin MigrationPage (route removed earlier).
+Also **Removed** (unrouted sample-only files deleted): `warehouse/FinishedGoodsPage.jsx`, `warehouse/MaterialShortagePage.jsx`, `planning/SchedulePage.jsx`, `admin/migration/MigrationPage.jsx`, `quality/HoldsPage.jsx`, `data/mockQuality.js`. (`executive/AI_Agents.jsx` and `executive/Recommendations.jsx` were not present on disk.)
 
 ---
 
 ## 5. Backend functions that are simulated
 
-| Function | Current behaviour | Location |
+| Function | Current behaviour / Owner | Location |
 |---|---|---|
-| AI provider (all AI chat) | `AI_PROVIDER=mock`: answers come from a simulator, not a real model | `backend/src/modules/ai/providers/` |
-| AI insights list / approve / reject | 3 fixed insights held in memory (capper spindle, citrus batch); approval is not stored in the DB | `backend/src/modules/ai/ai.service.ts` |
-| Planner AI chat reply | Keyword-based canned replies (soda/tonic, Crestview PO-CR-99321) | `backend/src/modules/planning/planning.service.ts` (~line 3020) |
-| Planner AI "impact simulation" | Always returns 45 min saved, 1,200 L, +1.4% OEE | `planning.service.ts` `simulateAiImpact` |
-| `/traceability/recall/simulate` | Fixed impact summary (2 batches, 48,000 units, Crestview/Atlas shipments). Not used by any routed page. The real recall used in the app is the warehouse recall fixed in bug 4. | `backend/src/modules/traceability/traceability.service.ts` |
-| IoT machine data | Simulator adapter generates random telemetry. It is switched off (`IOT_SIMULATOR_ENABLED=false`), so no live machine data exists. | `backend/src/modules/iot/` |
-| Payments (Razorpay) | Runs in simulator mode (fake order id) when live banking keys are not configured | `backend/src/modules/billing/razorpay.adapter.ts` |
-| Default values on create | Line targets / changeovers / demand orders fall back to "SKU-5001 Citrus Burst Soda", 38,000 units if fields are missing | `masterData.service.ts` (~2354, 2383, 2583, 2606), `planning.service.ts` (~360, 526, 1931) |
+| AI provider (all AI chat) | **Still simulated (Dev A)**: `AI_PROVIDER=mock`; answers come from a simulator until a real AI provider is configured | `backend/src/modules/ai/providers/` |
+| AI insights list / approve / reject | **Still simulated (Dev A)**: 3 fixed insights held in memory; approval is not stored in the DB | `backend/src/modules/ai/ai.service.ts` |
+| Planner AI chat reply | **Dev A**: keyword-based canned replies (owned by Developer A) | `backend/src/modules/planning/planning.service.ts` (~line 3020) |
+| Planner AI "impact simulation" | **Dev A**: fixed simulated numbers (owned by Developer A) | `planning.service.ts` `simulateAiImpact` |
+| `/traceability/recall/simulate` | **Still simulated**: fixed impact summary; not used by any routed page (the real recall is `warehouse/simulateRecall`) | `backend/src/modules/traceability/traceability.service.ts` |
+| IoT machine data | **Still simulated**: simulator adapter generates random telemetry when enabled (`IOT_SIMULATOR_ENABLED=false`) | `backend/src/modules/iot/` |
+| Payments (Razorpay) | **Still simulated**: runs in simulator mode when live Razorpay keys are not configured | `backend/src/modules/billing/razorpay.adapter.ts` |
+| Default values on create | **Dev A**: fallback defaults in `masterData.service.ts` and `planning.service.ts` (owned by Developer A) | `masterData.service.ts`, `planning.service.ts` |
 
 ---
 

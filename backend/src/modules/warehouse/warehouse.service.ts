@@ -13,7 +13,8 @@ import { documents, notifications } from "../../db/schema/common.js";
 import { users } from "../../db/schema/users.js";
 import { eq, and, or, isNull, sql, desc, inArray, ilike, like } from "drizzle-orm";
 import { CreateLotInput, CreateTransactionInput } from "./warehouse.schema.js";
-import { NotFoundError, BusinessRuleError, ConflictError, ValidationError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { NotFoundError, BusinessRuleError, ConflictError, ValidationError, ForbiddenError, UnauthorizedError } from "../../shared/errors/AppError.js";
+import { verifySignature } from "../../shared/services/signature.service.js";
 
 import { isValidUuid, requireTenantId, requirePlantRef, resolvePlantId } from "../../shared/utils/tenantContext.js";
 
@@ -5193,11 +5194,30 @@ export class WarehouseService {
       throw new BusinessRuleError("Lot or batch number is required for recall / quarantine action.");
     }
     const action = (input.action || "HOLD").toUpperCase();
+    let releaseReason = "";
     if (action === "RELEASE") {
       // Anyone may raise a recall hold; lifting it is a Quality decision.
-      const qaRoles = ["quality", "admin", "company_admin", "system_admin", "super_admin", "master_admin"];
+      const qaRoles = ["quality", "qa_manager", "qa_lead", "qa_analyst", "admin", "company_admin", "system_admin", "super_admin", "master_admin"];
       if (!qaRoles.includes(String(role || "").toLowerCase())) {
         throw new ForbiddenError("Only Quality may lift a recall / quarantine hold.");
+      }
+      if (!userId || !isValidUuid(userId)) {
+        throw new UnauthorizedError("An authenticated QA user is required to lift a recall / quarantine hold.");
+      }
+      releaseReason = String(input.reason || "").trim();
+      if (!releaseReason) {
+        throw new ValidationError("A release justification is required to lift a quarantine hold.");
+      }
+      const pin = String(input?.signaturePin ?? input?.digitalPin ?? input?.pin ?? "").trim();
+      if (!pin) {
+        throw new ValidationError("Electronic signature PIN is required to lift a quarantine hold.");
+      }
+      const pinOk = await verifySignature(userId, validTenant, pin);
+      if (!pinOk) {
+        throw new UnauthorizedError(
+          "Invalid e-signature PIN. If you have not set a signature PIN yet, set it from your profile before signing.",
+          "INVALID_SIGNATURE_PIN"
+        );
       }
     }
     const lotCheck = await pool.query(
@@ -5207,7 +5227,7 @@ export class WarehouseService {
       [validTenant, lotNumber]
     );
     if (!lotCheck.rows.length) throw new NotFoundError("Lot / Batch", `"${lotNumber}" was not found for this company.`);
-    const reason = input.reason || "Digital QA Recall / Quarantine Lock";
+    const reason = action === "RELEASE" ? releaseReason : (input.reason || "Digital QA Recall / Quarantine Lock");
     const recallCode = `REC-${new Date().getFullYear()}-` + randomUUID().slice(0, 8).toUpperCase();
 
     const impactSummary = {
@@ -5235,6 +5255,11 @@ export class WarehouseService {
             .where(and(eq(batches.tenantId, validTenant), eq(batches.batchNumber, lotNumber)));
           await db.update(qualityHolds).set({ status: "RELEASED", releasedAt: new Date(), updatedAt: new Date() })
             .where(and(eq(qualityHolds.tenantId, validTenant), or(eq(qualityHolds.batch, lotNumber), eq(qualityHolds.lotNumber, lotNumber))));
+          await pool.query(
+            `INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, 'WAREHOUSE_RECALL_RELEASE', $4, 'QUARANTINE_HOLD_RELEASED', $5, NOW())`,
+            [validTenant, firstPlant.id, userId, lotNumber, reason]
+          );
         } else {
           let initiatorId: string | null = userId && isValidUuid(userId) ? userId : null;
           if (!initiatorId) {

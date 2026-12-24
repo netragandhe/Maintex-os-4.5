@@ -71,7 +71,7 @@ export function Traceability() {
     batchNumber: "",
     productionOrderId: "",
     targetVolume: "10000",
-    uom: "Liters",
+    uom: "",
     tankNumber: "Tank T-01 (Blender)",
     recipeVersion: "v1.0",
     status: "Planned",
@@ -83,6 +83,10 @@ export function Traceability() {
   const [isQuarantineModalOpen, setIsQuarantineModalOpen] = useState(false);
   const [isLockEnforced, setIsLockEnforced] = useState(false);
   const [quarantineReason, setQuarantineReason] = useState("Cold-Chain Temperature Excursion");
+  const [isReleaseLockModalOpen, setIsReleaseLockModalOpen] = useState(false);
+  const [releaseLockReason, setReleaseLockReason] = useState("");
+  const [releaseLockPin, setReleaseLockPin] = useState("");
+  const [isReleasingLock, setIsReleasingLock] = useState(false);
 
   const [isProdOrderModalOpen, setIsProdOrderModalOpen] = useState(false);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
@@ -195,7 +199,7 @@ export function Traceability() {
       batchNumber: "",
       productionOrderId: productionOrders[0]?.id || "",
       targetVolume: "",
-      uom: productionOrders[0]?.uom || "Liters",
+      uom: productionOrders[0]?.uom || "",
       tankNumber: "",
       recipeVersion: "",
       status: "Planned",
@@ -254,7 +258,7 @@ export function Traceability() {
       batchNumber: batch.batchNumber || "",
       productionOrderId: batch.productionOrderId || "",
       targetVolume: String(batch.targetVolume || "1000"),
-      uom: batch.uom || "Liters",
+      uom: batch.uom || productionOrders.find((po) => po.id === batch.productionOrderId)?.uom || "",
       tankNumber: batch.tankNumber || "Tank T-01",
       recipeVersion: batch.recipeVersion || "v1.0",
       status: batch.status || "Planned",
@@ -342,23 +346,45 @@ export function Traceability() {
     }
   };
 
-  const handleReleaseQuarantineLock = async () => {
+  const handleOpenReleaseLockModal = () => {
+    setReleaseLockReason("");
+    setReleaseLockPin("");
+    setIsReleaseLockModalOpen(true);
+  };
+
+  const handleReleaseQuarantineLock = async (e) => {
+    e?.preventDefault?.();
+    const trimmedReason = releaseLockReason.trim();
+    const trimmedPin = releaseLockPin.trim();
+    if (!trimmedReason) {
+      addToast("Please enter a QA release justification.", "warning");
+      return;
+    }
+    if (!trimmedPin) {
+      addToast("Please enter your QA electronic signature PIN.", "warning");
+      return;
+    }
     if (currentTrace) {
+      setIsReleasingLock(true);
       try {
         await warehouseService.simulateRecall({
           lotNumber: currentTrace.lotNumber,
           action: "RELEASE",
-          reason: "Supervisor Authorized Hold Release"
+          reason: trimmedReason,
+          signaturePin: trimmedPin
         });
         await fetchTraceabilityData(currentTrace.lotNumber);
       } catch (err) {
         console.warn("Release recall lock error:", err);
         addToast(extractApiError(err, "Failed to lift quarantine hold."), "error");
+        setIsReleasingLock(false);
         return;
       }
+      setIsReleasingLock(false);
     }
     setIsLockEnforced(false);
-    addToast(`Supervisor Authorized: Quarantine Hold lifted for Lot ${currentTrace?.lotNumber || ""}. Re-instated to active inventory.`, "success");
+    setIsReleaseLockModalOpen(false);
+    addToast(`QA Release Authorized: Quarantine Hold lifted for Lot ${currentTrace?.lotNumber || ""}. Re-instated to active inventory.`, "success");
   };
 
   const handleDownloadDossier = () => {
@@ -483,7 +509,7 @@ export function Traceability() {
           </div>
 
           <button
-            onClick={handleReleaseQuarantineLock}
+            onClick={handleOpenReleaseLockModal}
             style={{
               display: "flex",
               alignItems: "center",
@@ -1211,7 +1237,7 @@ export function Traceability() {
 
                   {isLockEnforced ? (
                     <button
-                      onClick={handleReleaseQuarantineLock}
+                      onClick={handleOpenReleaseLockModal}
                       style={{
                         padding: "9px 18px",
                         borderRadius: "8px",
@@ -1902,6 +1928,119 @@ export function Traceability() {
       )}
 
       {/* MODAL 2: QUARANTINE CONTAINMENT */}
+      {isReleaseLockModalOpen && currentTrace && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsReleaseLockModalOpen(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            backgroundColor: "rgba(43, 29, 17, 0.55)",
+            backdropFilter: "blur(4px)",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px"
+          }}
+        >
+          <form
+            onSubmit={handleReleaseQuarantineLock}
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderRadius: "14px",
+              width: "100%",
+              maxWidth: "460px",
+              padding: "24px",
+              boxShadow: "0 20px 50px rgba(0,0,0,0.22)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "14px"
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 800, color: "#065F46" }}>
+                QA Release Quarantine Hold
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsReleaseLockModalOpen(false)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+              Lot: <strong>{currentTrace.lotNumber}</strong> — Only Quality may lift a quarantine hold (21 CFR Part 11 e-signature required).
+            </p>
+            <div>
+              <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                QA Release Justification *
+              </label>
+              <textarea
+                rows={3}
+                value={releaseLockReason}
+                onChange={(e) => setReleaseLockReason(e.target.value)}
+                placeholder="Enter QA release justification and test verification..."
+                required
+                style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px" }}
+              />
+            </div>
+            <div>
+              <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                QA Electronic Signature PIN *
+              </label>
+              <input
+                type="password"
+                value={releaseLockPin}
+                onChange={(e) => setReleaseLockPin(e.target.value)}
+                placeholder="Enter your 4-6 digit signature PIN"
+                required
+                style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px" }}
+              />
+            </div>
+            <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
+              <button
+                type="button"
+                onClick={() => setIsReleaseLockModalOpen(false)}
+                style={{
+                  flex: 1,
+                  padding: "10px",
+                  borderRadius: "8px",
+                  border: "1px solid #E8DDCF",
+                  backgroundColor: "#FFFFFF",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  color: "#6B5B4E",
+                  cursor: "pointer"
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isReleasingLock}
+                style={{
+                  flex: 1.5,
+                  padding: "10px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#059669",
+                  fontSize: "13px",
+                  fontWeight: 800,
+                  color: "#FFFFFF",
+                  cursor: isReleasingLock ? "not-allowed" : "pointer",
+                  opacity: isReleasingLock ? 0.7 : 1
+                }}
+              >
+                {isReleasingLock ? "Verifying QA Sign-Off..." : "Confirm QA Release"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {isQuarantineModalOpen && currentTrace && (
         <div
           style={{

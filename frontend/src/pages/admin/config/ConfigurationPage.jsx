@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Sliders,
   Globe,
@@ -21,14 +22,12 @@ import adminService from "../../../services/adminService";
 
 export function ConfigurationPage() {
   const { addToast } = useApp();
+  const navigate = useNavigate();
 
   const [config, setConfig] = useState({
     systemName: "MaintenX-OS Manufacturing Cloud",
     timezone: "America/Chicago (Central Time)",
     dateFormat: "YYYY-MM-DD",
-    shiftAStart: "06:00",
-    shiftBStart: "14:30",
-    shiftCStart: "23:00",
     enableEdgeAIPredictions: true,
     telemetryPollSeconds: 2
   });
@@ -149,42 +148,18 @@ export function ConfigurationPage() {
           </div>
 
           <div style={{ marginTop: "6px" }}>
-            <h4 style={{ fontSize: "13px", fontWeight: 800, color: "#8C5B23", marginBottom: "10px" }}>
-              Standard Shift Operating Times
-            </h4>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: "12px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 14px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)", flexWrap: "wrap", gap: "10px" }}>
               <div>
-                <label className="form-label">Shift A (Day) Start</label>
-                <input
-                  type="time"
-                  value={config.shiftAStart}
-                  onChange={(e) => setConfig({ ...config, shiftAStart: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
+                <h4 style={{ fontSize: "13px", fontWeight: 800, color: "#8C5B23", margin: 0 }}>
+                  Standard Shift Operating Times
+                </h4>
+                <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
+                  Tenant shift definitions and operating hours are managed centrally in the Shifts master.
+                </div>
               </div>
-
-              <div>
-                <label className="form-label">Shift B (Evening) Start</label>
-                <input
-                  type="time"
-                  value={config.shiftBStart}
-                  onChange={(e) => setConfig({ ...config, shiftBStart: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div>
-                <label className="form-label">Shift C (Night) Start</label>
-                <input
-                  type="time"
-                  value={config.shiftCStart}
-                  onChange={(e) => setConfig({ ...config, shiftCStart: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
+              <Button type="button" variant="secondary" icon={Clock} onClick={() => navigate("/organization/shifts")}>
+                Manage in Admin &gt; Shifts
+              </Button>
             </div>
           </div>
 

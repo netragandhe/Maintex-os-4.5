@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { INITIAL_QUALITY_CHECKS, DEVIATIONS_HOLDS } from "../data/mockQuality";
 import qualityService from "../services/qualityService";
 
 const QualityContext = createContext();
