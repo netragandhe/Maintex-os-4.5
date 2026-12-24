@@ -28,6 +28,7 @@ export const plants = pgTable("plants", {
 
 export const companies = pgTable("companies", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 255 }).notNull(),
   code: varchar("code", { length: 50 }),
   industry: varchar("industry", { length: 100 }),

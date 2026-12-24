@@ -259,10 +259,7 @@ export function ProductionOrdersPage() {
     if (!selectedOrderDetails?.id) return;
     setIsAllocating(true);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
-      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/raw-material-allocation`, {}, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/raw-material-allocation`, {});
       const body = res.data;
       const data = body.data || body;
       setAllocationDetails(data);
@@ -278,10 +275,7 @@ export function ProductionOrdersPage() {
     if (!selectedOrderDetails?.id) return;
     setIsReserving(true);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
-      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/raw-material-reservation`, {}, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/raw-material-reservation`, {});
       const body = res.data;
       const data = body.data || body;
       setReservationDetails(data);
@@ -297,10 +291,7 @@ export function ProductionOrdersPage() {
     if (!selectedOrderDetails?.id) return;
     setIsSelectingIngredients(true);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
-      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/ingredients/select`, {}, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/ingredients/select`, {});
       const body = res.data;
       const data = body.data || body;
       setIngredientsDetails(data);
@@ -316,10 +307,7 @@ export function ProductionOrdersPage() {
     if (!selectedOrderDetails?.id || !matId) return;
     setIsLoadingLots(true);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
-      const res = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-lots?rawMaterialId=${matId}`, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const res = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-lots?rawMaterialId=${matId}`);
       const lots = res.data?.data || res.data || [];
       const lotList = Array.isArray(lots) ? lots : [];
       setAvailableLots(lotList);
@@ -380,7 +368,6 @@ export function ProductionOrdersPage() {
 
     setIsRecordingConsumption(true);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
       const payload = {
         raw_material_id: consumptionForm.rawMaterialId,
         inventory_lot_id: consumptionForm.inventoryLotId,
@@ -389,14 +376,10 @@ export function ProductionOrdersPage() {
         notes: consumptionForm.notes || undefined
       };
 
-      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`, payload, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const res = await api.post(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`, payload);
 
       // Refresh consumption details from DB
-      const updatedRes = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const updatedRes = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`);
       setConsumptionDetails(updatedRes.data?.data || updatedRes.data);
 
       addToast("Actual raw-material consumption recorded successfully in database!", "success");
@@ -420,11 +403,9 @@ export function ProductionOrdersPage() {
     if (!selectedOrderDetails?.id || !consumptionId) return;
     setDeductingConsumptionId(consumptionId);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
       const res = await api.post(
         `/production/orders/${selectedOrderDetails.id}/raw-material-consumption/${consumptionId}/deduct-inventory`,
-        {},
-        { headers: { "x-tenant-id": tenantId } }
+        {}
       );
       const resData = res.data?.data || res.data;
       addToast(
@@ -434,24 +415,20 @@ export function ProductionOrdersPage() {
         "success"
       );
       // Refresh consumption details from DB
-      const updatedRes = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const updatedRes = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`);
       setConsumptionDetails(updatedRes.data?.data || updatedRes.data);
 
       // Refresh inventory transactions (Task 17)
-      const txRes = await api.get(`/production/orders/${selectedOrderDetails.id}/inventory-transactions`, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const txRes = await api.get(`/production/orders/${selectedOrderDetails.id}/inventory-transactions`);
       const txs = txRes.data?.data?.transactions || txRes.data?.transactions || (Array.isArray(txRes.data?.data) ? txRes.data.data : []);
       setInventoryTransactions(txs);
 
       // Live refresh of availability, priority lots, allocation and reservation cards
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-availability`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-availability`)
         .then(r => setAvailabilityDetails(r.data?.data || r.data)).catch(() => {});
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-lots/selection-priority`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-lots/selection-priority`)
         .then(r => setLotSelectionPriority(r.data?.data || r.data)).catch(() => {});
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-allocation`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-allocation`)
         .then(r => {
           const body = r.data;
           if (body.data?.allocations?.length > 0) {
@@ -462,7 +439,7 @@ export function ProductionOrdersPage() {
             });
           }
         }).catch(() => {});
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-reservation`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-reservation`)
         .then(r => {
           const body = r.data;
           if (body.data?.reservations?.length > 0) {
@@ -496,31 +473,25 @@ export function ProductionOrdersPage() {
     if (!selectedOrderDetails?.id) return;
     setIsDeductingAll(true);
     try {
-      const tenantId = localStorage.getItem("tenantId") || "0f63be8b-52aa-4e6b-ab83-1d5477328262";
       await api.post(
         `/production/orders/${selectedOrderDetails.id}/deduct-inventory`,
-        {},
-        { headers: { "x-tenant-id": tenantId } }
+        {}
       );
       addToast("All pending consumptions have been deducted from inventory lots!", "success");
-      const updatedRes = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const updatedRes = await api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-consumption`);
       setConsumptionDetails(updatedRes.data?.data || updatedRes.data);
 
       // Refresh inventory transactions (Task 17)
-      const txRes = await api.get(`/production/orders/${selectedOrderDetails.id}/inventory-transactions`, {
-        headers: { "x-tenant-id": tenantId }
-      });
+      const txRes = await api.get(`/production/orders/${selectedOrderDetails.id}/inventory-transactions`);
       const txs = txRes.data?.data?.transactions || txRes.data?.transactions || (Array.isArray(txRes.data?.data) ? txRes.data.data : []);
       setInventoryTransactions(txs);
 
       // Live refresh of availability, priority lots, allocation and reservation cards
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-availability`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-availability`)
         .then(r => setAvailabilityDetails(r.data?.data || r.data)).catch(() => {});
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-lots/selection-priority`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-lots/selection-priority`)
         .then(r => setLotSelectionPriority(r.data?.data || r.data)).catch(() => {});
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-allocation`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-allocation`)
         .then(r => {
           const body = r.data;
           if (body.data?.allocations?.length > 0) {
@@ -531,7 +502,7 @@ export function ProductionOrdersPage() {
             });
           }
         }).catch(() => {});
-      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-reservation`, { headers: { "x-tenant-id": tenantId } })
+      api.get(`/production/orders/${selectedOrderDetails.id}/raw-material-reservation`)
         .then(r => {
           const body = r.data;
           if (body.data?.reservations?.length > 0) {
@@ -569,7 +540,7 @@ export function ProductionOrdersPage() {
 
   const getInitialFormData = () => ({
     orderNumber: "",
-    companyId: companies[0]?.id || "",
+    companyId: companies.length === 1 ? companies[0].id : "",
     plantId: plants[0]?.id || "",
     parentProductionOrderId: "",
     apsScheduleId: "",
@@ -610,7 +581,7 @@ export function ProductionOrdersPage() {
 
   // Keep default companyId / plantId sync if master data loads later
   useEffect(() => {
-    if (!formData.companyId && companies.length > 0) {
+    if (!formData.companyId && companies.length === 1) {
       setFormData((prev) => ({ ...prev, companyId: companies[0].id }));
     }
     if (!formData.plantId && plants.length > 0) {

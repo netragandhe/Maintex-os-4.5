@@ -375,10 +375,12 @@ export class MasterDataService {
   // 1. COMPANIES / LEGAL ENTITIES (STRICTLY public.companies)
   // ==========================================
   async listCompanies(tenantId?: string) {
+    if (!isUuidValue(tenantId)) return [];
     try {
       const res = await db.execute(sql`
-        SELECT id, code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at
+        SELECT id, tenant_id, code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at
         FROM public.companies
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY created_at DESC
       `);
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
@@ -386,6 +388,7 @@ export class MasterDataService {
         return rows.map((r: any) => ({
           id: String(r.id),
           companyId: String(r.id),
+          tenantId: r.tenant_id ? String(r.tenant_id) : null,
           code: r.code,
           name: r.name,
           taxId: r.tax_id || "TAX-001",
@@ -403,6 +406,7 @@ export class MasterDataService {
   }
 
   async createCompany(tenantId: string | undefined, input: any) {
+    const resolvedTenantId = requireTenantId(tenantId);
     const code = (input.code || `CMP-${Date.now().toString().slice(-4)}`).toUpperCase();
     const name = String(input.name || "Company").trim();
     const taxId = input.taxId || "TAX-001";
@@ -413,8 +417,8 @@ export class MasterDataService {
 
     try {
       const res = await db.execute(sql`
-        INSERT INTO public.companies (code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at, updated_at)
-        VALUES (${code}, ${name}, ${taxId}, ${currency}, ${hqLocation}, ${fiscalYearStart}, ${status}, NOW(), NOW())
+        INSERT INTO public.companies (tenant_id, code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at, updated_at)
+        VALUES (${resolvedTenantId}::uuid, ${code}, ${name}, ${taxId}, ${currency}, ${hqLocation}, ${fiscalYearStart}, ${status}, NOW(), NOW())
         RETURNING *
       `);
       const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
@@ -422,6 +426,7 @@ export class MasterDataService {
       return {
         id: newId,
         companyId: newId,
+        tenantId: resolvedTenantId,
         code,
         name,
         taxId,
@@ -437,11 +442,13 @@ export class MasterDataService {
   }
 
   async updateCompany(tenantId: string | undefined, id: string, input: any) {
+    const resolvedTenantId = requireTenantId(tenantId);
     try {
       const existing = await db.execute(sql`
-        SELECT id, code, name, tax_id, currency, hq_location, fiscal_year_start, status
+        SELECT id, tenant_id, code, name, tax_id, currency, hq_location, fiscal_year_start, status
         FROM public.companies
-        WHERE id::text = ${id} OR code = ${id} OR lower(code) = lower(${id})
+        WHERE tenant_id = ${resolvedTenantId}::uuid
+          AND (id::text = ${id} OR code = ${id} OR lower(code) = lower(${id}))
         LIMIT 1
       `);
       const row = (existing as any)?.rows?.[0] || (Array.isArray(existing) ? existing[0] : null);
@@ -465,13 +472,14 @@ export class MasterDataService {
               fiscal_year_start = ${newFiscal},
               status = ${newStatus},
               updated_at = NOW()
-          WHERE id = ${row.id}
+          WHERE id = ${row.id} AND tenant_id = ${resolvedTenantId}::uuid
           RETURNING *
         `);
         const updatedRow = (updateRes as any)?.rows?.[0] || row;
         return {
           id: String(updatedRow.id),
           companyId: String(updatedRow.id),
+          tenantId: resolvedTenantId,
           code: updatedRow.code,
           name: updatedRow.name,
           taxId: updatedRow.tax_id || "TAX-001",
@@ -481,32 +489,7 @@ export class MasterDataService {
           status: updatedRow.status || "Active",
         };
       } else {
-        const newCode = (input.code || `CMP-${Date.now().toString().slice(-4)}`).toUpperCase();
-        const newName = String(input.name || "Company").trim();
-        const newTaxId = input.taxId || "TAX-001";
-        const newCurrency = input.currency || "USD ($)";
-        const newHq = input.hqLocation || input.headquarters || "Corporate Headquarters";
-        const newFiscal = input.fiscalYearStart || "January";
-        const newStatus = input.status || "Active";
-
-        const insertRes = await db.execute(sql`
-          INSERT INTO public.companies (code, name, tax_id, currency, hq_location, fiscal_year_start, status, created_at, updated_at)
-          VALUES (${newCode}, ${newName}, ${newTaxId}, ${newCurrency}, ${newHq}, ${newFiscal}, ${newStatus}, NOW(), NOW())
-          RETURNING *
-        `);
-        const insertedRow = (insertRes as any)?.rows?.[0];
-        const newId = insertedRow?.id ? String(insertedRow.id) : id;
-        return {
-          id: newId,
-          companyId: newId,
-          code: newCode,
-          name: newName,
-          taxId: newTaxId,
-          currency: newCurrency,
-          hqLocation: newHq,
-          fiscalYearStart: newFiscal,
-          status: newStatus,
-        };
+        throw new NotFoundError("Company", "Company not found in your organization");
       }
     } catch (err: any) {
       console.error("DB updateCompany error:", err.message);
@@ -515,11 +498,17 @@ export class MasterDataService {
   }
 
   async deleteCompany(tenantId: string | undefined, id: string) {
+    const resolvedTenantId = requireTenantId(tenantId);
     try {
-      await db.execute(sql`
+      const delRes = await db.execute(sql`
         DELETE FROM public.companies
-        WHERE id::text = ${id} OR code = ${id} OR lower(code) = lower(${id})
+        WHERE tenant_id = ${resolvedTenantId}::uuid
+          AND (id::text = ${id} OR code = ${id} OR lower(code) = lower(${id}))
+        RETURNING id
       `);
+      if (!(delRes as any)?.rows?.length) {
+        throw new NotFoundError("Company", "Company not found in your organization");
+      }
       return { id, message: "Company removed successfully" };
     } catch (err: any) {
       console.error("DB deleteCompany error:", err.message);
