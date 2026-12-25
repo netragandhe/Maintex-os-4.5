@@ -1,7 +1,7 @@
 /**
  * Test: PUT /master-data/skus/:id
  */
-const BASE = "https://mainten-x-os-production.up.railway.app/api/v1";
+const BASE = "https://maintenex-ox-backend-production.up.railway.app/api/v1";
 
 async function main() {
   const loginRes = await fetch(`${BASE}/auth/login`, {

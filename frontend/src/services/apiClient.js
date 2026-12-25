@@ -3,7 +3,7 @@
  * Handles HTTP requests, query param serialization, JWT token injection, base URLs, and graceful error handling.
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "https://mainten-x-os-production-de779057.up.railway.app/api/v1";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "https://maintenex-ox-backend-production.up.railway.app/api/v1";
 
 class ApiClient {
   constructor(baseUrl) {

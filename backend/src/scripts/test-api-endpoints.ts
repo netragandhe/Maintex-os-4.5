@@ -4,21 +4,21 @@ async function testEndpoints() {
   console.log("=== TESTING LIVE FASTIFY API ENDPOINTS ===");
 
   const endpoints = [
-    { name: "Health Check", url: "https://mainten-x-os-production.up.railway.app/health" },
-    { name: "Warehouse Lots", url: "https://mainten-x-os-production.up.railway.app/api/v1/warehouse/lots" },
-    { name: "Warehouse Transactions", url: "https://mainten-x-os-production.up.railway.app/api/v1/warehouse/transactions" },
-    { name: "Production Orders", url: "https://mainten-x-os-production.up.railway.app/api/v1/production/orders" },
-    { name: "Production Batches", url: "https://mainten-x-os-production.up.railway.app/api/v1/production/batches" },
-    { name: "QA Release Queue", url: "https://mainten-x-os-production.up.railway.app/api/v1/quality/release/queue" },
-    { name: "Maintenance Work Orders", url: "https://mainten-x-os-production.up.railway.app/api/v1/maintenance/work-orders" },
-    { name: "Master Data Routings", url: "https://mainten-x-os-production.up.railway.app/api/v1/master-data/routings" },
-    { name: "Planning Customer Orders", url: "https://mainten-x-os-production.up.railway.app/api/v1/planning/demand/orders" },
-    { name: "Planning APS Schedules", url: "https://mainten-x-os-production.up.railway.app/api/v1/planning/aps/schedules" },
-    { name: "Planning MRP Requirements", url: "https://mainten-x-os-production.up.railway.app/api/v1/planning/mrp/net-requirements" },
+    { name: "Health Check", url: "https://maintenex-ox-backend-production.up.railway.app/health" },
+    { name: "Warehouse Lots", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/warehouse/lots" },
+    { name: "Warehouse Transactions", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/warehouse/transactions" },
+    { name: "Production Orders", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/production/orders" },
+    { name: "Production Batches", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/production/batches" },
+    { name: "QA Release Queue", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/quality/release/queue" },
+    { name: "Maintenance Work Orders", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/maintenance/work-orders" },
+    { name: "Master Data Routings", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/master-data/routings" },
+    { name: "Planning Customer Orders", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/planning/demand/orders" },
+    { name: "Planning APS Schedules", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/planning/aps/schedules" },
+    { name: "Planning MRP Requirements", url: "https://maintenex-ox-backend-production.up.railway.app/api/v1/planning/mrp/net-requirements" },
   ];
 
   // Obtain real token
-  const loginRes = await fetch("https://mainten-x-os-production.up.railway.app/api/v1/auth/login", {
+  const loginRes = await fetch("https://maintenex-ox-backend-production.up.railway.app/api/v1/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: "admin@maintenx.com", password: "Password@123" })

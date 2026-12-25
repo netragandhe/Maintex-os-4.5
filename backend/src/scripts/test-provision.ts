@@ -1,7 +1,7 @@
 /**
  * Quick test for the /admin/users/provision endpoint
  */
-const BASE = "https://mainten-x-os-production.up.railway.app/api/v1";
+const BASE = "https://maintenex-ox-backend-production.up.railway.app/api/v1";
 
 async function main() {
   // Login

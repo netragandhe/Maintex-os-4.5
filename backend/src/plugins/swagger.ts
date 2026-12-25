@@ -12,7 +12,7 @@ export default fp(async (fastify) => {
       },
       servers: [
         // {
-        //   url: "https://mainten-x-os-production.up.railway.app",
+        //   url: "https://maintenex-ox-backend-production.up.railway.app",
         //   description: "Live Production Server (Railway)",
         // },
         {

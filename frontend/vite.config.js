@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => {
       // API Proxy — CORS issues avoid karne ke liye backend ko proxy karo
       proxy: {
         '/api': {
-          target: env.VITE_API_URL?.replace('/api/v1', '') || 'https://mainten-x-os-production-de779057.up.railway.app',
+          target: env.VITE_API_URL?.replace(/\/(api\/)?v1\/?$/, '') || 'https://maintenex-ox-backend-production.up.railway.app',
           changeOrigin: true,
           secure: false,
           rewrite: (path) => path,

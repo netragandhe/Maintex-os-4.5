@@ -200,7 +200,7 @@ export function LandingPage() {
     const plantName = demoForm.plant.trim();
     if (!userName || !userEmail) return;
 
-    const apiBase = import.meta.env.VITE_API_URL || "https://mainten-x-os-production-de779057.up.railway.app/api/v1";
+    const apiBase = import.meta.env.VITE_API_URL || "https://maintenex-ox-backend-production.up.railway.app/api/v1";
     try {
       const res = await fetch(`${apiBase}/public/demo-requests`, {
         method: "POST",
