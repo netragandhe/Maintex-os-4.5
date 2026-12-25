@@ -1,7 +1,31 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import productionService from "../services/productionService";
+import apiClient from "../services/apiClient";
 
 const ProductionContext = createContext();
+
+const SHIFT_HANDOFF_ALLOWED_ROLES = new Set([
+  "operator",
+  "line_lead",
+  "supervisor",
+  "plant_manager",
+  "admin",
+  "company_admin",
+  "master_admin",
+  "super_admin",
+  "system_admin",
+]);
+
+function getCurrentUserRole() {
+  try {
+    const token = apiClient.getToken();
+    if (!token || !token.includes(".")) return "";
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return String(payload?.role || payload?.roleCode || "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
 
 export function ProductionProvider({ children }) {
   const [productionOrders, setProductionOrders] = useState([]);
@@ -15,12 +39,15 @@ export function ProductionProvider({ children }) {
   const syncWithBackend = useCallback(async () => {
     setIsLoading(true);
     try {
+      const role = getCurrentUserRole();
+      const canReadHandoffs = SHIFT_HANDOFF_ALLOWED_ROLES.has(role);
+
       const [remoteOrders, remoteBatches, remoteMachines, remoteDowntime, remoteHandoffs] = await Promise.allSettled([
         productionService.getOrders(),
         productionService.getBatches(),
         productionService.getMachines(),
         productionService.getDowntime(),
-        productionService.getShiftHandoffs(),
+        canReadHandoffs ? productionService.getShiftHandoffs() : Promise.resolve([]),
       ]);
 
       const extract = (res) => {

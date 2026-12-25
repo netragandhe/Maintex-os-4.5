@@ -1,16 +1,24 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useProduction } from "../../context/ProductionContext";
 import { useApp } from "../../context/AppContext";
 import { productionService } from "../../services/productionService";
 import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
-import { Play, Pause, CheckSquare, Factory } from "lucide-react";
+import { Play, Pause, CheckSquare, Factory, RefreshCw } from "lucide-react";
 
 export function ProductionOrders() {
-  const { productionOrders, setProductionOrders } = useProduction();
+  const { productionOrders, setProductionOrders, isLoading, syncWithBackend } = useProduction();
   const { addToast } = useApp();
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
+
+  useEffect(() => {
+    if (syncWithBackend) {
+      syncWithBackend();
+    }
+  }, [syncWithBackend]);
+
+  const ordersList = Array.isArray(productionOrders) ? productionOrders : [];
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     setUpdatingOrderId(orderId);
@@ -42,15 +50,39 @@ export function ProductionOrders() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", width: "100%" }}>
-      <div>
-        <h1 style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+        <h1 style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
           Production Orders Queue
         </h1>
-
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={RefreshCw}
+          disabled={isLoading}
+          onClick={() => syncWithBackend && syncWithBackend()}
+        >
+          {isLoading ? "Loading..." : "Refresh"}
+        </Button>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        {(Array.isArray(productionOrders) ? productionOrders : []).map((order) => {
+        {isLoading && ordersList.length === 0 && (
+          <Card style={{ padding: "32px", textAlign: "center", color: "var(--text-secondary)" }}>
+            Loading production orders...
+          </Card>
+        )}
+        {!isLoading && ordersList.length === 0 && (
+          <Card style={{ padding: "36px", textAlign: "center", color: "var(--text-secondary)" }}>
+            <Factory size={28} style={{ opacity: 0.45, marginBottom: "8px" }} />
+            <div style={{ fontWeight: 700, color: "var(--text-primary)", marginBottom: "4px" }}>
+              No production orders found
+            </div>
+            <div style={{ fontSize: "12px" }}>
+              Create or release a production order in Planning → Production Orders to see it here.
+            </div>
+          </Card>
+        )}
+        {ordersList.map((order) => {
           const upperStatus = String(order.status || "").toUpperCase();
           const isPlanned = upperStatus === "PLANNED" || upperStatus === "SCHEDULED";
           const isRunning = upperStatus === "RUNNING" || upperStatus === "IN_PROGRESS";

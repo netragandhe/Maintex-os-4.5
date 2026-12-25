@@ -41,7 +41,7 @@ export const iotService = {
         const streamToken = res?.data?.token || res?.token;
         if (cancelled || !streamToken) return;
 
-        const streamUrl = `${API_BASE_URL}/iot/telemetry/stream?token=${encodeURIComponent(streamToken)}`;
+        const streamUrl = `${apiClient.baseUrl}/iot/telemetry/stream?token=${encodeURIComponent(streamToken)}`;
         eventSource = new EventSource(streamUrl);
 
         eventSource.onmessage = (event) => {
@@ -54,6 +54,11 @@ export const iotService = {
         };
 
         eventSource.onerror = (err) => {
+          // Close on error to prevent Chromium from spamming expired 60s stream-token reconnects
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
           if (onError) onError(err);
         };
       } catch (e) {

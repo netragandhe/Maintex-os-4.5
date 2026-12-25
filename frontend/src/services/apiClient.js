@@ -117,6 +117,7 @@ class ApiClient {
 
     if ((fetchConfig.method === "DELETE" || fetchConfig.method === "POST" || fetchConfig.method === "PUT") && fetchConfig.body === undefined) {
       fetchConfig.body = JSON.stringify({});
+      sanitizedHeaders["Content-Type"] = "application/json";
     }
 
     try {
@@ -124,7 +125,17 @@ class ApiClient {
       const data = await response.json().catch(() => null);
 
       if (response.status === 401 && !endpoint.includes("/auth/login")) {
-        this.setToken(null);
+        // Do NOT log the user out on e-signature PIN errors (only on real JWT/session expiry)
+        const errCode = String(data?.error?.code || data?.code || "").toUpperCase();
+        const errText = String(data?.error?.message || data?.message || "").toLowerCase();
+        const isPinError =
+          errCode === "INVALID_SIGNATURE_PIN" ||
+          errCode === "PIN_NOT_SET" ||
+          errText.includes("pin") ||
+          errText.includes("signature");
+        if (!isPinError) {
+          this.setToken(null);
+        }
       }
 
       if (!response.ok) {

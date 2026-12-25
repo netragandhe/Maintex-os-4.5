@@ -336,7 +336,6 @@ export const TAB_GROUPS = {
 
 export const CARD_ONLY_PATHS = {
   line_lead: [
-    "/linelead/production-orders",
     "/linelead/staffing",
     "/linelead/production-performance",
   ],
@@ -417,6 +416,7 @@ export const NAVIGATION_CONFIG = {
   ],
   line_lead: [
     { label: "Dashboard", path: "/linelead/dashboard", icon: "LayoutDashboard" },
+    { label: "Production Orders", path: "/linelead/production-orders", icon: "Factory" },
     { label: "Hourly Output", path: "/linelead/hb-management", icon: "Clock" },
     { label: "Downtime & Stops", path: "/linelead/downtime-loss", icon: "AlertTriangle" },
     { label: "Issue Recovery", path: "/linelead/recovery-management", icon: "Zap" },

@@ -107,10 +107,19 @@ async function syncCrossModuleNotifications(tenantId: string): Promise<void> {
 // -------------------------------------------------------------------
 // Controller
 // -------------------------------------------------------------------
+const lastNotificationSyncByTenant = new Map<string, number>();
+const NOTIFICATION_SYNC_COOLDOWN_MS = 30_000;
+
 export class NotificationsController {
   async list(request: FastifyRequest, reply: FastifyReply) {
     const tenantId = requireTenantId(request.user.tenantId);
-    await syncCrossModuleNotifications(tenantId);
+    const now = Date.now();
+    const lastSync = lastNotificationSyncByTenant.get(tenantId) || 0;
+    if (now - lastSync >= NOTIFICATION_SYNC_COOLDOWN_MS) {
+      lastNotificationSyncByTenant.set(tenantId, now);
+      // Run sync without blocking or crashing the list response
+      await syncCrossModuleNotifications(tenantId).catch(() => {});
+    }
     const data = await db.select().from(notifications).where(eq(notifications.tenantId, tenantId)).orderBy(desc(notifications.createdAt)).limit(50);
     return reply.send(formatSuccess(data));
   }

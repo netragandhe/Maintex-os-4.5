@@ -9,7 +9,9 @@ import {
   AlertTriangle,
   Download,
   Lock,
-  Trash2
+  Trash2,
+  Eye,
+  EyeOff
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../../../context/AppContext";
@@ -31,12 +33,15 @@ export function CCPChecks() {
   const [ccpSpecs, setCcpSpecs] = useState([]);
   const [batches, setBatches] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingContext, setIsLoadingContext] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [selectedSpecId, setSelectedSpecId] = useState("");
   const [selectedBatchId, setSelectedBatchId] = useState("");
   const [newVal, setNewVal] = useState("");
   const [signaturePin, setSignaturePin] = useState("");
+  const [showPin, setShowPin] = useState(false);
+  const [formError, setFormError] = useState("");
   const [notes, setNotes] = useState("");
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -94,6 +99,7 @@ export function CCPChecks() {
   };
 
   const fetchCcpContext = async () => {
+    setIsLoadingContext(true);
     try {
       const res = await qualityService.getCcpContext();
       const ctx = res?.specs ? res : (res?.data?.specs ? res.data : res?.data || {});
@@ -105,6 +111,8 @@ export function CCPChecks() {
       setSelectedBatchId((prev) => (prev && batchesList.some((b) => String(b.id) === String(prev)) ? prev : (batchesList[0]?.id ? String(batchesList[0].id) : "")));
     } catch (err) {
       console.warn("CCP context fetch error:", err.message);
+    } finally {
+      setIsLoadingContext(false);
     }
   };
 
@@ -167,6 +175,13 @@ export function CCPChecks() {
   };
 
   useEffect(() => {
+    if (showModal) {
+      setFormError("");
+      fetchCcpContext();
+    }
+  }, [showModal]);
+
+  useEffect(() => {
     fetchCcps();
     fetchCcpContext();
   }, []);
@@ -177,25 +192,34 @@ export function CCPChecks() {
 
   const handleRecord = async (e) => {
     e.preventDefault();
+    setFormError("");
     if (!selectedSpec) {
-      addToast("Select a CCP specification first.", "warning");
+      const msg = "Select a CCP specification first.";
+      setFormError(msg);
+      addToast(msg, "warning");
       return;
     }
     if (!selectedBatch) {
-      addToast("Select a production batch.", "warning");
+      const msg = "Select a production batch.";
+      setFormError(msg);
+      addToast(msg, "warning");
       return;
     }
 
     const trimmedVal = String(newVal || "").trim();
     const numericVal = Number(trimmedVal);
     if (!trimmedVal || !/^-?\d+(\.\d+)?$/.test(trimmedVal) || !Number.isFinite(numericVal)) {
-      addToast("Please enter a valid numeric sensor reading (non-numeric values are rejected).", "error");
+      const msg = "Please enter a valid numeric sensor reading (non-numeric values are rejected).";
+      setFormError(msg);
+      addToast(msg, "error");
       return;
     }
 
     const cleanPin = String(signaturePin || "").trim();
     if (!/^\d{4,6}$/.test(cleanPin)) {
-      addToast("Enter your 4-6 digit electronic signature PIN.", "warning");
+      const msg = "Enter your 4-6 digit electronic signature PIN.";
+      setFormError(msg);
+      addToast(msg, "warning");
       return;
     }
 
@@ -240,6 +264,7 @@ export function CCPChecks() {
     } catch (err) {
       console.warn("CCP save failed:", err);
       const errMsg = err?.data?.error?.message || err?.message || "Failed to record CCP check.";
+      setFormError(errMsg);
       addToast(errMsg, "error");
     } finally {
       setIsSubmitting(false);
@@ -597,7 +622,11 @@ export function CCPChecks() {
                 <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
                   CCP Specification (from Quality Specs):
                 </label>
-                {ccpSpecs.length === 0 ? (
+                {isLoadingContext && ccpSpecs.length === 0 ? (
+                  <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #D8CBBA", backgroundColor: "#FAF8F5", fontSize: "12px", color: "#6B5B4E" }}>
+                    Loading CCP specifications...
+                  </div>
+                ) : ccpSpecs.length === 0 ? (
                   <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #F59E0B", backgroundColor: "#FFFBEB", fontSize: "12px", color: "#92400E" }}>
                     <div style={{ fontWeight: 800 }}>No CCP specifications configured for your organization.</div>
                     <div style={{ marginTop: "4px" }}>
@@ -729,25 +758,51 @@ export function CCPChecks() {
                   <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase", display: "flex", alignItems: "center", gap: "4px" }}>
                     <Lock size={11} color="#B27E33" /> E-Signature PIN (4–6 Digits) *
                   </label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="Enter your PIN"
-                    value={signaturePin}
-                    onChange={e => setSignaturePin(e.target.value.replace(/\D/g, ""))}
-                    required
-                    style={{
-                      padding: "9px 12px",
-                      borderRadius: "8px",
-                      border: "1px solid #D8CBBA",
-                      backgroundColor: "#FFFFFF",
-                      color: "#261603",
-                      fontSize: "13px",
-                      fontWeight: 700,
-                      outline: "none"
-                    }}
-                  />
+                  <div style={{ position: "relative" }}>
+                    <input
+                      type={showPin ? "text" : "password"}
+                      name="ccp-signature-pin"
+                      autoComplete="new-password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter your 4-6 digit PIN"
+                      value={signaturePin}
+                      onChange={e => { setSignaturePin(e.target.value.replace(/\D/g, "")); setFormError(""); }}
+                      required
+                      style={{
+                        width: "100%",
+                        padding: "9px 38px 9px 12px",
+                        borderRadius: "8px",
+                        border: "1px solid #D8CBBA",
+                        backgroundColor: "#FFFFFF",
+                        color: "#261603",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        outline: "none",
+                        boxSizing: "border-box"
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPin(p => !p)}
+                      aria-label={showPin ? "Hide PIN" : "Show PIN"}
+                      style={{
+                        position: "absolute",
+                        right: "8px",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        background: "none",
+                        border: "none",
+                        padding: "2px",
+                        cursor: "pointer",
+                        color: "#6B5B4E",
+                        display: "flex",
+                        alignItems: "center"
+                      }}
+                    >
+                      {showPin ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -783,6 +838,20 @@ export function CCPChecks() {
                   Quality Profile
                 </button>.
               </div>
+
+              {formError && (
+                <div style={{
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  backgroundColor: "#FEF2F2",
+                  border: "1px solid #FECACA",
+                  color: "#B91C1C",
+                  fontSize: "12.5px",
+                  fontWeight: 700,
+                }}>
+                  {formError}
+                </div>
+              )}
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
                 <button
