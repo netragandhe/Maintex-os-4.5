@@ -7,6 +7,7 @@ import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 import executiveService from "../../../services/executiveService";
+import warehouseService from "../../../services/warehouseService";
 
 export function MaterialCost() {
   const { addToast } = useApp();
@@ -51,10 +52,12 @@ export function MaterialCost() {
   }, []);
 
   // Form State for Update Contract Rates Modal
-  const [selectedVendor, setSelectedVendor] = useState("Global Meatpackers Ltd. (Vendor #V-901)");
+  // Vendors are this company's own suppliers; nothing is pre-filled.
+  const [supplierNames, setSupplierNames] = useState([]);
+  const [selectedVendor, setSelectedVendor] = useState("All suppliers");
   const [rateModel, setRateModel] = useState("Contract Renewal (+/- % Adjustment)");
-  const [adjustmentPct, setAdjustmentPct] = useState("2.5");
-  const [effectiveDate, setEffectiveDate] = useState("2026-10-01");
+  const [adjustmentPct, setAdjustmentPct] = useState("");
+  const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().substring(0, 10));
   const [purchasingLead, setPurchasingLead] = useState(signedInName);
   const [targetCategories, setTargetCategories] = useState({
     meat: true,
@@ -62,17 +65,25 @@ export function MaterialCost() {
     pouches: true,
     boxes: true
   });
-  const [contractNotes, setContractNotes] = useState(
-    "Aligning Q4 raw belly trimmings and vacuum pouches with master supply agreement index."
-  );
+  const [contractNotes, setContractNotes] = useState("");
   const [lastUpdatedRecord, setLastUpdatedRecord] = useState(null);
 
   const handleToggleCategory = (key) => {
     setTargetCategories(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleUpdateContracts = () => {
+  const handleUpdateContracts = async () => {
     setIsUpdateModalOpen(true);
+    try {
+      const res = await warehouseService.getSuppliers();
+      const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+      setSupplierNames(
+        Array.from(new Set(list.map((sup) => sup?.name || sup?.supplierName).filter(Boolean)))
+      );
+    } catch (err) {
+      // Without access to the supplier list the update applies to all suppliers.
+      setSupplierNames([]);
+    }
   };
 
   const handleConfirmUpdate = async (e) => {
@@ -224,10 +235,10 @@ export function MaterialCost() {
                   outline: "none"
                 }}
               >
-                <option value="Global Meatpackers Ltd. (Vendor #V-901)">Global Meatpackers Ltd. (Vendor #V-901)</option>
-                <option value="Apex Cold Chain & Spices (Vendor #V-404)">Apex Cold Chain & Spices (Vendor #V-404)</option>
-                <option value="Precision Packaging Containers (Vendor #V-202)">Precision Packaging Containers (Vendor #V-202)</option>
-                <option value="All Master Vendors (Unified Contract Index)">All Master Vendors (Unified Contract Index)</option>
+                <option value="All suppliers">All suppliers</option>
+                {supplierNames.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
               </select>
             </div>
 

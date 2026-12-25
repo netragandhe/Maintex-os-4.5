@@ -323,10 +323,149 @@ export interface LabourStandardEntity {
 let inMemoryOperations: OperationEntity[] = [];
 let inMemoryRoutings: RoutingEntity[] = [];
 let inMemoryProductFamilies: ProductFamilyEntity[] = [];
-let inMemoryUoms: UomEntity[] = [];
 let inMemoryPackConfigs: any[] = [];
 let inMemoryLineTargets: LineTargetEntity[] = [];
-let inMemoryChangeoverRules: ChangeoverRuleEntity[] = [];
+const CHANGEOVER_COLUMNS = `
+  id,
+  matrix_id AS "matrixId",
+  from_sku_id AS "fromSkuId",
+  from_sku_code AS "fromSkuCode",
+  from_family AS "fromFamily",
+  to_sku_id AS "toSkuId",
+  to_sku_code AS "toSkuCode",
+  to_family AS "toFamily",
+  changeover_duration_min AS "changeoverDurationMin",
+  sanitation_class AS "sanitationClass",
+  allergen_cleaning_required AS "allergenCleaningRequired",
+  notes,
+  status,
+  created_at AS "createdAt",
+  updated_at AS "updatedAt"`;
+
+function mapUomRow(r: any) {
+  const factor = Number(r.conversion_factor);
+  return {
+    id: String(r.id),
+    uomId: String(r.id),
+    code: r.code,
+    uomCode: r.code,
+    name: r.name,
+    category: r.category || null,
+    type: r.type || r.category || null,
+    baseUnit: r.base_unit || null,
+    baseUom: r.base_unit || null,
+    conversionFactor: Number.isFinite(factor) && factor > 0 ? factor : 1,
+    factor: Number.isFinite(factor) && factor > 0 ? factor : 1,
+    status: r.status || "Active",
+    isShared: !r.tenant_id,
+  };
+}
+
+const CCP_LIMIT_COLUMNS = `
+  id,
+  ccp_number AS "ccpNumber",
+  process_step AS "processStep",
+  hazard,
+  critical_limit AS "criticalLimit",
+  auto_divert_action AS "autoDivertAction",
+  status,
+  created_at AS "createdAt",
+  updated_at AS "updatedAt"`;
+
+function mapCcpLimitRow(r: any) {
+  return {
+    id: r.id,
+    ccpNumber: r.ccpNumber,
+    processStep: r.processStep || null,
+    hazard: r.hazard || null,
+    criticalLimit: r.criticalLimit || null,
+    autoDivertAction: r.autoDivertAction || null,
+    status: r.status || "Active",
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
+const STORAGE_RESOURCE_COLUMNS = `
+  id,
+  resource_id AS "resourceId",
+  resource_code AS "resourceCode",
+  name,
+  resource_type AS "resourceType",
+  plant_id AS "plantId",
+  plant_name AS "plantName",
+  zone,
+  capacity_unit AS "capacityUnit",
+  total_capacity AS "totalCapacity",
+  capacity,
+  current_occupancy AS "currentOccupancy",
+  temperature_zone AS "temperatureZone",
+  status,
+  effective_from AS "effectiveFrom",
+  effective_to AS "effectiveTo",
+  created_at AS "createdAt",
+  updated_at AS "updatedAt"`;
+
+function mapStorageResourceRow(r: any) {
+  const total = r.totalCapacity !== null && r.totalCapacity !== undefined ? Number(r.totalCapacity) : null;
+  return {
+    id: r.id,
+    resourceId: r.resourceId || r.resourceCode,
+    resourceCode: r.resourceCode || r.resourceId,
+    name: r.name,
+    resourceType: r.resourceType || null,
+    type: r.resourceType || null,
+    plantId: r.plantId || null,
+    plantName: r.plantName || "",
+    zone: r.zone || "",
+    capacityUnit: r.capacityUnit || "",
+    totalCapacity: total,
+    capacity: r.capacity || (total !== null ? `${total}${r.capacityUnit ? ` ${r.capacityUnit}` : ""}` : ""),
+    currentOccupancy: r.currentOccupancy || "",
+    temperatureZone: r.temperatureZone || "",
+    tempControl: r.temperatureZone || "",
+    status: r.status || "Active",
+    effectiveFrom: r.effectiveFrom || null,
+    effectiveTo: r.effectiveTo || null,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
+const STORAGE_TYPE_COLUMNS = `id, type_code AS "typeCode", name, category, description, status, created_at AS "createdAt", updated_at AS "updatedAt"`;
+
+function mapStorageTypeRow(r: any) {
+  return {
+    id: r.id,
+    typeCode: r.typeCode,
+    name: r.name,
+    category: r.category || null,
+    description: r.description || "",
+    status: r.status || "Active",
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
+function mapChangeoverRow(r: any) {
+  return {
+    id: r.id,
+    matrixId: r.matrixId || r.id,
+    fromSkuId: r.fromSkuId || null,
+    fromSkuCode: r.fromSkuCode || null,
+    fromFamily: r.fromFamily || null,
+    toSkuId: r.toSkuId || null,
+    toSkuCode: r.toSkuCode || null,
+    toFamily: r.toFamily || null,
+    changeoverDurationMin: Number(r.changeoverDurationMin) || 0,
+    sanitationClass: r.sanitationClass || null,
+    allergenCleaningRequired: Boolean(r.allergenCleaningRequired),
+    notes: r.notes || "",
+    status: r.status || "Active",
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
 let inMemorySanitationClasses: SanitationClassEntity[] = [];
 let inMemoryAllergenRules: AllergenRuleEntity[] = [];
 let inMemoryLabourStandards: LabourStandardEntity[] = [];
@@ -589,7 +728,7 @@ export class MasterDataService {
           city: p.city,
           state: p.state || "",
           country: p.country || "India",
-          timezone: p.timezone ? (p.timezone.includes("(") ? p.timezone : `${p.timezone} (IST)`) : "Asia/Kolkata (IST)",
+          timezone: p.timezone ? p.timezone.replace(/\s*\(.*\)/, "").trim() : null,
           location: `${p.city}, ${p.state || ""}, ${p.country || ""}`.replace(/,\s*,/g, ",").replace(/,\s*$/, ""),
           status: p.isActive ? "Active" : "Inactive",
           isActive: p.isActive,
@@ -669,13 +808,14 @@ export class MasterDataService {
 
     const country = (
       input.country ||
-      (input.location ? input.location.split(",")[2]?.trim() : "India") ||
-      "India"
+      (input.location ? input.location.split(",")[2]?.trim() : "") ||
+      ""
     ).toString().trim();
 
+    // The plant's own time zone; UTC only when the form sends none.
     const timezone =
-      ((input.timezone || "Asia/Kolkata").replace(/\s*\(.*\)/, "").trim()) ||
-      "Asia/Kolkata";
+      ((input.timezone || "").replace(/\s*\(.*\)/, "").trim()) ||
+      "UTC";
 
     const loc = input.location || [city, state, country].filter(Boolean).join(", ");
     const isActive = input.status !== "Inactive" && input.isActive !== false;
@@ -713,7 +853,7 @@ export class MasterDataService {
         city: created.city,
         state: created.state || "",
         country: created.country || country,
-        timezone: `${timezone} (IST)`,
+        timezone,
         capacity: created.dailyCapacity || dailyCapacity,
         dailyCapacity: created.dailyCapacity || dailyCapacity,
         operatingShifts: Number(input.operatingShifts) || 3,
@@ -1230,6 +1370,35 @@ export class MasterDataService {
     return `${m[1].padStart(2, "0")}:${m[2]}`;
   }
 
+  /** Active shifts of one plant may not overlap. A shift that ends before it starts runs past midnight. */
+  private async assertNoShiftOverlap(tenantId: string, plantId: string, startTime: string, endTime: string, excludeId?: string) {
+    const toMin = (t: string) => {
+      const [h, m] = String(t).split(":").map(Number);
+      return h * 60 + m;
+    };
+    const segments = (start: string, end: string): Array<[number, number]> => {
+      const a = toMin(start);
+      const b = toMin(end);
+      return b > a ? [[a, b]] : [[a, 1440], [0, b]];
+    };
+    const mine = segments(startTime, endTime);
+    const res = await db.execute(sql`
+      SELECT id, code, name, start_time, end_time FROM public.shifts
+      WHERE tenant_id = ${tenantId}::uuid AND plant_id = ${plantId}::uuid AND is_active IS NOT FALSE
+        ${excludeId ? sql`AND id <> ${excludeId}::uuid` : sql``}
+    `);
+    for (const other of ((res as any)?.rows || [])) {
+      if (!other.start_time || !other.end_time) continue;
+      const theirs = segments(String(other.start_time).slice(0, 5), String(other.end_time).slice(0, 5));
+      const clash = mine.some(([a1, a2]) => theirs.some(([b1, b2]) => a1 < b2 && b1 < a2));
+      if (clash) {
+        throw new ConflictError(
+          `This shift overlaps shift "${other.name || other.code}" (${String(other.start_time).slice(0, 5)}–${String(other.end_time).slice(0, 5)}) in the same plant.`
+        );
+      }
+    }
+  }
+
   async listShifts(tenantId: string | undefined, plantId?: string) {
     if (!isUuidValue(tenantId)) return [];
     const hasPlantFilter = Boolean(plantId && plantId !== "ALL" && plantId !== "undefined");
@@ -1262,6 +1431,9 @@ export class MasterDataService {
       SELECT 1 FROM public.shifts WHERE tenant_id = ${tenantId}::uuid AND plant_id = ${plantId}::uuid AND upper(code) = ${code} LIMIT 1
     `);
     if ((dup as any)?.rows?.length) throw new ConflictError(`Shift "${code}" already exists for this plant.`);
+    if (input?.isActive !== false && input?.status !== "Inactive") {
+      await this.assertNoShiftOverlap(tenantId as string, plantId as string, startTime, endTime);
+    }
 
     // line / supervisor are roster fields owned by the Operations Supervisor; they are left
     // empty here instead of inheriting the table's demo defaults.
@@ -1296,6 +1468,29 @@ export class MasterDataService {
     const plantId = input?.plantId ? await this.assertTenantPlant(tenantId as string, input.plantId) : null;
     const isActive = input?.status !== undefined ? input.status !== "Inactive" : input?.isActive !== undefined ? Boolean(input.isActive) : null;
     const plannedHeadcount = input?.plannedHeadcount !== undefined && input?.plannedHeadcount !== "" ? Number(input.plannedHeadcount) : null;
+    if (plannedHeadcount !== null && (!Number.isFinite(plannedHeadcount) || plannedHeadcount < 0)) {
+      throw new ValidationError("Planned headcount must be a positive number.");
+    }
+    const finalPlant = plantId || (existing.plant_id ? String(existing.plant_id) : null);
+    const newCode = input?.code ? String(input.code).trim().toUpperCase() : null;
+    if (newCode && finalPlant && newCode !== String(existing.code || "").toUpperCase()) {
+      const dupCode = await db.execute(sql`
+        SELECT 1 FROM public.shifts
+        WHERE tenant_id = ${tenantId}::uuid AND plant_id = ${finalPlant}::uuid AND upper(code) = ${newCode} AND id <> ${existing.id}::uuid
+        LIMIT 1
+      `);
+      if ((dupCode as any)?.rows?.length) throw new ConflictError(`Shift "${newCode}" already exists for this plant.`);
+    }
+    const finalActive = isActive !== null ? isActive : existing.is_active !== false;
+    if (finalActive && finalPlant) {
+      await this.assertNoShiftOverlap(
+        tenantId as string,
+        finalPlant,
+        startTime || String(existing.start_time).slice(0, 5),
+        endTime || String(existing.end_time).slice(0, 5),
+        String(existing.id)
+      );
+    }
     const res = await db.execute(sql`
       UPDATE public.shifts SET
         name = COALESCE(${input?.name ? String(input.name).trim() : null}, name),
@@ -2172,115 +2367,92 @@ export class MasterDataService {
   // 9. UOMS
   // ==========================================
   async listUoms(tenantId?: string) {
-    try {
-      const dbUoms = await db.execute(sql`
-        SELECT id, code, name, category, type, base_unit, conversion_factor, status, created_at
-        FROM public.uoms
-        ORDER BY created_at ASC
-      `);
-      const rows = (dbUoms as any)?.rows || (Array.isArray(dbUoms) ? dbUoms : []);
-      if (rows.length > 0) {
-        return rows.map((r: any) => ({
-          id: String(r.id),
-          uomId: String(r.id),
-          code: r.code,
-          uomCode: r.code,
-          name: r.name,
-          category: r.category || "Count",
-          type: r.type || r.category || "Packaging",
-          baseUnit: r.base_unit || "EA",
-          baseUom: r.base_unit || "EA",
-          conversionFactor: Number(r.conversion_factor) || 1.0,
-          factor: Number(r.conversion_factor) || 1.0,
-          status: r.status || "Active",
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listUoms error:", err.message);
-    }
-    return tenantId ? [] : inMemoryUoms;
+    const resolvedTenantId = requireTenantId(tenantId);
+    // Rows without a company are shared system units: every company can read them, none can change them.
+    const res = await db.execute(sql`
+      SELECT id, code, name, category, type, base_unit, conversion_factor, status, created_at, tenant_id
+      FROM public.uoms
+      WHERE tenant_id = ${resolvedTenantId}::uuid OR tenant_id IS NULL
+      ORDER BY created_at ASC
+    `);
+    const rows = (res as any)?.rows || [];
+    return rows.map(mapUomRow);
   }
 
   async createUom(tenantId: string | undefined, input: any) {
-    const code = (input.uomCode || input.code || `UOM-${Date.now()}`).toUpperCase().trim();
-    const name = String(input.name || "UOM").trim();
-    const category = input.category || input.type || "Count";
-    const type = input.type || input.category || "Packaging";
-    const baseUnit = input.baseUom || input.baseUnit || "EA";
-    const factor = Number(input.conversionFactor || input.factor) || 1.0;
+    const resolvedTenantId = requireTenantId(tenantId);
+    const code = String(input.uomCode || input.code || "").toUpperCase().trim();
+    const name = String(input.name || "").trim();
+    if (!code) throw new ValidationError("UOM code is required.");
+    if (!name) throw new ValidationError("UOM name is required.");
+    const category = input.category || input.type || null;
+    const type = input.type || input.category || null;
+    const baseUnit = input.baseUom || input.baseUnit || null;
+    const factorRaw = input.conversionFactor ?? input.factor;
+    const factor = factorRaw === undefined || factorRaw === null || factorRaw === "" ? 1 : Number(factorRaw);
+    if (!Number.isFinite(factor) || factor <= 0) throw new ValidationError("Conversion factor must be greater than zero.");
     const status = input.status || "Active";
 
-    let dbId: string | null = null;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.uoms (code, name, category, type, base_unit, conversion_factor, status)
-        VALUES (${code}, ${name}, ${category}, ${type}, ${baseUnit}, ${factor}, ${status})
-        RETURNING id, code, name, category, type, base_unit, conversion_factor, status
-      `);
-      const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
-      if (row?.id) {
-        dbId = String(row.id);
-      }
-    } catch (err: any) {
-      console.warn("DB insert public.uoms error:", err.message);
-    }
+    const dup = await db.execute(sql`
+      SELECT 1 FROM public.uoms
+      WHERE upper(code) = ${code} AND (tenant_id = ${resolvedTenantId}::uuid OR tenant_id IS NULL)
+      LIMIT 1
+    `);
+    if (((dup as any)?.rows || []).length) throw new ConflictError(`UOM code "${code}" already exists.`);
 
-    const newId = dbId || `UOM-0${inMemoryUoms.length + 1}`;
-    const newUom: UomEntity = {
-      id: newId,
-      uomId: newId,
-      code,
-      name,
-      category,
-      baseUnit,
-      conversionFactor: factor,
-      status,
-    };
-    inMemoryUoms.unshift(newUom);
-    return { ...newUom, uomCode: code, baseUom: baseUnit, type, factor };
+    const res = await db.execute(sql`
+      INSERT INTO public.uoms (tenant_id, code, name, category, type, base_unit, conversion_factor, status)
+      VALUES (${resolvedTenantId}::uuid, ${code}, ${name}, ${category}, ${type}, ${baseUnit}, ${factor}, ${status})
+      RETURNING id, code, name, category, type, base_unit, conversion_factor, status, tenant_id
+    `);
+    return mapUomRow((res as any).rows[0]);
   }
 
   async updateUom(tenantId: string | undefined, id: string, input: any) {
-    try {
-      await db.execute(sql`
-        UPDATE public.uoms
-        SET
-          name = COALESCE(${input.name || null}, name),
-          code = COALESCE(${input.uomCode || input.code || null}, code),
-          category = COALESCE(${input.category || input.type || null}, category),
-          type = COALESCE(${input.type || input.category || null}, type),
-          base_unit = COALESCE(${input.baseUom || input.baseUnit || null}, base_unit),
-          conversion_factor = COALESCE(${input.conversionFactor || input.factor || null}, conversion_factor),
-          status = COALESCE(${input.status || null}, status),
-          updated_at = now()
-        WHERE id::text = ${id} OR code = ${id}
-      `);
-    } catch (err: any) {
-      console.warn("DB update public.uoms error:", err.message);
+    const resolvedTenantId = requireTenantId(tenantId);
+    const factorRaw = input.conversionFactor ?? input.factor;
+    const factor = factorRaw === undefined || factorRaw === null || factorRaw === "" ? null : Number(factorRaw);
+    if (factor !== null && (!Number.isFinite(factor) || factor <= 0)) {
+      throw new ValidationError("Conversion factor must be greater than zero.");
     }
-    const idx = inMemoryUoms.findIndex((u) => matchKey(u, id, ["id", "uomId", "code", "name"]));
-    if (idx !== -1) {
-      inMemoryUoms[idx] = { ...inMemoryUoms[idx], ...input };
-      return inMemoryUoms[idx];
-    }
-    return { id, ...input };
+    const res = await db.execute(sql`
+      UPDATE public.uoms
+      SET
+        name = COALESCE(${input.name || null}, name),
+        code = COALESCE(${input.uomCode || input.code ? String(input.uomCode || input.code).toUpperCase().trim() : null}, code),
+        category = COALESCE(${input.category || input.type || null}, category),
+        type = COALESCE(${input.type || input.category || null}, type),
+        base_unit = COALESCE(${input.baseUom || input.baseUnit || null}, base_unit),
+        conversion_factor = COALESCE(${factor}, conversion_factor),
+        status = COALESCE(${input.status || null}, status),
+        updated_at = now()
+      WHERE tenant_id = ${resolvedTenantId}::uuid AND (id::text = ${id} OR code = ${id})
+      RETURNING id, code, name, category, type, base_unit, conversion_factor, status, tenant_id
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw await this.uomNotEditable(resolvedTenantId, id);
+    return mapUomRow(row);
   }
 
   async deleteUom(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.uoms
-        WHERE id::text = ${id} OR code = ${id} OR name = ${id}
-      `);
-    } catch (err: any) {
-      console.warn("DB delete public.uoms error:", err.message);
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.uoms
+      WHERE tenant_id = ${resolvedTenantId}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})
+      RETURNING id
+    `);
+    if (!((res as any)?.rows || []).length) throw await this.uomNotEditable(resolvedTenantId, id);
+    return { id: String((res as any).rows[0].id), message: "UOM deleted" };
+  }
+
+  private async uomNotEditable(tenantId: string, id: string) {
+    const shared = await db.execute(sql`
+      SELECT 1 FROM public.uoms WHERE tenant_id IS NULL AND (id::text = ${id} OR code = ${id} OR name = ${id}) LIMIT 1
+    `);
+    if (((shared as any)?.rows || []).length) {
+      return new ForbiddenError("This is a shared system unit and cannot be changed. Create your own UOM instead.");
     }
-    const idx = inMemoryUoms.findIndex((u) => matchKey(u, id, ["id", "uomId", "code", "name"]));
-    if (idx !== -1) {
-      const deleted = inMemoryUoms.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "UOM deleted" };
+    return new NotFoundError("UOM", `UOM "${id}" not found in your organization.`);
   }
 
   // ==========================================
@@ -2690,52 +2862,31 @@ export class MasterDataService {
   // 12. CHANGEOVER MATRIX
   // ==========================================
   async listChangeoverRules(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          matrix_id AS "matrixId",
-          from_sku_id AS "fromSkuId",
-          from_sku_code AS "fromSkuCode",
-          from_family AS "fromFamily",
-          to_sku_id AS "toSkuId",
-          to_sku_code AS "toSkuCode",
-          to_family AS "toFamily",
-          changeover_duration_min AS "changeoverDurationMin",
-          sanitation_class AS "sanitationClass",
-          allergen_cleaning_required AS "allergenCleaningRequired",
-          notes,
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.changeover_rules
-        ORDER BY created_at DESC
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      SELECT ${sql.raw(CHANGEOVER_COLUMNS)}
+      FROM public.changeover_rules
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+      ORDER BY created_at DESC
+    `);
+    const rows = (res as any)?.rows || [];
+    return rows.map(mapChangeoverRow);
+  }
+
+  private async assertChangeoverSkusInTenant(tenantId: string, skuIds: Array<string | null | undefined>) {
+    for (const skuId of skuIds) {
+      if (!skuId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(skuId))) continue;
+      const found = await db.execute(sql`
+        SELECT 1 FROM public.skus WHERE id = ${skuId}::uuid AND tenant_id = ${tenantId}::uuid LIMIT 1
       `);
-      const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
-      return rows.map((r: any) => ({
-        id: r.id,
-        matrixId: r.matrixId || r.id,
-        fromSkuId: r.fromSkuId || null,
-        fromSkuCode: r.fromSkuCode || null,
-        fromFamily: r.fromFamily || null,
-        toSkuId: r.toSkuId || null,
-        toSkuCode: r.toSkuCode || null,
-        toFamily: r.toFamily || null,
-        changeoverDurationMin: Number(r.changeoverDurationMin) || 0,
-        sanitationClass: r.sanitationClass || null,
-        allergenCleaningRequired: Boolean(r.allergenCleaningRequired),
-        notes: r.notes || "",
-        status: r.status || "Active",
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-      }));
-    } catch (err: any) {
-      console.warn("DB listChangeoverRules error:", err.message);
-      return inMemoryChangeoverRules;
+      if (!((found as any)?.rows || []).length) {
+        throw new ValidationError("The selected SKU was not found in your company.");
+      }
     }
   }
 
   async createChangeoverRule(tenantId: string | undefined, input: any) {
+    const resolvedTenantId = requireTenantId(tenantId);
     const rawId = input.id || input.matrixId || `CO-${Date.now().toString().slice(-6)}`;
     const matrixId = input.matrixId || input.id || rawId;
     const fromSkuCode = String(input.fromSkuCode || "").trim();
@@ -2747,103 +2898,53 @@ export class MasterDataService {
     const toSkuId = input.toSkuId || null;
     const toFamily = input.toFamily || null;
     const duration = Number(input.changeoverDurationMin) || 0;
-    const sanitation = input.sanitationClass || "Class B - Standard Rinse";
+    if (duration < 0) throw new ValidationError("Changeover duration cannot be negative.");
+    const sanitation = input.sanitationClass || null;
     const allergen = Boolean(input.allergenCleaningRequired);
     const notes = input.notes || "";
     const status = input.status || "Active";
+    await this.assertChangeoverSkusInTenant(resolvedTenantId, [fromSkuId, toSkuId]);
 
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.changeover_rules (
-          id, matrix_id, from_sku_id, from_sku_code, from_family,
-          to_sku_id, to_sku_code, to_family, changeover_duration_min,
-          sanitation_class, allergen_cleaning_required, notes, status,
-          created_at, updated_at
-        ) VALUES (
-          ${rawId}, ${matrixId}, ${fromSkuId}, ${fromSkuCode}, ${fromFamily},
-          ${toSkuId}, ${toSkuCode}, ${toFamily}, ${duration},
-          ${sanitation}, ${allergen}, ${notes}, ${status},
-          NOW(), NOW()
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          matrix_id = EXCLUDED.matrix_id,
-          from_sku_id = EXCLUDED.from_sku_id,
-          from_sku_code = EXCLUDED.from_sku_code,
-          from_family = EXCLUDED.from_family,
-          to_sku_id = EXCLUDED.to_sku_id,
-          to_sku_code = EXCLUDED.to_sku_code,
-          to_family = EXCLUDED.to_family,
-          changeover_duration_min = EXCLUDED.changeover_duration_min,
-          sanitation_class = EXCLUDED.sanitation_class,
-          allergen_cleaning_required = EXCLUDED.allergen_cleaning_required,
-          notes = EXCLUDED.notes,
-          status = EXCLUDED.status,
-          updated_at = NOW()
-        RETURNING
-          id,
-          matrix_id AS "matrixId",
-          from_sku_id AS "fromSkuId",
-          from_sku_code AS "fromSkuCode",
-          from_family AS "fromFamily",
-          to_sku_id AS "toSkuId",
-          to_sku_code AS "toSkuCode",
-          to_family AS "toFamily",
-          changeover_duration_min AS "changeoverDurationMin",
-          sanitation_class AS "sanitationClass",
-          allergen_cleaning_required AS "allergenCleaningRequired",
-          notes,
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-      `);
-      if ((res as any)?.rows?.[0]) {
-        const r = (res as any).rows[0];
-        const record = {
-          id: r.id,
-          matrixId: r.matrixId || r.id,
-          fromSkuId: r.fromSkuId,
-          fromSkuCode: r.fromSkuCode,
-          fromFamily: r.fromFamily,
-          toSkuId: r.toSkuId,
-          toSkuCode: r.toSkuCode,
-          toFamily: r.toFamily,
-          changeoverDurationMin: Number(r.changeoverDurationMin) || 0,
-          sanitationClass: r.sanitationClass,
-          allergenCleaningRequired: Boolean(r.allergenCleaningRequired),
-          notes: r.notes || "",
-          status: r.status || "Active",
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        };
-        inMemoryChangeoverRules = [record, ...inMemoryChangeoverRules.filter((x) => x.id !== rawId && x.matrixId !== matrixId)];
-        return record;
-      }
-    } catch (err: any) {
-      console.warn("DB createChangeoverRule error:", err.message);
-      throw err;
+    // The id is the table's primary key and is shared by all companies.
+    // An existing id may only be updated by the company that owns it.
+    const res = await db.execute(sql`
+      INSERT INTO public.changeover_rules (
+        id, tenant_id, matrix_id, from_sku_id, from_sku_code, from_family,
+        to_sku_id, to_sku_code, to_family, changeover_duration_min,
+        sanitation_class, allergen_cleaning_required, notes, status,
+        created_at, updated_at
+      ) VALUES (
+        ${rawId}, ${resolvedTenantId}::uuid, ${matrixId}, ${fromSkuId}, ${fromSkuCode}, ${fromFamily},
+        ${toSkuId}, ${toSkuCode}, ${toFamily}, ${duration},
+        ${sanitation}, ${allergen}, ${notes}, ${status},
+        NOW(), NOW()
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        matrix_id = EXCLUDED.matrix_id,
+        from_sku_id = EXCLUDED.from_sku_id,
+        from_sku_code = EXCLUDED.from_sku_code,
+        from_family = EXCLUDED.from_family,
+        to_sku_id = EXCLUDED.to_sku_id,
+        to_sku_code = EXCLUDED.to_sku_code,
+        to_family = EXCLUDED.to_family,
+        changeover_duration_min = EXCLUDED.changeover_duration_min,
+        sanitation_class = EXCLUDED.sanitation_class,
+        allergen_cleaning_required = EXCLUDED.allergen_cleaning_required,
+        notes = EXCLUDED.notes,
+        status = EXCLUDED.status,
+        updated_at = NOW()
+      WHERE public.changeover_rules.tenant_id = EXCLUDED.tenant_id
+      RETURNING ${sql.raw(CHANGEOVER_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) {
+      throw new ConflictError(`Changeover rule ID "${rawId}" is already in use. Please use a different ID.`);
     }
-
-    const newRule: ChangeoverRuleEntity = {
-      id: rawId,
-      matrixId,
-      fromSkuId,
-      fromSkuCode,
-      fromFamily,
-      toSkuId,
-      toSkuCode,
-      toFamily,
-      changeoverDurationMin: duration,
-      sanitationClass: sanitation,
-      allergenCleaningRequired: allergen,
-      notes,
-      status,
-    };
-
-    inMemoryChangeoverRules = [newRule, ...inMemoryChangeoverRules.filter((r) => r.id !== rawId && r.matrixId !== matrixId)];
-    return newRule;
+    return mapChangeoverRow(row);
   }
 
   async updateChangeoverRule(tenantId: string | undefined, id: string, input: any) {
+    const resolvedTenantId = requireTenantId(tenantId);
     const fromSkuId = input.fromSkuId;
     const fromSkuCode = input.fromSkuCode;
     const fromFamily = input.fromFamily;
@@ -2851,77 +2952,50 @@ export class MasterDataService {
     const toSkuCode = input.toSkuCode;
     const toFamily = input.toFamily;
     const duration = input.changeoverDurationMin !== undefined ? Number(input.changeoverDurationMin) : null;
+    if (duration !== null && (!Number.isFinite(duration) || duration < 0)) {
+      throw new ValidationError("Changeover duration cannot be negative.");
+    }
     const sanitation = input.sanitationClass;
     const allergen = input.allergenCleaningRequired !== undefined ? Boolean(input.allergenCleaningRequired) : null;
     const notes = input.notes;
     const status = input.status;
+    await this.assertChangeoverSkusInTenant(resolvedTenantId, [fromSkuId, toSkuId]);
 
-    try {
-      const res = await db.execute(sql`
-        UPDATE public.changeover_rules SET
-          from_sku_id = COALESCE(${fromSkuId}, from_sku_id),
-          from_sku_code = COALESCE(${fromSkuCode}, from_sku_code),
-          from_family = COALESCE(${fromFamily}, from_family),
-          to_sku_id = COALESCE(${toSkuId}, to_sku_id),
-          to_sku_code = COALESCE(${toSkuCode}, to_sku_code),
-          to_family = COALESCE(${toFamily}, to_family),
-          changeover_duration_min = COALESCE(${duration}, changeover_duration_min),
-          sanitation_class = COALESCE(${sanitation}, sanitation_class),
-          allergen_cleaning_required = COALESCE(${allergen}, allergen_cleaning_required),
-          notes = COALESCE(${notes}, notes),
-          status = COALESCE(${status}, status),
-          updated_at = NOW()
-        WHERE id::text = ${id} OR matrix_id = ${id} OR lower(matrix_id) = lower(${id})
-        RETURNING
-          id,
-          matrix_id AS "matrixId",
-          from_sku_id AS "fromSkuId",
-          from_sku_code AS "fromSkuCode",
-          from_family AS "fromFamily",
-          to_sku_id AS "toSkuId",
-          to_sku_code AS "toSkuCode",
-          to_family AS "toFamily",
-          changeover_duration_min AS "changeoverDurationMin",
-          sanitation_class AS "sanitationClass",
-          allergen_cleaning_required AS "allergenCleaningRequired",
-          notes,
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-      `);
-      if ((res as any)?.rows?.[0]) {
-        return (res as any).rows[0];
-      }
-    } catch (err: any) {
-      console.warn("DB updateChangeoverRule error:", err.message);
-      throw err;
-    }
-
-    const idx = inMemoryChangeoverRules.findIndex((r) => r.id === id || r.matrixId === id);
-    if (idx !== -1) {
-      inMemoryChangeoverRules[idx] = { ...inMemoryChangeoverRules[idx], ...input };
-      return inMemoryChangeoverRules[idx];
-    }
-    return { id, ...input };
+    const res = await db.execute(sql`
+      UPDATE public.changeover_rules SET
+        from_sku_id = COALESCE(${fromSkuId ?? null}, from_sku_id),
+        from_sku_code = COALESCE(${fromSkuCode ?? null}, from_sku_code),
+        from_family = COALESCE(${fromFamily ?? null}, from_family),
+        to_sku_id = COALESCE(${toSkuId ?? null}, to_sku_id),
+        to_sku_code = COALESCE(${toSkuCode ?? null}, to_sku_code),
+        to_family = COALESCE(${toFamily ?? null}, to_family),
+        changeover_duration_min = COALESCE(${duration}, changeover_duration_min),
+        sanitation_class = COALESCE(${sanitation ?? null}, sanitation_class),
+        allergen_cleaning_required = COALESCE(${allergen}, allergen_cleaning_required),
+        notes = COALESCE(${notes ?? null}, notes),
+        status = COALESCE(${status ?? null}, status),
+        updated_at = NOW()
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR matrix_id = ${id} OR lower(matrix_id) = lower(${id}))
+      RETURNING ${sql.raw(CHANGEOVER_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw new NotFoundError("Changeover Rule", `Changeover rule "${id}" not found in your organization.`);
+    return mapChangeoverRow(row);
   }
 
   async deleteChangeoverRule(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.changeover_rules
-        WHERE id::text = ${id} OR matrix_id = ${id} OR lower(matrix_id) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB deleteChangeoverRule error:", err.message);
-      throw err;
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.changeover_rules
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR matrix_id = ${id} OR lower(matrix_id) = lower(${id}))
+      RETURNING id
+    `);
+    if (!((res as any)?.rows || []).length) {
+      throw new NotFoundError("Changeover Rule", `Changeover rule "${id}" not found in your organization.`);
     }
-
-    const idx = inMemoryChangeoverRules.findIndex((r) => r.id === id || r.matrixId === id);
-    if (idx !== -1) {
-      const deleted = inMemoryChangeoverRules.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "Changeover rule deleted" };
+    return { id: String((res as any).rows[0].id), message: "Changeover rule deleted" };
   }
 
   // ==========================================
@@ -4929,11 +5003,11 @@ export class MasterDataService {
     try {
       const res = await db.execute(sql`
         INSERT INTO public.employee_skills (
-          employee_id, name, email, department, department_id, role,
+          tenant_id, employee_id, name, email, department, department_id, role,
           plant_id, plant_name, skill_level, skills, certifications,
           assigned_line_ids, status, created_at, updated_at
         ) VALUES (
-          ${empId}, ${nameVal}, ${emailVal}, ${deptVal}, ${deptIdVal}, ${roleVal},
+          ${tId}::uuid, ${empId}, ${nameVal}, ${emailVal}, ${deptVal}, ${deptIdVal}, ${roleVal},
           ${plantIdVal}, ${plantNameVal}, ${levelVal}, ${skillsJson}::jsonb, ${certsJson}::jsonb,
           ${linesJson}::jsonb, ${statVal}, NOW(), NOW()
         )
@@ -4950,6 +5024,7 @@ export class MasterDataService {
           certifications = EXCLUDED.certifications,
           assigned_line_ids = EXCLUDED.assigned_line_ids,
           status = EXCLUDED.status,
+          tenant_id = EXCLUDED.tenant_id,
           updated_at = NOW()
         WHERE employee_skills.plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
         RETURNING id, employee_id
@@ -5042,395 +5117,258 @@ export class MasterDataService {
   // 18. HACCP CRITICAL CONTROL POINT (CCP) LIMITS (STRICTLY public.ccp_limits)
   // ==========================================
   async listCCPLimits(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          ccp_number AS "ccpNumber",
-          process_step AS "processStep",
-          hazard,
-          critical_limit AS "criticalLimit",
-          auto_divert_action AS "autoDivertAction",
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.ccp_limits
-        ORDER BY created_at ASC
-      `);
-      if (Array.isArray(res?.rows)) {
-        return res.rows.map((r: any) => ({
-          id: r.id,
-          ccpNumber: r.ccpNumber || `CCP-${String(r.id).slice(0, 8)}`,
-          processStep: r.processStep || "Thermal Pasteurization Hold",
-          hazard: r.hazard || "Microbial Contamination",
-          criticalLimit: r.criticalLimit || "Standard Critical Limit",
-          autoDivertAction: r.autoDivertAction || "Automated Flow Divert",
-          status: r.status || "Critical Mandatory",
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listCCPLimits error:", err.message);
-    }
-    return [];
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      SELECT ${sql.raw(CCP_LIMIT_COLUMNS)}
+      FROM public.ccp_limits
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+      ORDER BY created_at ASC
+    `);
+    return ((res as any)?.rows || []).map(mapCcpLimitRow);
   }
 
   async createCCPLimit(tenantId: string | undefined, input: any) {
-    const rawNum = input.ccpNumber || input.id || `CCP-${Date.now().toString().slice(-4)}`;
-    const stepVal = input.processStep || "Thermal Pasteurization Hold";
-    const hazardVal = input.hazard || "Microbial Contamination Risk";
-    const limitVal = input.criticalLimit || "Standard Critical Limit Specification";
-    const divertVal = input.autoDivertAction || "Automated Flow Divert Valve";
-    const statVal = input.status || "Critical Mandatory";
+    const resolvedTenantId = requireTenantId(tenantId);
+    const ccpNumber = String(input.ccpNumber || input.id || "").trim();
+    const processStep = String(input.processStep || "").trim();
+    const criticalLimit = String(input.criticalLimit || "").trim();
+    if (!ccpNumber) throw new ValidationError("CCP number is required.");
+    if (!processStep) throw new ValidationError("Process step is required.");
+    if (!criticalLimit) throw new ValidationError("Critical limit is required.");
+    // Both columns are NOT NULL; an empty value is stored when the user leaves them blank.
+    const hazard = String(input.hazard || "").trim();
+    const divert = String(input.autoDivertAction || "").trim();
+    const status = input.status || "Active";
 
-    let dbId: string | undefined;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.ccp_limits (
-          ccp_number, process_step, hazard, critical_limit, auto_divert_action,
-          status, created_at, updated_at
-        ) VALUES (
-          ${rawNum}, ${stepVal}, ${hazardVal}, ${limitVal}, ${divertVal},
-          ${statVal}, NOW(), NOW()
-        )
-        ON CONFLICT (ccp_number) DO UPDATE SET
-          process_step = EXCLUDED.process_step,
-          hazard = EXCLUDED.hazard,
-          critical_limit = EXCLUDED.critical_limit,
-          auto_divert_action = EXCLUDED.auto_divert_action,
-          status = EXCLUDED.status,
-          updated_at = NOW()
-        RETURNING id, ccp_number
-      `);
-      if (res.rows && res.rows.length > 0) {
-        dbId = (res.rows[0] as any).id;
-      }
-    } catch (err: any) {
-      console.warn("DB createCCPLimit error:", err.message);
-    }
-
-    return {
-      id: dbId || rawNum,
-      ccpNumber: rawNum,
-      processStep: stepVal,
-      hazard: hazardVal,
-      criticalLimit: limitVal,
-      autoDivertAction: divertVal,
-      status: statVal,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+    const res = await db.execute(sql`
+      INSERT INTO public.ccp_limits (
+        tenant_id, ccp_number, process_step, hazard, critical_limit, auto_divert_action,
+        status, created_at, updated_at
+      ) VALUES (
+        ${resolvedTenantId}::uuid, ${ccpNumber}, ${processStep}, ${hazard}, ${criticalLimit}, ${divert},
+        ${status}, NOW(), NOW()
+      )
+      ON CONFLICT (tenant_id, ccp_number) DO NOTHING
+      RETURNING ${sql.raw(CCP_LIMIT_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw new ConflictError(`CCP "${ccpNumber}" already exists in your organization.`);
+    return mapCcpLimitRow(row);
   }
 
   async updateCCPLimit(tenantId: string | undefined, id: string, input: any) {
-    try {
-      await db.execute(sql`
-        UPDATE public.ccp_limits
-        SET
-          process_step = COALESCE(${input.processStep || null}, process_step),
-          hazard = COALESCE(${input.hazard || null}, hazard),
-          critical_limit = COALESCE(${input.criticalLimit || null}, critical_limit),
-          auto_divert_action = COALESCE(${input.autoDivertAction || null}, auto_divert_action),
-          status = COALESCE(${input.status || null}, status),
-          updated_at = NOW()
-        WHERE id::text = ${id} OR ccp_number = ${id} OR lower(ccp_number) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB updateCCPLimit error:", err.message);
-    }
-    return { id, ...input, updatedAt: new Date().toISOString() };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      UPDATE public.ccp_limits
+      SET
+        process_step = COALESCE(${input.processStep || null}, process_step),
+        hazard = COALESCE(${input.hazard || null}, hazard),
+        critical_limit = COALESCE(${input.criticalLimit || null}, critical_limit),
+        auto_divert_action = COALESCE(${input.autoDivertAction || null}, auto_divert_action),
+        status = COALESCE(${input.status || null}, status),
+        updated_at = NOW()
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR ccp_number = ${id} OR lower(ccp_number) = lower(${id}))
+      RETURNING ${sql.raw(CCP_LIMIT_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw new NotFoundError("CCP Limit", `CCP limit "${id}" not found in your organization.`);
+    return mapCcpLimitRow(row);
   }
 
   async deleteCCPLimit(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.ccp_limits
-        WHERE id::text = ${id} OR ccp_number = ${id} OR lower(ccp_number) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB deleteCCPLimit error:", err.message);
-    }
-    return { id, message: "CCP Limit record deleted from database" };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.ccp_limits
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR ccp_number = ${id} OR lower(ccp_number) = lower(${id}))
+      RETURNING id
+    `);
+    if (!((res as any)?.rows || []).length) throw new NotFoundError("CCP Limit", `CCP limit "${id}" not found in your organization.`);
+    return { id: String((res as any).rows[0].id), message: "CCP Limit record deleted from database" };
   }
 
   // ==========================================
   // 19. STORAGE RESOURCES & WAREHOUSE (STRICTLY public.storage_resources)
   // ==========================================
   async listStorageResources(tenantId?: string, plantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          resource_id AS "resourceId",
-          resource_code AS "resourceCode",
-          name,
-          resource_type AS "resourceType",
-          plant_id AS "plantId",
-          plant_name AS "plantName",
-          zone,
-          capacity_unit AS "capacityUnit",
-          total_capacity AS "totalCapacity",
-          capacity,
-          current_occupancy AS "currentOccupancy",
-          temperature_zone AS "temperatureZone",
-          status,
-          effective_from AS "effectiveFrom",
-          effective_to AS "effectiveTo",
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.storage_resources
-        ORDER BY created_at ASC
-      `);
-      if (Array.isArray(res?.rows)) {
-        return res.rows.map((r: any) => ({
-          id: r.id,
-          resourceId: r.resourceId || r.resourceCode || `STR-${String(r.id).slice(0, 8)}`,
-          resourceCode: r.resourceCode || r.resourceId || `STR-${String(r.id).slice(0, 8)}`,
-          name: r.name,
-          resourceType: r.resourceType || "Selective Pallet Rack",
-          type: r.resourceType || "Selective Pallet Rack",
-          plantId: r.plantId || "PLT-01",
-          plantName: r.plantName || "",
-          zone: r.zone || "General Staging",
-          capacityUnit: r.capacityUnit || "Pallet Positions",
-          totalCapacity: r.totalCapacity !== null && r.totalCapacity !== undefined ? Number(r.totalCapacity) : 500,
-          capacity: r.capacity || `${r.totalCapacity || 500} ${r.capacityUnit || "Pallet Positions"}`,
-          currentOccupancy: r.currentOccupancy || "0 Pallets (0%)",
-          temperatureZone: r.temperatureZone || "Ambient (18°C - 24°C)",
-          tempControl: r.temperatureZone || "Ambient (18°C - 24°C)",
-          status: r.status || "Active",
-          effectiveFrom: r.effectiveFrom || "2025-01-01",
-          effectiveTo: r.effectiveTo || "2030-12-31",
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listStorageResources error:", err.message);
-    }
-    return [];
+    const resolvedTenantId = requireTenantId(tenantId);
+    const plantFilter = plantId && isUuidValue(plantId) ? sql`AND plant_id = ${plantId}` : sql``;
+    const res = await db.execute(sql`
+      SELECT ${sql.raw(STORAGE_RESOURCE_COLUMNS)}
+      FROM public.storage_resources
+      WHERE tenant_id = ${resolvedTenantId}::uuid ${plantFilter}
+      ORDER BY created_at ASC
+    `);
+    return ((res as any)?.rows || []).map(mapStorageResourceRow);
+  }
+
+  private async storagePlant(tenantId: string, plantId?: string | null) {
+    if (!plantId) return { plantId: null as string | null, plantName: null as string | null };
+    const owned = await db.execute(sql`
+      SELECT id::text AS id, name FROM public.plants
+      WHERE tenant_id = ${tenantId}::uuid AND (id::text = ${String(plantId)} OR code = ${String(plantId)})
+      LIMIT 1
+    `);
+    const row = (owned as any)?.rows?.[0];
+    if (!row) throw new ValidationError("Selected plant does not belong to your organization.");
+    return { plantId: String(row.id), plantName: row.name ? String(row.name) : null };
+  }
+
+  private storageCapacity(value: any) {
+    if (value === undefined || value === null || value === "") return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) throw new ValidationError("Total capacity must be zero or a positive number.");
+    return n;
   }
 
   async createStorageResource(tenantId: string | undefined, input: any) {
-    const rawId = input.resourceId || input.id || input.resourceCode || `STR-0${Date.now().toString().slice(-4)}`;
-    const codeVal = input.resourceCode || input.code || rawId;
-    const nameVal = input.name || "Storage Resource Bay";
-    const typeVal = input.resourceType || input.type || "Selective Pallet Rack";
-    const plantIdVal = input.plantId || null;
-    const plantNameVal = input.plantName || null;
-    const zoneVal = input.zone || "General Staging";
-    const unitVal = input.capacityUnit || "Pallet Positions";
-    const totalCap = Number(input.totalCapacity) || 500;
-    const capStr = input.capacity || `${totalCap} ${unitVal}`;
-    const occStr = input.currentOccupancy || "0 Pallets (0%)";
-    const tempVal = input.temperatureZone || input.temperatureRange || "Ambient (18°C - 24°C)";
-    const statVal = input.status || "Active";
-    const effFrom = input.effectiveFrom || new Date().toISOString().substring(0, 10);
-    const effTo = input.effectiveTo || "2030-12-31";
-
-    let dbId: string | undefined;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.storage_resources (
-          resource_id, resource_code, name, resource_type, plant_id, plant_name,
-          zone, capacity_unit, total_capacity, capacity, current_occupancy,
-          temperature_zone, status, effective_from, effective_to, created_at, updated_at
-        ) VALUES (
-          ${rawId}, ${codeVal}, ${nameVal}, ${typeVal}, ${plantIdVal}, ${plantNameVal},
-          ${zoneVal}, ${unitVal}, ${totalCap}, ${capStr}, ${occStr},
-          ${tempVal}, ${statVal}, ${effFrom}, ${effTo}, NOW(), NOW()
-        )
-        ON CONFLICT (resource_code) DO UPDATE SET
-          name = EXCLUDED.name,
-          resource_type = EXCLUDED.resource_type,
-          plant_id = EXCLUDED.plant_id,
-          plant_name = EXCLUDED.plant_name,
-          zone = EXCLUDED.zone,
-          capacity_unit = EXCLUDED.capacity_unit,
-          total_capacity = EXCLUDED.total_capacity,
-          capacity = EXCLUDED.capacity,
-          current_occupancy = EXCLUDED.current_occupancy,
-          temperature_zone = EXCLUDED.temperature_zone,
-          status = EXCLUDED.status,
-          effective_from = EXCLUDED.effective_from,
-          effective_to = EXCLUDED.effective_to,
-          updated_at = NOW()
-        RETURNING id, resource_id, resource_code
-      `);
-      if (res.rows && res.rows.length > 0) {
-        dbId = (res.rows[0] as any).id;
-      }
-    } catch (err: any) {
-      console.warn("DB createStorageResource error:", err.message);
+    const resolvedTenantId = requireTenantId(tenantId);
+    const codeVal = String(input.resourceCode || input.code || input.resourceId || "").trim();
+    const nameVal = String(input.name || "").trim();
+    const typeVal = String(input.resourceType || input.type || "").trim();
+    if (!codeVal) throw new ValidationError("Storage resource code is required.");
+    if (!nameVal) throw new ValidationError("Storage resource name is required.");
+    if (!typeVal) throw new ValidationError("Storage resource type is required.");
+    const resourceIdVal = String(input.resourceId || codeVal).trim();
+    const plant = await this.storagePlant(resolvedTenantId, input.plantId);
+    const unitVal = input.capacityUnit || null;
+    const totalCap = this.storageCapacity(input.totalCapacity);
+    const capStr = input.capacity || (totalCap !== null ? `${totalCap}${unitVal ? ` ${unitVal}` : ""}` : null);
+    const tempVal = input.temperatureZone || input.temperatureRange || input.tempControl || null;
+    const effFrom = input.effectiveFrom || null;
+    const effTo = input.effectiveTo || null;
+    if (effFrom && effTo && String(effTo) < String(effFrom)) {
+      throw new ValidationError("Effective To date cannot be before Effective From date.");
     }
 
-    return {
-      id: dbId || rawId,
-      resourceId: rawId,
-      resourceCode: codeVal,
-      name: nameVal,
-      resourceType: typeVal,
-      type: typeVal,
-      plantId: plantIdVal,
-      plantName: plantNameVal,
-      zone: zoneVal,
-      capacityUnit: unitVal,
-      totalCapacity: totalCap,
-      capacity: capStr,
-      currentOccupancy: occStr,
-      temperatureZone: tempVal,
-      tempControl: tempVal,
-      status: statVal,
-      effectiveFrom: effFrom,
-      effectiveTo: effTo,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+    const res = await db.execute(sql`
+      INSERT INTO public.storage_resources (
+        tenant_id, resource_id, resource_code, name, resource_type, plant_id, plant_name,
+        zone, capacity_unit, total_capacity, capacity, current_occupancy,
+        temperature_zone, status, effective_from, effective_to, created_at, updated_at
+      ) VALUES (
+        ${resolvedTenantId}::uuid, ${resourceIdVal}, ${codeVal}, ${nameVal}, ${typeVal}, ${plant.plantId}, ${plant.plantName},
+        ${input.zone || null}, ${unitVal}, ${totalCap}, ${capStr}, ${input.currentOccupancy || null},
+        ${tempVal}, ${input.status || "Active"}, ${effFrom}, ${effTo}, NOW(), NOW()
+      )
+      ON CONFLICT (tenant_id, resource_code) DO NOTHING
+      RETURNING ${sql.raw(STORAGE_RESOURCE_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw new ConflictError(`Storage resource code "${codeVal}" already exists in your organization.`);
+    return mapStorageResourceRow(row);
   }
 
   async updateStorageResource(tenantId: string | undefined, id: string, input: any) {
-    try {
-      await db.execute(sql`
-        UPDATE public.storage_resources
-        SET
-          name = COALESCE(${input.name || null}, name),
-          resource_type = COALESCE(${input.resourceType || input.type || null}, resource_type),
-          plant_id = COALESCE(${input.plantId || null}, plant_id),
-          plant_name = COALESCE(${input.plantName || null}, plant_name),
-          zone = COALESCE(${input.zone || null}, zone),
-          capacity_unit = COALESCE(${input.capacityUnit || null}, capacity_unit),
-          total_capacity = COALESCE(${input.totalCapacity !== undefined ? Number(input.totalCapacity) : null}, total_capacity),
-          capacity = COALESCE(${input.capacity || null}, capacity),
-          current_occupancy = COALESCE(${input.currentOccupancy || null}, current_occupancy),
-          temperature_zone = COALESCE(${input.temperatureZone || input.temperatureRange || null}, temperature_zone),
-          status = COALESCE(${input.status || null}, status),
-          effective_from = COALESCE(${input.effectiveFrom || null}, effective_from),
-          effective_to = COALESCE(${input.effectiveTo || null}, effective_to),
-          updated_at = NOW()
-        WHERE id::text = ${id} OR resource_id = ${id} OR resource_code = ${id} OR lower(resource_code) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB updateStorageResource error:", err.message);
-    }
-    return { id, ...input, updatedAt: new Date().toISOString() };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const plant = input.plantId ? await this.storagePlant(resolvedTenantId, input.plantId) : { plantId: null, plantName: null };
+    const totalCap = this.storageCapacity(input.totalCapacity);
+    const res = await db.execute(sql`
+      UPDATE public.storage_resources
+      SET
+        name = COALESCE(${input.name || null}, name),
+        resource_type = COALESCE(${input.resourceType || input.type || null}, resource_type),
+        plant_id = COALESCE(${plant.plantId}, plant_id),
+        plant_name = COALESCE(${plant.plantName}, plant_name),
+        zone = COALESCE(${input.zone || null}, zone),
+        capacity_unit = COALESCE(${input.capacityUnit || null}, capacity_unit),
+        total_capacity = COALESCE(${totalCap}, total_capacity),
+        capacity = COALESCE(${input.capacity || null}, capacity),
+        current_occupancy = COALESCE(${input.currentOccupancy || null}, current_occupancy),
+        temperature_zone = COALESCE(${input.temperatureZone || input.temperatureRange || input.tempControl || null}, temperature_zone),
+        status = COALESCE(${input.status || null}, status),
+        effective_from = COALESCE(${input.effectiveFrom || null}, effective_from),
+        effective_to = COALESCE(${input.effectiveTo || null}, effective_to),
+        updated_at = NOW()
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR resource_id = ${id} OR resource_code = ${id} OR lower(resource_code) = lower(${id}))
+      RETURNING ${sql.raw(STORAGE_RESOURCE_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw new NotFoundError("Storage Resource", `Storage resource "${id}" not found in your organization.`);
+    return mapStorageResourceRow(row);
   }
 
   async deleteStorageResource(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.storage_resources
-        WHERE id::text = ${id} OR resource_id = ${id} OR resource_code = ${id} OR lower(resource_code) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB deleteStorageResource error:", err.message);
-    }
-    return { id, message: "Storage resource deleted from database" };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.storage_resources
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR resource_id = ${id} OR resource_code = ${id} OR lower(resource_code) = lower(${id}))
+      RETURNING id
+    `);
+    if (!((res as any)?.rows || []).length) throw new NotFoundError("Storage Resource", `Storage resource "${id}" not found in your organization.`);
+    return { id: String((res as any).rows[0].id), message: "Storage resource deleted from database" };
   }
 
   // ==========================================
   // 20. STORAGE TYPES (STRICTLY public.storage_types)
   // ==========================================
   async listStorageTypes(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          type_code AS "typeCode",
-          name,
-          category,
-          description,
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.storage_types
-        ORDER BY created_at ASC
-      `);
-      if (Array.isArray(res?.rows)) {
-        return res.rows.map((r: any) => ({
-          id: r.id,
-          typeCode: r.typeCode || `ST-${String(r.id).slice(0, 6)}`,
-          name: r.name,
-          category: r.category || "Warehouse Storage",
-          description: r.description || "",
-          status: r.status || "Active",
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listStorageTypes error:", err.message);
-    }
-    return [];
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      SELECT ${sql.raw(STORAGE_TYPE_COLUMNS)}
+      FROM public.storage_types
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+      ORDER BY created_at ASC
+    `);
+    return ((res as any)?.rows || []).map(mapStorageTypeRow);
   }
 
   async createStorageType(tenantId: string | undefined, input: any) {
-    const rawCode = (input.typeCode || input.code || `ST-${Date.now().toString().slice(-4)}`).toUpperCase().trim();
-    const nameVal = (input.name || "New Storage Type").trim();
-    const categoryVal = input.category || "Warehouse Storage";
-    const descVal = input.description || "";
-    const statusVal = input.status || "Active";
-
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.storage_types (
-          type_code, name, category, description, status, created_at, updated_at
-        ) VALUES (
-          ${rawCode}, ${nameVal}, ${categoryVal}, ${descVal}, ${statusVal}, NOW(), NOW()
-        )
-        RETURNING id, type_code AS "typeCode", name, category, description, status, created_at AS "createdAt", updated_at AS "updatedAt"
-      `);
-      if (res.rows?.[0]) {
-        return res.rows[0];
-      }
-    } catch (err: any) {
-      console.warn("DB createStorageType error:", err.message);
-    }
-    return {
-      id: `st-${Date.now()}`,
-      typeCode: rawCode,
-      name: nameVal,
-      category: categoryVal,
-      description: descVal,
-      status: statusVal,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const code = String(input.typeCode || input.code || "").toUpperCase().trim();
+    const nameVal = String(input.name || "").trim();
+    if (!code) throw new ValidationError("Storage type code is required.");
+    if (!nameVal) throw new ValidationError("Storage type name is required.");
+    const dup = await db.execute(sql`
+      SELECT 1 FROM public.storage_types
+      WHERE tenant_id = ${resolvedTenantId}::uuid AND upper(type_code) = ${code}
+      LIMIT 1
+    `);
+    if (((dup as any)?.rows || []).length) throw new ConflictError(`Storage type code "${code}" already exists in your organization.`);
+    const res = await db.execute(sql`
+      INSERT INTO public.storage_types (
+        tenant_id, type_code, name, category, description, status, created_at, updated_at
+      ) VALUES (
+        ${resolvedTenantId}::uuid, ${code}, ${nameVal}, ${input.category || null}, ${input.description || ""}, ${input.status || "Active"}, NOW(), NOW()
+      )
+      RETURNING ${sql.raw(STORAGE_TYPE_COLUMNS)}
+    `);
+    return mapStorageTypeRow((res as any).rows[0]);
   }
 
   async updateStorageType(tenantId: string | undefined, id: string, input: any) {
-    try {
-      const res = await db.execute(sql`
-        UPDATE public.storage_types
-        SET
-          name = COALESCE(${input.name || null}, name),
-          type_code = COALESCE(${input.typeCode ? input.typeCode.toUpperCase().trim() : null}, type_code),
-          category = COALESCE(${input.category || null}, category),
-          description = COALESCE(${input.description !== undefined ? input.description : null}, description),
-          status = COALESCE(${input.status || null}, status),
-          updated_at = NOW()
-        WHERE id::text = ${id} OR type_code = ${id} OR lower(type_code) = lower(${id})
-        RETURNING id, type_code AS "typeCode", name, category, description, status, created_at AS "createdAt", updated_at AS "updatedAt"
-      `);
-      if (res.rows?.[0]) {
-        return res.rows[0];
-      }
-    } catch (err: any) {
-      console.warn("DB updateStorageType error:", err.message);
-    }
-    return { id, ...input, updatedAt: new Date().toISOString() };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      UPDATE public.storage_types
+      SET
+        name = COALESCE(${input.name || null}, name),
+        type_code = COALESCE(${input.typeCode ? String(input.typeCode).toUpperCase().trim() : null}, type_code),
+        category = COALESCE(${input.category || null}, category),
+        description = COALESCE(${input.description !== undefined ? input.description : null}, description),
+        status = COALESCE(${input.status || null}, status),
+        updated_at = NOW()
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR type_code = ${id} OR lower(type_code) = lower(${id}))
+      RETURNING ${sql.raw(STORAGE_TYPE_COLUMNS)}
+    `);
+    const row = (res as any)?.rows?.[0];
+    if (!row) throw new NotFoundError("Storage Type", `Storage type "${id}" not found in your organization.`);
+    return mapStorageTypeRow(row);
   }
 
   async deleteStorageType(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.storage_types
-        WHERE id::text = ${id} OR type_code = ${id} OR lower(type_code) = lower(${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB deleteStorageType error:", err.message);
-    }
-    return { id, message: "Storage type deleted from database" };
+    const resolvedTenantId = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.storage_types
+      WHERE tenant_id = ${resolvedTenantId}::uuid
+        AND (id::text = ${id} OR type_code = ${id} OR lower(type_code) = lower(${id}))
+      RETURNING id
+    `);
+    if (!((res as any)?.rows || []).length) throw new NotFoundError("Storage Type", `Storage type "${id}" not found in your organization.`);
+    return { id: String((res as any).rows[0].id), message: "Storage type deleted from database" };
   }
 
   // ==========================================

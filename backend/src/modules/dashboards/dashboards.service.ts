@@ -6238,7 +6238,8 @@ export class DashboardsService {
     if (isValidUuid(id)) {
       const [order] = await db.select().from(productionOrders).where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, id)));
       if (order) {
-        await db.update(productionOrders).set({ status: "RUNNING" }).where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, id)));
+        await productionService.assertOrderCanStart(validTenant, order.id);
+        await db.update(productionOrders).set({ status: "RUNNING", actualStart: order.actualStart || new Date() }).where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, id)));
         if (order.lineId) {
           await db.update(productionLines).set({ status: "RUNNING" }).where(and(eq(productionLines.tenantId, validTenant), eq(productionLines.id, order.lineId)));
         }
@@ -6278,7 +6279,8 @@ export class DashboardsService {
     if (isValidUuid(id)) {
       const [order] = await db.select().from(productionOrders).where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, id)));
       if (order) {
-        await db.update(productionOrders).set({ status: "RUNNING" }).where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, id)));
+        await productionService.assertOrderCanStart(validTenant, order.id);
+        await db.update(productionOrders).set({ status: "RUNNING", actualStart: order.actualStart || new Date() }).where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, id)));
         if (order.lineId) {
           await db.update(productionLines).set({ status: "RUNNING" }).where(and(eq(productionLines.tenantId, validTenant), eq(productionLines.id, order.lineId)));
         }

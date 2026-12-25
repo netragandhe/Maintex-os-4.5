@@ -27,34 +27,29 @@ import { AreaChart } from "../../../components/charts/AreaChart";
 import { useApp } from "../../../context/AppContext";
 import adminService from "../../../services/adminService";
 
+const show = (v) => (v === null || v === undefined || v === "" ? "—" : v);
+
 export function SystemReportsPage() {
   const { addToast } = useApp();
 
   const [reports, setReports] = useState({
-    uptime: "—",
-    uptimeStatus: "Availability",
-    uptimeTarget: "—",
-    dbStorage: "31 MB",
-    dbStorageLimit: "50 GB",
-    dbStorageUtilization: "0.1% capacity utilized",
-    apiLatencyMs: 22,
-    apiLatencyP99: "45 ms",
-    seatLicensesUsed: 13,
-    seatLicensesTotal: 100,
-    seatLicensesAvailable: 87,
-    tenantTier: "ENTERPRISE TIER ACTIVE",
-    resourceUtilization: [
-      { label: "Mar", value: 24 },
-      { label: "Apr", value: 26 },
-      { label: "May", value: 28 },
-      { label: "Jun", value: 31 },
-      { label: "Jul", value: 29 },
-      { label: "Aug", value: 28.4 }
-    ],
-    edgeTelemetryHealth: "99.99% HEALTH",
-    edgeLatency: "1.4 ms",
-    pgStorageHealth: "HEALTHY",
-    pgCapacityHeadroom: "78% Free",
+    uptime: null,
+    uptimeStatus: "",
+    uptimeTarget: null,
+    dbStorage: null,
+    dbStorageLimit: null,
+    dbStorageUtilization: null,
+    apiLatencyMs: null,
+    apiLatencyP99: null,
+    seatLicensesUsed: null,
+    seatLicensesTotal: null,
+    seatLicensesAvailable: null,
+    tenantTier: "",
+    resourceUtilization: [],
+    edgeTelemetryHealth: null,
+    edgeLatency: null,
+    pgStorageHealth: null,
+    pgCapacityHeadroom: null,
     totalAuditEvents: 0,
     reports: []
   });
@@ -72,12 +67,12 @@ export function SystemReportsPage() {
   const [newReport, setNewReport] = useState({
     title: "Quarterly Infrastructure Health & SLA Audit",
     uptime: "—",
-    dbStorage: "31 MB",
-    apiLatency: "22 ms",
-    licensesUsed: 13,
-    licensesTotal: 100,
-    tier: "ENTERPRISE TIER ACTIVE",
-    edgeHealth: "99.99% HEALTH",
+    dbStorage: "—",
+    apiLatency: "—",
+    licensesUsed: null,
+    licensesTotal: null,
+    tier: "",
+    edgeHealth: "",
     status: "PUBLISHED"
   });
 
@@ -111,18 +106,14 @@ export function SystemReportsPage() {
       const csvContent = [
         ["Report Title", "System Governance & Infrastructure Executive Report"],
         ["Generated Timestamp", new Date().toISOString()],
-        ["Platform Instance SLA", reportData.uptime],
-        ["PostgreSQL Database Size", reportData.dbStorage],
-        ["Database Storage Limit", reportData.dbStorageLimit],
-        ["Storage Utilization", reportData.dbStorageUtilization],
-        ["API Gateway Latency (Current)", `${reportData.apiLatencyMs} ms`],
-        ["API Gateway Latency (P99)", reportData.apiLatencyP99],
-        ["Active Seat Licenses", `${reportData.seatLicensesUsed} / ${reportData.seatLicensesTotal}`],
-        ["Available Licenses", reportData.seatLicensesAvailable],
-        ["Subscription Tier", reportData.tenantTier],
-        ["Edge Telemetry Cluster Status", reportData.edgeTelemetryHealth],
-        ["Edge Telemetry Buffer Latency", reportData.edgeLatency],
-        ["PostgreSQL IOPS Headroom", reportData.pgCapacityHeadroom]
+        ["Server Uptime (since last restart)", show(reportData.uptime)],
+        ["PostgreSQL Database Size", show(reportData.dbStorage)],
+        ["Database Response Time", reportData.apiLatencyMs !== null && reportData.apiLatencyMs !== undefined ? `${reportData.apiLatencyMs} ms` : "—"],
+        ["Active Users / Licensed Seats", `${show(reportData.seatLicensesUsed)} / ${show(reportData.seatLicensesTotal)}`],
+        ["Available Licenses", show(reportData.seatLicensesAvailable)],
+        ["Subscription Tier", show(reportData.tenantTier)],
+        ["Database Connection", show(reportData.pgStorageHealth)],
+        ["Audit Events Recorded", show(reportData.totalAuditEvents)]
       ].map((row) => row.map((val) => `"${val}"`).join(",")).join("\n");
 
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -151,22 +142,23 @@ export function SystemReportsPage() {
       await adminService.createSystemReport({
         ...newReport,
         uptime: reports.uptime || "—",
-        dbStorage: reports.dbStorage || "31 MB",
-        apiLatency: `${reports.apiLatencyMs || 22} ms`,
-        licensesUsed: reports.seatLicensesUsed || 13,
-        licensesTotal: reports.seatLicensesTotal || 100
+        dbStorage: reports.dbStorage || "—",
+        apiLatency: reports.apiLatencyMs !== null && reports.apiLatencyMs !== undefined ? `${reports.apiLatencyMs} ms` : "—",
+        licensesUsed: reports.seatLicensesUsed ?? null,
+        licensesTotal: reports.seatLicensesTotal ?? null,
+        tier: reports.tenantTier || ""
       });
       addToast("New Governance Report Snapshot created and saved to database!", "success");
       setIsAddModalOpen(false);
       setNewReport({
         title: "Monthly Infrastructure Health & SLA Audit",
         uptime: "—",
-        dbStorage: "31 MB",
-        apiLatency: "22 ms",
-        licensesUsed: 13,
-        licensesTotal: 100,
-        tier: "ENTERPRISE TIER ACTIVE",
-        edgeHealth: "99.99% HEALTH",
+        dbStorage: "—",
+        apiLatency: "—",
+        licensesUsed: null,
+        licensesTotal: null,
+        tier: "",
+        edgeHealth: "",
         status: "PUBLISHED"
       });
       fetchReports();
@@ -220,7 +212,7 @@ export function SystemReportsPage() {
             <h1 style={{ fontSize: "clamp(18px, 4vw, 24px)", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.3px", lineHeight: 1.2 }}>
               System Governance & Infrastructure Reports
             </h1>
-            <Badge variant="emerald">{reports.tenantTier}</Badge>
+            {reports.tenantTier ? <Badge variant="emerald">{reports.tenantTier}</Badge> : null}
           </div>
         </div>
 
@@ -249,22 +241,22 @@ export function SystemReportsPage() {
         }}
       >
         <StatCard
-          title="Platform Uptime (SLA)"
-          value={reports.uptime}
+          title="Server Uptime"
+          value={show(reports.uptime)}
           unit=""
           icon={Server}
           colorVariant="emerald"
         />
         <StatCard
           title="Database Storage"
-          value={reports.dbStorage}
+          value={show(reports.dbStorage)}
           unit=""
           icon={Database}
           colorVariant="amber"
         />
         <StatCard
           title="Seat License Usage"
-          value={`${reports.seatLicensesUsed} / ${reports.seatLicensesTotal}`}
+          value={`${show(reports.seatLicensesUsed)} / ${show(reports.seatLicensesTotal)}`}
           unit=""
           icon={Users}
           colorVariant="emerald"
@@ -277,15 +269,20 @@ export function SystemReportsPage() {
           <h3 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)" }}>
             Monthly Infrastructure Resource Utilization (%)
           </h3>
-          <Badge variant="emerald">OPTIMAL LOAD</Badge>
         </div>
 
-        <AreaChart
-          data={reports.resourceUtilization}
-          height={200}
-          color="#8C5B23"
-          unit="%"
-        />
+        {Array.isArray(reports.resourceUtilization) && reports.resourceUtilization.length > 0 ? (
+          <AreaChart
+            data={reports.resourceUtilization}
+            height={200}
+            color="#8C5B23"
+            unit="%"
+          />
+        ) : (
+          <div style={{ padding: "32px 0", textAlign: "center", fontSize: "13px", color: "var(--text-secondary)" }}>
+            No utilization history has been recorded yet.
+          </div>
+        )}
       </Card>
 
       {/* Subsystem Health Grid */}
@@ -296,11 +293,11 @@ export function SystemReportsPage() {
               <Cpu size={16} color="#8C5B23" />
               <strong style={{ fontSize: "13px", color: "var(--text-primary)" }}>Edge Telemetry Cluster</strong>
             </div>
-            <Badge variant="emerald">{reports.edgeTelemetryHealth}</Badge>
+            <Badge variant={reports.edgeTelemetryHealth ? "emerald" : "slate"}>{reports.edgeTelemetryHealth || "Not monitored"}</Badge>
           </div>
           <div style={{ fontSize: "12px", color: "var(--text-secondary)", display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
             <span>Buffer Ingest Latency</span>
-            <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#059669" }}>{reports.edgeLatency}</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#059669" }}>{show(reports.edgeLatency)}</span>
           </div>
         </Card>
 
@@ -310,11 +307,11 @@ export function SystemReportsPage() {
               <Database size={16} color="#8C5B23" />
               <strong style={{ fontSize: "13px", color: "var(--text-primary)" }}>PostgreSQL Storage Engine</strong>
             </div>
-            <Badge variant="emerald">{reports.pgStorageHealth}</Badge>
+            <Badge variant={reports.pgStorageHealth === "CONNECTED" ? "emerald" : "slate"}>{show(reports.pgStorageHealth)}</Badge>
           </div>
           <div style={{ fontSize: "12px", color: "var(--text-secondary)", display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
             <span>IOPS Capacity Headroom</span>
-            <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#059669" }}>{reports.pgCapacityHeadroom}</span>
+            <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#059669" }}>{show(reports.pgCapacityHeadroom)}</span>
           </div>
         </Card>
       </div>

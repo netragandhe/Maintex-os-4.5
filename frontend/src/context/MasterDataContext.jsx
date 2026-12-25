@@ -575,11 +575,11 @@ export function MasterDataProvider({ children }) {
       location: plantData.location || [plantData.city, plantData.state, plantData.country].filter(Boolean).join(", "),
       city: plantData.city || "",
       state: plantData.state || "",
-      country: plantData.country || "India",
+      country: plantData.country || "",
       dailyCapacity: plantData.dailyCapacity || plantData.capacity || "350,000 Units/Day",
       operatingShifts: Number(plantData.operatingShifts) || 3,
       status: plantData.status || "Active",
-      timezone: plantData.timezone || "Asia/Kolkata (IST)",
+      timezone: plantData.timezone || "",
     });
     const created = res?.data !== undefined ? res.data : res;
     if (created?.id) {

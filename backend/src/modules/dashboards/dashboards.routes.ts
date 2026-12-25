@@ -7,6 +7,16 @@ export async function dashboardsRoutes(fastify: FastifyInstance) {
   // Authentication preHandler hook
   fastify.addHook("preHandler", authenticate);
 
+  // Role areas: supervisor / labour screens (overtime, rosters, skills) are for supervisors and plant managers;
+  // the operator and line-lead terminals are for the floor roles and the people who supervise them.
+  const supervisorAreaGuard = authorizeRoles(["supervisor", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const floorAreaGuard = authorizeRoles(["operator", "line_lead", "supervisor", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  fastify.addHook("preHandler", async (request, reply) => {
+    const url = request.routeOptions?.url || "";
+    if (/\/dashboards\/(supervisor|labour)(\/|$)/.test(url)) return supervisorAreaGuard(request, reply);
+    if (/\/dashboards\/(operator|linelead)(\/|$)/.test(url)) return floorAreaGuard(request, reply);
+  });
+
   // Plant Manager Command Center
   fastify.get("/command-center", { schema: { tags: ["Dashboards & Executive"], summary: "Get Plant Manager Command Center Overview" } }, dashboardsController.getCommandCenter.bind(dashboardsController));
   fastify.get("/kpis", { schema: { tags: ["Dashboards & Executive"], summary: "Get Executive KPI Scorecard" } }, dashboardsController.getKPIs.bind(dashboardsController));

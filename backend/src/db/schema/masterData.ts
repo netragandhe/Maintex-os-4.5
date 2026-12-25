@@ -240,6 +240,7 @@ export const routingSteps = pgTable("routing_steps", {
 
 export const changeoverRules = pgTable("changeover_rules", {
   id: varchar("id", { length: 64 }).primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   matrixId: varchar("matrix_id", { length: 64 }),
   fromSkuId: varchar("from_sku_id", { length: 64 }),
   fromSkuCode: varchar("from_sku_code", { length: 64 }),
@@ -341,6 +342,8 @@ export const allergenRules = pgTable("allergen_rules", {
 });
 
 export const uoms = pgTable("uoms", {
+  // NULL = shared system unit (read-only for companies).
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   id: uuid("id").defaultRandom().primaryKey(),
   code: varchar("code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
@@ -385,14 +388,15 @@ export const labourStandards = pgTable("labour_standards", {
 
 export const employeeSkills = pgTable("employee_skills", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   employeeId: varchar("employee_id", { length: 50 }).notNull().unique(),
   name: varchar("name", { length: 255 }).notNull(),
   email: varchar("email", { length: 255 }),
   department: varchar("department", { length: 150 }).default("Production Operations").notNull(),
   departmentId: varchar("department_id", { length: 50 }),
   role: varchar("role", { length: 150 }).default("Line Operator").notNull(),
-  plantId: varchar("plant_id", { length: 50 }).default("PLT-01"),
-  plantName: varchar("plant_name", { length: 150 }).default("Plant 1 - Meat Processing & Smokehouse Facility"),
+  plantId: varchar("plant_id", { length: 50 }),
+  plantName: varchar("plant_name", { length: 150 }),
   skillLevel: varchar("skill_level", { length: 100 }).default("Level 2 (Certified Operator)").notNull(),
   skills: jsonb("skills").default([]).notNull(),
   certifications: jsonb("certifications").default([]).notNull(),
@@ -404,7 +408,9 @@ export const employeeSkills = pgTable("employee_skills", {
 
 export const ccpLimits = pgTable("ccp_limits", {
   id: uuid("id").defaultRandom().primaryKey(),
-  ccpNumber: varchar("ccp_number", { length: 50 }).notNull().unique(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  // Unique per company: ux_ccp_limits_tenant_num (tenant_id, ccp_number).
+  ccpNumber: varchar("ccp_number", { length: 50 }).notNull(),
   processStep: varchar("process_step", { length: 255 }).notNull(),
   hazard: varchar("hazard", { length: 255 }).notNull(),
   criticalLimit: varchar("critical_limit", { length: 255 }).notNull(),
@@ -416,28 +422,31 @@ export const ccpLimits = pgTable("ccp_limits", {
 
 export const storageResources = pgTable("storage_resources", {
   id: uuid("id").defaultRandom().primaryKey(),
-  resourceId: varchar("resource_id", { length: 50 }).unique(),
-  resourceCode: varchar("resource_code", { length: 50 }).notNull().unique(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  resourceId: varchar("resource_id", { length: 50 }),
+  // Unique per company: ux_storage_resources_tenant_code (tenant_id, resource_code).
+  resourceCode: varchar("resource_code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
-  resourceType: varchar("resource_type", { length: 100 }).default("Selective Pallet Rack").notNull(),
-  plantId: varchar("plant_id", { length: 50 }).default("PLT-01"),
-  plantName: varchar("plant_name", { length: 150 }).default("Plant 1 - Meat Processing & Smokehouse Facility"),
-  zone: varchar("zone", { length: 100 }).default("General Staging"),
-  capacityUnit: varchar("capacity_unit", { length: 50 }).default("Pallet Positions"),
-  totalCapacity: integer("total_capacity").default(500),
-  capacity: varchar("capacity", { length: 100 }).default("500 Pallet Positions"),
-  currentOccupancy: varchar("current_occupancy", { length: 100 }).default("0 Pallets (0%)"),
-  temperatureZone: varchar("temperature_zone", { length: 100 }).default("Ambient (18°C - 24°C)"),
-  status: varchar("status", { length: 50 }).default("Active").notNull(),
-  effectiveFrom: varchar("effective_from", { length: 50 }).default("2025-01-01"),
-  effectiveTo: varchar("effective_to", { length: 50 }).default("2030-12-31"),
+  resourceType: varchar("resource_type", { length: 100 }).notNull(),
+  plantId: varchar("plant_id", { length: 50 }),
+  plantName: varchar("plant_name", { length: 150 }),
+  zone: varchar("zone", { length: 100 }),
+  capacityUnit: varchar("capacity_unit", { length: 50 }),
+  totalCapacity: integer("total_capacity"),
+  capacity: varchar("capacity", { length: 100 }),
+  currentOccupancy: varchar("current_occupancy", { length: 100 }),
+  temperatureZone: varchar("temperature_zone", { length: 100 }),
+  status: varchar("status", { length: 50 }).default("Active"),
+  effectiveFrom: varchar("effective_from", { length: 50 }),
+  effectiveTo: varchar("effective_to", { length: 50 }),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
 export const storageTypes = pgTable("storage_types", {
   id: uuid("id").defaultRandom().primaryKey(),
-  typeCode: varchar("type_code", { length: 50 }).notNull().unique(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
+  typeCode: varchar("type_code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   category: varchar("category", { length: 100 }).default("Warehouse Storage"),
   description: text("description"),

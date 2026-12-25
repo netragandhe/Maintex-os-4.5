@@ -14,6 +14,13 @@ const planningReadRoles = authorizeRoles([
   "warehouse", "maintenance", "quality", "ci_engineer", "executive",
   "admin", "company_admin", "system_admin", "super_admin", "master_admin",
 ]);
+// Customer demand, forecasts, MRP, shipments and planning reports: everyone who reads planning except floor operators.
+const planningCommercialReadRoles = authorizeRoles([
+  "planner", "plant_manager", "supervisor", "line_lead",
+  "warehouse", "maintenance", "quality", "ci_engineer", "executive",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
+const PLANNING_COMMERCIAL_PATH = /\/planning\/(mrp|forecast|forecasts|demand|promotions|shipments|reports|planning-reports|dashboard|summary|ai|ai-assistant)(\/|$)/;
 const reservationRoles = authorizeRoles([
   "planner", "warehouse", "plant_manager", "supervisor", "line_lead",
   "admin", "company_admin", "system_admin", "super_admin", "master_admin",
@@ -29,6 +36,7 @@ export async function planningRoutes(fastify: FastifyInstance) {
       return reservationRoles(request, reply);
     }
     if (request.method === "GET") {
+      if (PLANNING_COMMERCIAL_PATH.test(url)) return planningCommercialReadRoles(request, reply);
       return planningReadRoles(request, reply);
     }
     return planningRoles(request, reply);

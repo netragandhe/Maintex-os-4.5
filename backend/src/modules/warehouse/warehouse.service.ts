@@ -4675,10 +4675,24 @@ export class WarehouseService {
             }
           }
           if (!resolvedBatchId) {
-            const tokenMatch = foundLot.lotNumber.match(/(\d{5,})$/);
-            if (tokenMatch) {
-              const bMatch = dbBatches.find((b) => (b.batchNumber || "").includes(tokenMatch[1]));
-              if (bMatch) resolvedBatchId = bMatch.id;
+            // A raw-material lot selected or reserved for a processing order traces to that order's batch.
+            const linkRes = await pool.query(
+              `SELECT processing_order_id FROM (
+                 SELECT processing_order_id, created_at FROM public.raw_material_ingredient_selections
+                  WHERE tenant_id = $1 AND lot_id = $2 AND processing_order_id IS NOT NULL
+                 UNION ALL
+                 SELECT processing_order_id, created_at FROM public.raw_material_reservations
+                  WHERE tenant_id = $1 AND lot_id = $2 AND processing_order_id IS NOT NULL
+               ) links
+               ORDER BY created_at DESC NULLS LAST`,
+              [tId, foundLot.id]
+            ).catch(() => ({ rows: [] as any[] }));
+            for (const link of linkRes.rows) {
+              const bMatch = dbBatches.find((b) => b.productionOrderId && String(b.productionOrderId) === String(link.processing_order_id));
+              if (bMatch) {
+                resolvedBatchId = bMatch.id;
+                break;
+              }
             }
           }
           if (resolvedBatchId) {
@@ -5374,15 +5388,15 @@ export class WarehouseService {
 
   // Finished Goods Inventory API (Connected directly to PostgreSQL `inventory_lots` (lot_type = 'FINISHED_GOOD') and `finished_goods`)
   async getFinishedGoods(tenantId?: string, query?: any) {
+    // Only this company's lots: a request without a company is rejected.
+    requireTenantId(tenantId);
     let fgLots: any[] = [];
     let fgTableRows: any[] = [];
 
     // 1. Query inventory_lots for lot_type = 'FINISHED_GOOD' with real joins
     try {
       const lotConditions = [];
-      if (isValidUuid(tenantId)) {
-        lotConditions.push(or(eq(inventoryLots.tenantId, tenantId!), isNull(inventoryLots.tenantId)));
-      }
+      lotConditions.push(eq(inventoryLots.tenantId, tenantId!));
       lotConditions.push(eq(inventoryLots.lotType, "FINISHED_GOOD"));
 
       fgLots = await db

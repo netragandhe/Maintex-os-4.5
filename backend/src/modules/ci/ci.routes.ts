@@ -2,10 +2,20 @@ import { FastifyInstance } from "fastify";
 import { ciController } from "./ci.controller.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { requireModule } from "../../middleware/requireModule.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 
 export async function ciRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("improve"));
+  const ciReadGuard = authorizeRoles([
+    "ci_engineer", "plant_manager", "executive", "quality", "maintenance", "supervisor", "line_lead", "planner", "warehouse",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const ciWriteGuard = authorizeRoles(["ci_engineer", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  fastify.addHook("preHandler", async (request, reply) => {
+    if (request.method === "GET") return ciReadGuard(request, reply);
+    return ciWriteGuard(request, reply);
+  });
 
   // 1. Executive CI Dashboard
   fastify.get("/dashboard/summary", { schema: { tags: ["CI Dashboard"], summary: "Get Executive CI KPIs" } }, ciController.getDashboardSummary.bind(ciController));

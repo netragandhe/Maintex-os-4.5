@@ -37,6 +37,20 @@ import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import warehouseService from "../../services/warehouseService";
 
+// Supplier categories for a meat processing plant. A supplier saved earlier with another category keeps it.
+const SUPPLIER_CATEGORIES = [
+  "Raw Meat & Poultry",
+  "Spices, Seasonings & Marinades",
+  "Casings & Netting",
+  "Ingredients & Additives",
+  "Packaging Trays & Film",
+  "Labels & Secondary Packaging",
+  "Sanitation Chemicals",
+  "Spare Parts & Tooling",
+];
+const supplierCategoryOptions = (current) =>
+  current && !SUPPLIER_CATEGORIES.includes(current) ? [current, ...SUPPLIER_CATEGORIES] : SUPPLIER_CATEGORIES;
+
 export function PurchasingSupplierHub() {
   const location = useLocation();
   const { addToast } = useApp();
@@ -126,7 +140,7 @@ export function PurchasingSupplierHub() {
   const [newSupplier, setNewSupplier] = useState({
     name: "",
     supplierCode: "",
-    category: "Raw Material Concentrate",
+    category: SUPPLIER_CATEGORIES[0],
     materialsSupplied: "",
     contactPerson: "",
     contactEmail: "",
@@ -282,7 +296,7 @@ export function PurchasingSupplierHub() {
       setNewSupplier({
         name: "",
         supplierCode: "",
-        category: "Raw Material Concentrate",
+        category: SUPPLIER_CATEGORIES[0],
         materialsSupplied: "",
         contactEmail: "",
         contactPhone: "",
@@ -1397,13 +1411,9 @@ export function PurchasingSupplierHub() {
                     onChange={(e) => setNewSupplier({ ...newSupplier, category: e.target.value })}
                     style={{ backgroundColor: "var(--bg-card)" }}
                   >
-                    <option value="Raw Material Concentrate">Raw Material Concentrate</option>
-                    <option value="Packaging Containers">Packaging Containers</option>
-                    <option value="Specialty Flavors & Extracts">Specialty Flavors & Extracts</option>
-                    <option value="Sweeteners & Sugars">Sweeteners & Sugars</option>
-                    <option value="Packaging Cans">Packaging Trays</option>
-                    <option value="Sanitation Chemicals">Sanitation Chemicals</option>
-                    <option value="Spare Parts & Tooling">Spare Parts & Tooling</option>
+                    {supplierCategoryOptions(newSupplier.category).map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1745,11 +1755,9 @@ export function PurchasingSupplierHub() {
                     onChange={(e) => setEditingSupplier({ ...editingSupplier, category: e.target.value })}
                     style={{ backgroundColor: "var(--bg-card)" }}
                   >
-                    <option value="Raw Material Concentrate">Raw Material Concentrate</option>
-                    <option value="Packaging Containers">Packaging Containers</option>
-                    <option value="Specialty Flavors & Extracts">Specialty Flavors & Extracts</option>
-                    <option value="Sanitation Chemicals">Sanitation Chemicals</option>
-                    <option value="Spare Parts & Tooling">Spare Parts & Tooling</option>
+                    {supplierCategoryOptions(editingSupplier.category).map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
 

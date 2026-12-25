@@ -21,9 +21,15 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
   const inspectionGuard = authorizeRoles([...warehouseRoles, "quality"]);
   // Outbound stock movements (allocate, pick, pack, dispatch) are warehouse decisions, not floor roles.
   const outboundGuard = authorizeRoles(["warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  // Purchase orders and supplier records (prices, contacts) are purchasing data, not floor data.
+  const purchasingReadGuard = authorizeRoles([
+    "warehouse", "planner", "plant_manager", "quality", "executive",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
   fastify.addHook("preHandler", async (request, reply) => {
     const url = request.routeOptions?.url || "";
     if (url.endsWith("/wms/inspect-accept")) return inspectionGuard(request, reply);
+    if (request.method === "GET" && /\/(purchase-orders|suppliers)(\/|$)/.test(url)) return purchasingReadGuard(request, reply);
     if (request.method === "GET") return warehouseReadGuard(request, reply);
     // Creating a warehouse is facility setup: warehouse manager / plant manager / admins only.
     if (request.method === "POST" && /\/warehouses$/.test(url)) return outboundGuard(request, reply);

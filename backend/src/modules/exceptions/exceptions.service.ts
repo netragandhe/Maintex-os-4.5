@@ -147,7 +147,7 @@ export class ExceptionsService {
             escalation_level = COALESCE($3, escalation_level),
             status = CASE WHEN status = 'Active' THEN 'In Review' ELSE status END,
             updated_at = NOW()
-        WHERE id = $1 AND ($4::uuid IS NULL OR tenant_id = $4::uuid)
+        WHERE id = $1 AND tenant_id = $4::uuid
         RETURNING id, owner, escalation_level as "escalationLevel", status;
       `, [id, input.owner, input.escalationLevel, tenantId || null]);
       if (res.rows.length === 0) throw new NotFoundError(`Exception ${id} not found.`);
@@ -166,7 +166,7 @@ export class ExceptionsService {
             resolution_notes = $2,
             resolved_at = NOW(),
             updated_at = NOW()
-        WHERE id = $1 AND ($3::uuid IS NULL OR tenant_id = $3::uuid)
+        WHERE id = $1 AND tenant_id = $3::uuid
         RETURNING id, status, resolution_notes as "resolutionNotes", resolved_at as "resolvedAt";
       `, [id, input.resolutionNotes, tenantId || null]);
       if (res.rows.length === 0) throw new NotFoundError(`Exception ${id} not found.`);

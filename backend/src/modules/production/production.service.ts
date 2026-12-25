@@ -684,7 +684,7 @@ export class ProductionService {
       let resolvedSkuUom: string | null = null;
       if (skuId) {
         const skuCheck = await client.query(
-          `SELECT id, name, sku_code, uom FROM public.skus 
+          `SELECT id, name, sku_code, uom, category FROM public.skus 
            WHERE (id::text = $1 OR sku_code = $1 OR LOWER(name) = LOWER($1)) 
              AND tenant_id = $2 
            LIMIT 1;`,
@@ -692,6 +692,13 @@ export class ProductionService {
         );
         if (skuCheck.rows.length === 0) {
           throw new ValidationError(`Selected SKU (${skuId}) does not exist`);
+        }
+        // A production order makes a product: raw materials and packaging are consumed, never produced.
+        const skuCategory = String(skuCheck.rows[0].category || "").toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "");
+        if (["RAW_MATERIAL", "RAW_MATERIALS", "PACKAGING", "PACKAGING_MATERIAL", "INGREDIENT", "INGREDIENTS", "CONSUMABLE", "CONSUMABLES"].includes(skuCategory)) {
+          throw new ValidationError(
+            `${skuCheck.rows[0].sku_code || skuCheck.rows[0].name} is a ${skuCheck.rows[0].category} item. Production orders can only be created for finished or semi-finished products.`
+          );
         }
         skuId = skuCheck.rows[0].id;
         resolvedSkuUom = skuCheck.rows[0].uom || "Units";
@@ -878,7 +885,11 @@ export class ProductionService {
       let idx = 1;
 
       if (input.skuId) {
-        const skuCheck = await client.query(`SELECT id FROM public.skus WHERE id = $1 AND tenant_id = $2;`, [input.skuId, tenantId]);
+        const skuCheck = await client.query(`SELECT id, sku_code, name, category FROM public.skus WHERE id::text = $1 AND tenant_id = $2;`, [String(input.skuId), tenantId]);
+        const changedSkuCategory = String(skuCheck.rows[0]?.category || "").toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "");
+        if (skuCheck.rows[0] && ["RAW_MATERIAL", "RAW_MATERIALS", "PACKAGING", "PACKAGING_MATERIAL", "INGREDIENT", "INGREDIENTS", "CONSUMABLE", "CONSUMABLES"].includes(changedSkuCategory)) {
+          throw new ValidationError(`${skuCheck.rows[0].sku_code || skuCheck.rows[0].name} is a ${skuCheck.rows[0].category} item. Production orders can only be created for finished or semi-finished products.`);
+        }
         if (skuCheck.rows.length === 0) throw new ValidationError("Selected SKU does not exist for this organization");
         updates.push(`sku_id = $${idx++}`);
         values.push(input.skuId);
@@ -905,6 +916,7 @@ export class ProductionService {
         values.push(plantCheck.rows[0].id);
       }
 
+      let newLineId: string | null | undefined = undefined;
       if (input.lineId !== undefined) {
         if (input.lineId) {
           const lineCheck = await client.query(
@@ -916,9 +928,11 @@ export class ProductionService {
           }
           updates.push(`line_id = $${idx++}`);
           values.push(lineCheck.rows[0].id);
+          newLineId = lineCheck.rows[0].id;
         } else {
           updates.push(`line_id = $${idx++}`);
           values.push(null);
+          newLineId = null;
         }
       }
 
@@ -991,6 +1005,10 @@ export class ProductionService {
               `Invalid production order status transition from ${currentStatus} to ${nextStatus}. Allowed: [${allowedNext.join(", ") || "none"}].`
             );
           }
+        }
+        if (nextStatus === "IN_PROGRESS" && currentStatus !== "IN_PROGRESS") {
+          await this.assertOrderCanStart(tenantId, existing.id, newLineId !== undefined ? { lineIdOverride: newLineId } : {});
+          updates.push(`actual_start = COALESCE(actual_start, NOW())`);
         }
         updates.push(`status = $${idx++}`);
         values.push(nextStatus);
@@ -1511,6 +1529,9 @@ export class ProductionService {
 
     const isCompleted = !input.keepInProgress && targetQty > 0 && nextProduced >= targetQty;
     const nextStatus = isCompleted ? "COMPLETED" : "IN_PROGRESS";
+    if (!["IN_PROGRESS", "RUNNING", "PARTIAL", "PAUSED"].includes(currentStatus)) {
+      await this.assertOrderCanStart(tenantId, order.id);
+    }
 
     const [updated] = await db
       .update(productionOrders)
@@ -1531,6 +1552,62 @@ export class ProductionService {
     }
 
     return this.getOrderById(tenantId, updated.id);
+  }
+
+  /**
+   * Gate for putting an order on the floor (IN_PROGRESS / RUNNING / PARTIAL).
+   * - The order must have a production line.
+   * - On its first start, the line must have a passed Pre-Op clearance signed in the last 24 hours.
+   *   Resuming an order that already started does not need a new clearance.
+   */
+  async assertOrderCanStart(tenantId: string, orderId: string, opts: { lineIdOverride?: string | null } = {}) {
+    const validTenant = requireTenantId(tenantId);
+    const { rows } = await pool.query(
+      `SELECT po.id, po.order_number, po.line_id, po.actual_start, pl.name AS line_name
+         FROM public.production_orders po
+         LEFT JOIN public.production_lines pl ON pl.id = po.line_id AND pl.tenant_id = po.tenant_id
+        WHERE po.tenant_id = $1 AND (po.id::text = $2 OR po.order_number = $2)
+        LIMIT 1`,
+      [validTenant, String(orderId)]
+    );
+    const order = rows[0];
+    if (!order) throw new NotFoundError("Production Order", `Order '${orderId}' not found`);
+    const lineId = opts.lineIdOverride !== undefined ? opts.lineIdOverride : order.line_id;
+    if (!lineId) {
+      throw new BusinessRuleError(
+        `Order ${order.order_number} has no production line. Assign a line before starting production.`
+      );
+    }
+    if (order.actual_start) return;
+    let lineName = order.line_name;
+    if (opts.lineIdOverride !== undefined) {
+      const ln = await pool.query(`SELECT name FROM public.production_lines WHERE id = $1 AND tenant_id = $2`, [lineId, validTenant]);
+      lineName = ln.rows[0]?.name || lineName;
+    }
+    const pre = await pool.query(
+      `SELECT status, checked_at FROM public.ccp_checks
+        WHERE tenant_id = $1 AND line_id = $2 AND ccp_code = 'PRE-OP-CLEARANCE'
+        ORDER BY checked_at DESC NULLS LAST LIMIT 1`,
+      [validTenant, lineId]
+    );
+    const last = pre.rows[0];
+    const label = lineName ? `line ${lineName}` : "this line";
+    if (!last) {
+      throw new BusinessRuleError(
+        `Pre-Op clearance has not been signed for ${label}. Complete the Pre-Op startup checklist before starting order ${order.order_number}.`
+      );
+    }
+    if (!["PASS", "PASSED"].includes(String(last.status || "").toUpperCase())) {
+      throw new BusinessRuleError(
+        `The latest Pre-Op clearance for ${label} failed. Correct the failed items and sign a new Pre-Op checklist before starting order ${order.order_number}.`
+      );
+    }
+    const checkedAt = last.checked_at ? new Date(last.checked_at).getTime() : 0;
+    if (!checkedAt || Date.now() - checkedAt > 24 * 60 * 60 * 1000) {
+      throw new BusinessRuleError(
+        `The Pre-Op clearance for ${label} is older than 24 hours. Sign a new Pre-Op checklist before starting order ${order.order_number}.`
+      );
+    }
   }
 
   async updateOrderStatus(
@@ -1582,6 +1659,10 @@ export class ProductionService {
       throw new BusinessRuleError(
         `Invalid Production Order status transition from '${fromStatus}' to '${toStatus}'.`
       );
+    }
+
+    if (["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(toStatus) && !["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(fromStatus)) {
+      await this.assertOrderCanStart(validTenant, order.id);
     }
 
     const updateData: any = {
@@ -6002,6 +6083,9 @@ export class ProductionService {
         throw new BusinessRuleError(
           `Order ${batch.orderNumber} is ${orderStatusUpper || "not released"}; Planning must release it before execution can start.`
         );
+      }
+      if (orderStatusUpper === "RELEASED") {
+        await this.assertOrderCanStart(tenantId, batch.orderId);
       }
       const batchStatusNow = String(batch.batchStatus || "").toUpperCase().replace(/\s+/g, "_");
       if (!["PLANNED", "DRAFT", "RELEASED", "READY", "PROCESSING", "IN_PROGRESS"].includes(batchStatusNow)) {

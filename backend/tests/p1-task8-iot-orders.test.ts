@@ -15,6 +15,7 @@ const SKU_A = "00000000-0000-4000-8000-000000008811";
 const SKU_B = "00000000-0000-4000-8000-000000008812";
 const ORDER_A = "00000000-0000-4000-8000-000000008821";
 const ASSET_B = "00000000-0000-4000-8000-000000008832";
+const LINE_A = "00000000-0000-4000-8000-000000008841";
 const RAW_GW_KEY_A = "gw-secret-key-tenant-a-8801";
 
 describe("Task 8: P1-10 IoT Security & P1-13 Production Order Status", () => {
@@ -80,6 +81,8 @@ describe("Task 8: P1-10 IoT Security & P1-13 Production Order Status", () => {
     await pool.query(`DELETE FROM public.gateway_api_keys WHERE tenant_id IN ($1, $2)`, [TENANT_A, TENANT_B]).catch(() => {});
     await pool.query(`DELETE FROM public.assets WHERE id = $1`, [ASSET_B]).catch(() => {});
     await pool.query(`DELETE FROM public.production_orders WHERE id = $1`, [ORDER_A]).catch(() => {});
+    await pool.query(`DELETE FROM public.ccp_checks WHERE tenant_id = $1`, [TENANT_A]).catch(() => {});
+    await pool.query(`DELETE FROM public.production_lines WHERE id = $1`, [LINE_A]).catch(() => {});
     await pool.query(`DELETE FROM public.skus WHERE id IN ($1, $2)`, [SKU_A, SKU_B]).catch(() => {});
     await pool.query(`DELETE FROM public.plants WHERE id IN ($1, $2)`, [PLANT_A, PLANT_B]).catch(() => {});
     await pool.query(`DELETE FROM public.tenants WHERE id IN ($1, $2)`, [TENANT_A, TENANT_B]).catch(() => {});
@@ -102,8 +105,27 @@ describe("Task 8: P1-10 IoT Security & P1-13 Production Order Status", () => {
       expect(released.status).toBe("RELEASED");
       expect(released.plantId || released.plant_id).toBe(PLANT_A);
 
+      // Starting needs a line ...
+      await expect(
+        productionService.updateOrder(TENANT_A, ORDER_A, { status: "IN_PROGRESS" })
+      ).rejects.toMatchObject({ statusCode: 422 });
+      await pool.query(
+        `INSERT INTO public.production_lines (id, tenant_id, plant_id, code, name) VALUES ($1, $2, $3, 'T8-LINE-A', 'T8 Line A')
+         ON CONFLICT (id) DO NOTHING`,
+        [LINE_A, TENANT_A, PLANT_A]
+      );
+      // ... and a passed Pre-Op clearance for that line.
+      await expect(
+        productionService.updateOrder(TENANT_A, ORDER_A, { status: "IN_PROGRESS", lineId: LINE_A })
+      ).rejects.toMatchObject({ statusCode: 422 });
+      await pool.query(
+        `INSERT INTO public.ccp_checks (tenant_id, plant_id, line_id, ccp_code, ccp_name, uom, status, checked_at)
+         VALUES ($1, $2, $3, 'PRE-OP-CLEARANCE', 'Pre-Op Startup Checklist (T8 Line A)', '%', 'PASS', NOW())`,
+        [TENANT_A, PLANT_A, LINE_A]
+      );
+
       // Valid transition RELEASED -> IN_PROGRESS -> COMPLETED
-      await productionService.updateOrder(TENANT_A, ORDER_A, { status: "IN_PROGRESS" });
+      await productionService.updateOrder(TENANT_A, ORDER_A, { status: "IN_PROGRESS", lineId: LINE_A });
       await productionService.updateOrder(TENANT_A, ORDER_A, { status: "COMPLETED" });
 
       // Invalid transition COMPLETED -> CANCELLED -> 409

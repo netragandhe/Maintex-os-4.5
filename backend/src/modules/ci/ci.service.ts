@@ -659,7 +659,7 @@ export class CIService {
         why_tree = $8,
         eight_d = $9,
         updated_at = NOW()
-      WHERE id = $10 AND ($11::uuid IS NULL OR tenant_id = $11::uuid)
+      WHERE id = $10 AND tenant_id = $11::uuid
       RETURNING *`,
       [
         updated.title,
@@ -702,11 +702,11 @@ export class CIService {
     const tenantId = userContext?.tenantId ? requireTenantId(userContext.tenantId) : null;
     const res = newStatus
       ? await pool.query(
-          `UPDATE ci_rca_investigations SET current_phase = $1, status = $2, updated_at = NOW() WHERE id = $3 AND ($4::uuid IS NULL OR tenant_id = $4::uuid) RETURNING *`,
+          `UPDATE ci_rca_investigations SET current_phase = $1, status = $2, updated_at = NOW() WHERE id = $3 AND tenant_id = $4::uuid RETURNING *`,
           [nextPhase, newStatus, id, tenantId]
         )
       : await pool.query(
-          `UPDATE ci_rca_investigations SET current_phase = $1, updated_at = NOW() WHERE id = $2 AND ($3::uuid IS NULL OR tenant_id = $3::uuid) RETURNING *`,
+          `UPDATE ci_rca_investigations SET current_phase = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3::uuid RETURNING *`,
           [nextPhase, id, tenantId]
         );
     if (res.rows.length === 0) throw new NotFoundError(`RCA Investigation ${id} not found`);
@@ -737,9 +737,9 @@ export class CIService {
           return { id, message: "Investigation not found in organization" };
         }
       }
-      await client.query("DELETE FROM ci_rca_evidence WHERE rca_id = $1 AND ($2::uuid IS NULL OR rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $2::uuid))", [id, tenantId || null]);
-      await client.query("DELETE FROM ci_rca_hypotheses WHERE rca_id = $1 AND ($2::uuid IS NULL OR rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $2::uuid))", [id, tenantId || null]);
-      await client.query("UPDATE ci_capa_actions SET rca_id = NULL WHERE rca_id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid)", [id, tenantId || null]);
+      await client.query("DELETE FROM ci_rca_evidence WHERE rca_id = $1 AND rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $2::uuid)", [id, tenantId || null]);
+      await client.query("DELETE FROM ci_rca_hypotheses WHERE rca_id = $1 AND rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $2::uuid)", [id, tenantId || null]);
+      await client.query("UPDATE ci_capa_actions SET rca_id = NULL WHERE rca_id = $1 AND tenant_id = $2::uuid", [id, tenantId || null]);
       await client.query(
         "DELETE FROM ci_rca_investigations WHERE id = $1 AND tenant_id = $2",
         [id, tenantId]
@@ -994,7 +994,7 @@ export class CIService {
 
     values.push(id, userContext?.tenantId || null);
     const res = await pool.query(
-      `UPDATE ci_rca_evidence SET ${fields.join(", ")} WHERE id = $${idx} AND ($${idx + 1}::uuid IS NULL OR rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $${idx + 1}::uuid)) RETURNING *`,
+      `UPDATE ci_rca_evidence SET ${fields.join(", ")} WHERE id = $${idx} AND rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $${idx + 1}::uuid) RETURNING *`,
       values
     );
 
@@ -1112,7 +1112,7 @@ export class CIService {
         evidence_result = COALESCE($2, evidence_result),
         validated_by = $3,
         validated_at = $4
-       WHERE id = $5 AND ($6::uuid IS NULL OR rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $6::uuid))
+       WHERE id = $5 AND rca_id IN (SELECT id FROM ci_rca_investigations WHERE tenant_id = $6::uuid)
        RETURNING *`,
       [validationStatus, evidenceResult || null, userName, timestamp, id, userContext?.tenantId || null]
     );
@@ -1122,7 +1122,7 @@ export class CIService {
     if (validationStatus === "Confirmed Root Cause" && hyp.rca_id) {
       await this.advanceInvestigationPhase(hyp.rca_id, "CAPA", userContext);
       await pool.query(
-        `UPDATE ci_rca_investigations SET status = 'Root Cause Validated' WHERE id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid)`,
+        `UPDATE ci_rca_investigations SET status = 'Root Cause Validated' WHERE id = $1 AND tenant_id = $2::uuid`,
         [hyp.rca_id, userContext?.tenantId || null]
       );
     }
@@ -1377,7 +1377,7 @@ export class CIService {
 
     if (fields.length === 0) throw new Error("No fields provided to update");
 
-    const query = `UPDATE ci_capa_actions SET ${fields.join(", ")} WHERE id = $${idx} AND ($${idx + 1}::uuid IS NULL OR tenant_id = $${idx + 1}::uuid) RETURNING *`;
+    const query = `UPDATE ci_capa_actions SET ${fields.join(", ")} WHERE id = $${idx} AND tenant_id = $${idx + 1}::uuid RETURNING *`;
     params.push(id, userContext?.tenantId || null);
 
     const res = await pool.query(query, params);
@@ -1430,7 +1430,7 @@ export class CIService {
       params.push(evidenceNotes);
     }
 
-    const query = `UPDATE ci_capa_actions SET ${setParts.join(", ")} WHERE id = $${idx} AND ($${idx + 1}::uuid IS NULL OR tenant_id = $${idx + 1}::uuid) RETURNING *`;
+    const query = `UPDATE ci_capa_actions SET ${setParts.join(", ")} WHERE id = $${idx} AND tenant_id = $${idx + 1}::uuid RETURNING *`;
     params.push(id, userContext?.tenantId || null);
 
     const res = await pool.query(query, params);
@@ -1471,7 +1471,7 @@ export class CIService {
         evidence_notes = COALESCE($3, evidence_notes),
         verified_by = $4,
         verified_at = $5
-       WHERE id = $6 AND ($7::uuid IS NULL OR tenant_id = $7::uuid)
+       WHERE id = $6 AND tenant_id = $7::uuid
        RETURNING *`,
       [nextStatus, normalizedResult, verificationNotes || null, userName, timestamp, id, userContext?.tenantId || null]
     );
@@ -1846,7 +1846,7 @@ export class CIService {
         benefit_status = $10,
         owner = $11,
         target_date = $12
-      WHERE id = $13 AND ($14::uuid IS NULL OR tenant_id = $14::uuid)
+      WHERE id = $13 AND tenant_id = $14::uuid
       RETURNING *`,
       [
         updated.name,
@@ -1908,7 +1908,7 @@ export class CIService {
         status = 'Completed',
         locked_by = $1,
         locked_at = $2
-       WHERE id = $3 AND ($4::uuid IS NULL OR tenant_id = $4::uuid)
+       WHERE id = $3 AND tenant_id = $4::uuid
        RETURNING *`,
       [userName, timestamp, id, userContext?.tenantId || null]
     );
@@ -1937,7 +1937,7 @@ export class CIService {
         locked_by = NULL,
         locked_at = NULL,
         unlock_reason = $1
-       WHERE id = $2 AND ($3::uuid IS NULL OR tenant_id = $3::uuid)
+       WHERE id = $2 AND tenant_id = $3::uuid
        RETURNING *`,
       [justification || `Unlocked by ${userName} for metric recalculation`, id, userContext?.tenantId || null]
     );
@@ -2082,7 +2082,7 @@ export class CIService {
         owner = $4,
         status = $5,
         review_date = $6
-       WHERE id = $7 AND ($8::uuid IS NULL OR tenant_id = $8::uuid)
+       WHERE id = $7 AND tenant_id = $8::uuid
        RETURNING *`,
       [updated.title, updated.type, updated.version, updated.owner, updated.status, updated.reviewDate, id, userContext?.tenantId || null]
     );

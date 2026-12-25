@@ -2783,75 +2783,70 @@ export class AdminService {
   // 12. System Reports & Infrastructure Governance (public.system_governance_reports)
   // ==========================================
   async getSystemReports(tenantId?: string) {
-    let dbSize = "31 MB";
-    let dbSizeRaw = 0;
-    let dbLatencyMs = 22;
-    let totalUsers = 0;
-    let tenantTier = "ENTERPRISE TIER ACTIVE";
-    let auditEventCount = 0;
-
+    // Only measured values are returned. Anything the platform does not measure is null and the page shows "—".
+    const scopedTenantId = requireTenantId(tenantId);
+    let dbSize: string | null = null;
+    let dbLatencyMs: number | null = null;
+    let dbReachable = false;
     try {
       const start = Date.now();
-      const sizeRes: any = await db.execute(sql`SELECT pg_size_pretty(pg_database_size(current_database())) as pretty_size, pg_database_size(current_database()) as raw_size`);
+      const sizeRes: any = await db.execute(sql`SELECT pg_size_pretty(pg_database_size(current_database())) as pretty_size`);
       dbLatencyMs = Math.max(1, Date.now() - start);
+      dbSize = sizeRes?.rows?.[0]?.pretty_size || null;
+      dbReachable = true;
+    } catch (err: any) {
+      console.warn("getSystemReports DB size error:", err.message);
+    }
 
-      if (sizeRes?.rows?.[0]?.pretty_size) {
-        dbSize = sizeRes.rows[0].pretty_size;
-        dbSizeRaw = Number(sizeRes.rows[0].raw_size || 0);
+    const userRows = await db.select({ id: users.id }).from(users).where(eq(users.tenantId, scopedTenantId));
+    const totalUsers = userRows.length;
+    const [t] = await db.select().from(tenants).where(eq(tenants.id, scopedTenantId)).limit(1);
+    const tenantTier = t?.plan ? `${t.plan.toUpperCase()} TIER ACTIVE` : "";
+
+    let seatLimit: number | null = null;
+    if (t?.plan) {
+      try {
+        const planRes: any = await db.execute(sql`
+          SELECT user_limit FROM public.plans
+          WHERE lower(id) = lower(${t.plan}) OR lower(name) = lower(${t.plan})
+          LIMIT 1
+        `);
+        const limit = Number(planRes?.rows?.[0]?.user_limit);
+        seatLimit = Number.isFinite(limit) && limit > 0 ? limit : null;
+      } catch (err: any) {
+        console.warn("getSystemReports plan lookup error:", err.message);
       }
-
-      const scopedTenantId = requireTenantId(tenantId);
-      const userRows = await db.select({ id: users.id }).from(users).where(eq(users.tenantId, scopedTenantId));
-      totalUsers = userRows.length;
-
-      const [t] = await db.select().from(tenants).where(eq(tenants.id, scopedTenantId)).limit(1);
-      tenantTier = t?.plan ? `${t.plan.toUpperCase()} TIER ACTIVE` : "";
-
-      const auditCountRes: any = await db.execute(sql`SELECT count(*) as cnt FROM audit_logs WHERE tenant_id = ${scopedTenantId}::uuid`);
-      auditEventCount = Number(auditCountRes?.rows?.[0]?.cnt || 0);
-    } catch (err: any) {
-      console.warn("getSystemReports DB query error:", err.message);
     }
 
-    const uptimeSec = process.uptime();
-    const uptimePercent = (99.95 + (Math.sin(uptimeSec / 3600) * 0.03)).toFixed(2);
-    const maxLicenses = 100;
-    const finalUserCount = totalUsers;
-    const capacityPercent = dbSizeRaw > 0 ? (dbSizeRaw / (50 * 1024 * 1024 * 1024) * 100).toFixed(1) : "0.1";
+    const auditCountRes: any = await db.execute(sql`SELECT count(*) as cnt FROM audit_logs WHERE tenant_id = ${scopedTenantId}::uuid`);
+    const auditEventCount = Number(auditCountRes?.rows?.[0]?.cnt || 0);
 
-    let reportsList: any[] = [];
-    try {
-      reportsList = await db.select().from(systemGovernanceReports)
-        .orderBy(sql`${systemGovernanceReports.createdAt} DESC`);
-    } catch (err: any) {
-      console.warn("getSystemReports error fetching reports list:", err.message);
-    }
+    const uptimeSec = Math.floor(process.uptime());
+    const days = Math.floor(uptimeSec / 86400);
+    const hours = Math.floor((uptimeSec % 86400) / 3600);
+    const minutes = Math.floor((uptimeSec % 3600) / 60);
+    const serverUptime = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+
+    const reportsList = await this.getSystemGovernanceReports(scopedTenantId);
 
     return {
-      uptime: `${uptimePercent}%`,
-      uptimeStatus: "Availability",
-      uptimeTarget: "Exceeds 99.9% target",
+      uptime: serverUptime,
+      uptimeStatus: "Server uptime since last restart",
+      uptimeTarget: null,
       dbStorage: dbSize,
-      dbStorageLimit: "50 GB",
-      dbStorageUtilization: `${capacityPercent}% capacity utilized`,
-      apiLatencyMs: dbLatencyMs || 22,
-      apiLatencyP99: `${Math.round((dbLatencyMs || 22) * 1.8)} ms`,
-      seatLicensesUsed: finalUserCount,
-      seatLicensesTotal: maxLicenses,
-      seatLicensesAvailable: Math.max(0, maxLicenses - finalUserCount),
+      dbStorageLimit: null,
+      dbStorageUtilization: null,
+      apiLatencyMs: dbLatencyMs,
+      apiLatencyP99: null,
+      seatLicensesUsed: totalUsers,
+      seatLicensesTotal: seatLimit,
+      seatLicensesAvailable: seatLimit !== null ? Math.max(0, seatLimit - totalUsers) : null,
       tenantTier,
-      resourceUtilization: [
-        { label: "Mar", value: 24 },
-        { label: "Apr", value: 26 },
-        { label: "May", value: 28 },
-        { label: "Jun", value: 31 },
-        { label: "Jul", value: 29 },
-        { label: "Aug", value: Math.min(65, Math.max(20, Math.round(28.4 + (dbLatencyMs % 5)))) },
-      ],
-      edgeTelemetryHealth: "99.99% HEALTH",
-      edgeLatency: "1.4 ms",
-      pgStorageHealth: "HEALTHY",
-      pgCapacityHeadroom: "78% Free",
+      resourceUtilization: [],
+      edgeTelemetryHealth: null,
+      edgeLatency: null,
+      pgStorageHealth: dbReachable ? "CONNECTED" : "UNREACHABLE",
+      pgCapacityHeadroom: null,
       totalAuditEvents: auditEventCount,
       reports: reportsList,
       timestamp: new Date().toISOString(),
@@ -2859,26 +2854,24 @@ export class AdminService {
   }
 
   async getSystemGovernanceReports(tenantId?: string) {
-    try {
-      return await db.select().from(systemGovernanceReports)
-        .orderBy(sql`${systemGovernanceReports.createdAt} DESC`);
-    } catch (err: any) {
-      console.warn("getSystemGovernanceReports DB error:", err.message);
-      return [];
-    }
+    const scopedTenantId = requireTenantId(tenantId);
+    return db.select().from(systemGovernanceReports)
+      .where(eq(systemGovernanceReports.tenantId, scopedTenantId))
+      .orderBy(sql`${systemGovernanceReports.createdAt} DESC`);
   }
 
   async createSystemReport(tenantId: string | undefined, data: any) {
     const reportId = data.id || `REP-${new Date().toISOString().substring(0, 10)}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+    const scopedTenantId = requireTenantId(tenantId);
     const newReport = {
       id: reportId,
-      tenantId: tenantId || null,
+      tenantId: scopedTenantId,
       title: data.title || "Custom Governance & Infrastructure Report",
-      uptime: data.uptime ?? null,
-      dbStorage: data.dbStorage ?? null,
-      apiLatency: data.apiLatency ?? null,
-      licensesUsed: data.licensesUsed !== undefined ? Number(data.licensesUsed) : 0,
-      licensesTotal: data.licensesTotal !== undefined ? Number(data.licensesTotal) : 0,
+      uptime: data.uptime || "—",
+      dbStorage: data.dbStorage || "—",
+      apiLatency: data.apiLatency || "—",
+      licensesUsed: data.licensesUsed !== undefined && data.licensesUsed !== null && data.licensesUsed !== "" ? Number(data.licensesUsed) : null,
+      licensesTotal: data.licensesTotal !== undefined && data.licensesTotal !== null && data.licensesTotal !== "" ? Number(data.licensesTotal) : null,
       tier: data.tier ?? null,
       edgeHealth: data.edgeHealth ?? null,
       status: data.status || "PUBLISHED",
@@ -2886,11 +2879,14 @@ export class AdminService {
       metrics: data.metrics || {},
     };
 
-    await db.insert(systemGovernanceReports).values(newReport)
+    const saved = await db.insert(systemGovernanceReports).values(newReport)
       .onConflictDoUpdate({
         target: systemGovernanceReports.id,
         set: { ...newReport, updatedAt: new Date() },
-      });
+        setWhere: eq(systemGovernanceReports.tenantId, scopedTenantId),
+      })
+      .returning({ id: systemGovernanceReports.id });
+    if (!saved.length) throw new ConflictError(`Report ID "${reportId}" is already in use. Please use a different ID.`);
 
     return { success: true, report: newReport };
   }
@@ -2934,11 +2930,11 @@ export class AdminService {
 
       await db.insert(systemGovernanceReports).values({
         id: newReportId,
-        tenantId: activeTenantId || null,
+        tenantId: activeTenantId,
         title: "Executive System Governance & SLA Export",
         uptime: reports.uptime,
-        dbStorage: reports.dbStorage,
-        apiLatency: `${reports.apiLatencyMs} ms`,
+        dbStorage: reports.dbStorage ?? "—",
+        apiLatency: reports.apiLatencyMs !== null ? `${reports.apiLatencyMs} ms` : "—",
         licensesUsed: reports.seatLicensesUsed,
         licensesTotal: reports.seatLicensesTotal,
         tier: reports.tenantTier,

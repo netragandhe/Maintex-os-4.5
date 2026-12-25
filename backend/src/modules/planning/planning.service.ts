@@ -7,6 +7,7 @@ import { plants } from "../../db/schema/tenants.js";
 import { inventoryLots, shipmentOrders, rawMaterialReservations } from "../../db/schema/warehouse.js";
 import { eq, and, or, sql, inArray, desc } from "drizzle-orm";
 import { BusinessRuleError, ConflictError, ValidationError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { validateWholeNumberForCountUnit } from "../../shared/utils/validationHelpers.js";
 import {
   CreateCustomerOrderInput,
   UpdateCustomerOrderInput,
@@ -234,6 +235,24 @@ export class PlanningService {
       updateValues.customerName = input.customer || input.customerName;
     }
     if (input.quantity !== undefined) {
+      // When the request carries no unit, the order's stored unit (or its SKU's unit) decides
+      // whether a fractional quantity is allowed, exactly as on create.
+      if (!input.uom && !input.unit) {
+        const isUuidRef = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+        const [stored] = await db
+          .select({ uom: customerOrders.uom, skuUom: skus.uom })
+          .from(customerOrders)
+          .leftJoin(skus, eq(skus.id, customerOrders.skuId))
+          .where(
+            isUuidRef
+              ? and(eq(customerOrders.tenantId, tenantId), eq(customerOrders.id, id))
+              : and(eq(customerOrders.tenantId, tenantId), eq(customerOrders.orderNumber, id))
+          )
+          .limit(1);
+        const storedUnit = stored?.uom || stored?.skuUom || undefined;
+        const check = validateWholeNumberForCountUnit(input.quantity, storedUnit, "Quantity");
+        if (!check.valid) throw new ValidationError(check.message!);
+      }
       updateValues.quantity = input.quantity.toString();
     }
     if (input.priority) {
@@ -1176,12 +1195,13 @@ export class PlanningService {
   }
 
   // ---- Restored from dc23aca7 (lost in merge d9ed0905): DB-backed APS scheduling ----
-  private async getCustomUoms() {
+  private async getCustomUoms(tenantId: string) {
     try {
       const res = await db.execute(sql`
         SELECT code, name, base_unit, conversion_factor
         FROM public.uoms
-        WHERE status IS NULL OR UPPER(status) = 'ACTIVE'
+        WHERE (tenant_id = ${tenantId}::uuid OR tenant_id IS NULL)
+          AND (status IS NULL OR UPPER(status) = 'ACTIVE')
       `);
       return (res.rows || []) as any[];
     } catch {
@@ -1338,7 +1358,9 @@ export class PlanningService {
       .select()
       .from(boms)
       .where(and(eq(boms.tenantId, tenantId), eq(boms.skuId, sku.id)));
-    const activeBom = bomRows.find((b) => String(b.status || "").toUpperCase() !== "INACTIVE" && b.isDefault) || bomRows[0];
+    // Same rule as MRP: only an Active / Approved / Released recipe is used, the default one first.
+    const usableBoms = bomRows.filter((b) => ["ACTIVE", "APPROVED", "RELEASED"].includes(String(b.status || "").trim().toUpperCase()));
+    const activeBom = usableBoms.find((b) => b.isDefault) || usableBoms[0];
 
     const missingMaterials: any[] = [];
     if (activeBom) {
@@ -1350,7 +1372,7 @@ export class PlanningService {
         WHERE bi.bom_id = ${activeBom.id}
       `);
       const bomChildren = (itemsRes.rows || []) as any[];
-      const customUoms = await this.getCustomUoms();
+      const customUoms = await this.getCustomUoms(tenantId);
       const now = new Date();
 
       const lots = await db
@@ -2326,23 +2348,41 @@ export class PlanningService {
    */
   async computeLiveMrpRequirements(tenantId: string, plantId?: string) {
     const resolvedPlant = await this.resolvePlantId(tenantId, plantId);
-    const [allSkus, allOrders, allPos, allBoms, allBomItems, allLots, allResv, allPrs] = await Promise.all([
+    const [allSkus, allOrders, allPos, allBoms, allLots, allResv, allPrs] = await Promise.all([
       db.select().from(skus).where(eq(skus.tenantId, tenantId)),
       db.select().from(customerOrders).where(eq(customerOrders.tenantId, tenantId)),
       db.select().from(productionOrders).where(eq(productionOrders.tenantId, tenantId)),
       db.select().from(boms).where(eq(boms.tenantId, tenantId)),
-      db.select().from(bomItems),
       db.select().from(inventoryLots).where(eq(inventoryLots.tenantId, tenantId)),
       db.select().from(rawMaterialReservations).where(eq(rawMaterialReservations.tenantId, tenantId)),
       db.select().from(purchaseRequisitions).where(eq(purchaseRequisitions.tenantId, tenantId)),
     ]);
 
+    // Only released recipes drive material planning: Draft / Under Review / Inactive BOMs are ignored.
+    // Among a SKU's usable BOMs the default one wins.
+    const isUsableBom = (b: typeof allBoms[number]) =>
+      ["ACTIVE", "APPROVED", "RELEASED"].includes(String(b.status || "").trim().toUpperCase());
     const bomBySku = new Map<string, typeof allBoms[number]>();
     for (const b of allBoms) {
-      if (b.isDefault || !bomBySku.has(b.skuId)) {
+      if (!isUsableBom(b)) continue;
+      const current = bomBySku.get(b.skuId);
+      if (!current || (b.isDefault && !current.isDefault)) {
         bomBySku.set(b.skuId, b);
       }
     }
+
+    // Lines of this company's BOMs only (bom_items has no tenant column of its own).
+    const usableBomIds = Array.from(new Set(Array.from(bomBySku.values()).map((b) => b.id)));
+    const allBomItems = usableBomIds.length > 0
+      ? await db.select().from(bomItems).where(inArray(bomItems.bomId, usableBomIds))
+      : [];
+
+    // A BOM line saved without a SKU link is matched to this company's SKU by its code.
+    const skuIdByCode = new Map<string, string>();
+    for (const sk of allSkus) {
+      if (sk.skuCode) skuIdByCode.set(String(sk.skuCode).trim().toUpperCase(), sk.id);
+    }
+    const unlinkedComponents: string[] = [];
 
     const itemsByBom = new Map<string, typeof allBomItems>();
     for (const item of allBomItems) {
@@ -2381,10 +2421,17 @@ export class PlanningService {
       if (bom && components.length > 0) {
         const batchSize = Number(bom.batchSize) || 1;
         for (const comp of components) {
-          if (!comp.componentSkuId) continue;
+          const compAny = comp as any;
+          const compCode = String(compAny.skuCode || compAny.componentCode || "").trim().toUpperCase();
+          const componentSkuId = comp.componentSkuId || (compCode ? skuIdByCode.get(compCode) : undefined);
+          if (!componentSkuId) {
+            const label = `${bom.name || bom.id}: ${compAny.componentName || compCode || comp.id}`;
+            if (!unlinkedComponents.includes(label)) unlinkedComponents.push(label);
+            continue;
+          }
           const scrapMultiplier = 1 + (Number(comp.scrapPercentage) || 0) / 100;
           const needed = (qty / batchSize) * (Number(comp.quantity) || 0) * scrapMultiplier;
-          grossBySku.set(comp.componentSkuId, (grossBySku.get(comp.componentSkuId) || 0) + needed);
+          grossBySku.set(componentSkuId, (grossBySku.get(componentSkuId) || 0) + needed);
         }
       } else {
         grossBySku.set(skuId, (grossBySku.get(skuId) || 0) + qty);
@@ -2397,7 +2444,7 @@ export class PlanningService {
     }
 
     for (const po of allPos) {
-      if (!["PLANNED", "SCHEDULED", "RELEASED", "RUNNING"].includes((po.status || "").toUpperCase())) continue;
+      if (!["PLANNED", "SCHEDULED", "RELEASED", "RUNNING", "IN_PROGRESS", "PARTIAL", "PAUSED"].includes((po.status || "").toUpperCase())) continue;
       const remaining = Math.max(0, (Number(po.targetQuantity) || 0) - (Number(po.producedQuantity) || 0));
       explodeDemand(po.skuId, remaining);
     }
@@ -2458,7 +2505,13 @@ export class PlanningService {
       });
     }
 
-    return results.sort((a, b) => b.netShortage - a.netShortage || b.grossRequirement - a.grossRequirement);
+    if (unlinkedComponents.length > 0) {
+      console.warn(`[MRP] ${unlinkedComponents.length} BOM line(s) are not linked to a SKU and were not planned: ${unlinkedComponents.join("; ")}`);
+    }
+    const sorted = results.sort((a, b) => b.netShortage - a.netShortage || b.grossRequirement - a.grossRequirement);
+    // Callers that return this list to the page can show which BOM lines could not be planned.
+    Object.defineProperty(sorted, "unlinkedComponents", { value: unlinkedComponents, enumerable: false });
+    return sorted;
   }
 
   async generateMrpBaselineRequirements(tenantId: string, plantId?: string) {
@@ -2514,26 +2567,40 @@ export class PlanningService {
       targetPlant = plantRow?.name || plantRow?.code || resolvedPlantId;
     }
 
-    const [allSkus, allOrders, allPos, allBoms, allBomItems, allLots, allResv, allPrs] = await Promise.all([
+    const [allSkus, allOrders, allPos, allBoms, allLots, allResv, allPrs] = await Promise.all([
       db.select().from(skus).where(eq(skus.tenantId, tenantId)),
       db.select().from(customerOrders).where(eq(customerOrders.tenantId, tenantId)),
       db.select().from(productionOrders).where(eq(productionOrders.tenantId, tenantId)),
       db.select().from(boms).where(eq(boms.tenantId, tenantId)),
-      db.select().from(bomItems),
       db.select().from(inventoryLots).where(eq(inventoryLots.tenantId, tenantId)),
       db.select().from(rawMaterialReservations).where(eq(rawMaterialReservations.tenantId, tenantId)),
       db.select().from(purchaseRequisitions).where(eq(purchaseRequisitions.tenantId, tenantId)),
     ]);
 
     const skuById = new Map<string, typeof allSkus[number]>();
+    const skuIdByCode = new Map<string, string>();
     for (const s of allSkus) {
       skuById.set(s.id, s);
+      if (s.skuCode) skuIdByCode.set(String(s.skuCode).trim().toUpperCase(), s.id);
     }
 
+    // Same BOM rules as the live MRP: only Active / Approved / Released recipes, default first.
     const bomBySku = new Map<string, typeof allBoms[number]>();
     for (const b of allBoms) {
-      if (b.isDefault || !bomBySku.has(b.skuId)) {
+      if (!["ACTIVE", "APPROVED", "RELEASED"].includes(String(b.status || "").trim().toUpperCase())) continue;
+      const current = bomBySku.get(b.skuId);
+      if (!current || (b.isDefault && !current.isDefault)) {
         bomBySku.set(b.skuId, b);
+      }
+    }
+    const usableBomIds = Array.from(new Set(Array.from(bomBySku.values()).map((b) => b.id)));
+    const allBomItems = usableBomIds.length > 0
+      ? await db.select().from(bomItems).where(inArray(bomItems.bomId, usableBomIds))
+      : [];
+    for (const it of allBomItems) {
+      if (!it.componentSkuId && it.skuCode) {
+        const linked = skuIdByCode.get(String(it.skuCode).trim().toUpperCase());
+        if (linked) (it as any).componentSkuId = linked;
       }
     }
 
@@ -2578,7 +2645,7 @@ export class PlanningService {
     }
 
     for (const po of allPos) {
-      if (!["PLANNED", "SCHEDULED", "RELEASED", "RUNNING"].includes((po.status || "").toUpperCase())) continue;
+      if (!["PLANNED", "SCHEDULED", "RELEASED", "RUNNING", "IN_PROGRESS", "PARTIAL", "PAUSED"].includes((po.status || "").toUpperCase())) continue;
       if (resolvedPlantId && po.plantId && po.plantId !== resolvedPlantId) continue;
       if (!po.skuId) continue;
       const remaining = Math.max(0, (Number(po.targetQuantity) || 0) - (Number(po.producedQuantity) || 0));

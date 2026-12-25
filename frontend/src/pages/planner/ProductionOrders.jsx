@@ -87,8 +87,14 @@ export function ProductionOrders() {
   }, [loadMasterData]);
 
   // Available Master SKUs from live DB or context
+  // Raw materials and packaging are consumed by orders, never produced: they are not offered here.
   const availableSkus = useMemo(() => {
-    return dbSkus.length > 0 ? dbSkus : skus;
+    const list = dbSkus.length > 0 ? dbSkus : skus;
+    const consumed = ["RAW_MATERIAL", "RAW_MATERIALS", "PACKAGING", "PACKAGING_MATERIAL", "INGREDIENT", "INGREDIENTS", "CONSUMABLE", "CONSUMABLES"];
+    return (list || []).filter((s) => {
+      const cat = String(s?.category || "").toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "");
+      return !consumed.includes(cat);
+    });
   }, [dbSkus, skus]);
 
   // Available Lines from live DB or context
@@ -281,7 +287,7 @@ export function ProductionOrders() {
 
   const handleOpenCreateModal = async () => {
     await loadMasterData();
-    const currentSkus = dbSkus.length > 0 ? dbSkus : availableSkus;
+    const currentSkus = availableSkus;
     const currentLines = dbLines.length > 0 ? dbLines : availableLines;
     const firstSkuVal = currentSkus[0]?.id || currentSkus[0]?.skuId || "";
     const firstLineVal = currentLines[0]?.id || currentLines[0]?.lineId || "";

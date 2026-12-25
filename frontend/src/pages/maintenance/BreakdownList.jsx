@@ -205,11 +205,11 @@ export function BreakdownList() {
         d = new Date(val);
       }
       if (isNaN(d.getTime())) return val;
-      return d.toLocaleDateString("en-IN", {
+      return d.toLocaleDateString(undefined, {
         day: "2-digit",
         month: "short",
         year: "numeric"
-      }) + " " + d.toLocaleTimeString("en-IN", {
+      }) + " " + d.toLocaleTimeString(undefined, {
         hour: "2-digit",
         minute: "2-digit",
         hour12: true
@@ -1129,7 +1129,7 @@ export function BreakdownList() {
               </div>
 
               <div>
-                <span style={{ color: "var(--text-muted)", fontSize: "11px", textTransform: "uppercase", fontWeight: 600 }}>Reported Time (IST):</span>
+                <span style={{ color: "var(--text-muted)", fontSize: "11px", textTransform: "uppercase", fontWeight: 600 }}>Reported Time:</span>
                 <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
                   {formatBreakdownTime(selectedBreakdown.startTime)}
                 </div>

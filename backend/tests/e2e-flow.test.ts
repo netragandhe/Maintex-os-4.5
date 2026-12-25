@@ -203,6 +203,23 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
     });
     expect(relOrderRes.statusCode).toBe(200);
 
+    // An order starts only after a passed Pre-Op clearance for its line (the block itself is covered in p1-task8).
+    // QUALITY: sign the Pre-Op startup checklist for the line (e-signature PIN).
+    const preOpRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/quality/sanitation/preop",
+      headers: { authorization: `Bearer ${tokens.quality}` },
+      payload: {
+        line: seed.lines.processing,
+        items: [
+          { name: "Food-contact surfaces clean", passed: true },
+          { name: "Guards and seals in place", passed: true },
+        ],
+        signaturePin: DEMO_PIN,
+      },
+    });
+    expect([200, 201]).toContain(preOpRes.statusCode);
+
     const startOrderRes = await app.inject({
       method: "PUT",
       url: `/api/v1/production/orders/${poId}`,
