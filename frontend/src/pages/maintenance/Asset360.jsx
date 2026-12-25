@@ -1365,7 +1365,7 @@ export function Asset360() {
                     <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)" }}>
                       <div style={{ color: "var(--text-muted)", fontSize: "11px" }}>Plant</div>
                       <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
-                        {asset.plant || "Plant 1 - North Facility"}
+                        {asset.plant || "—"}
                       </div>
                     </div>
 

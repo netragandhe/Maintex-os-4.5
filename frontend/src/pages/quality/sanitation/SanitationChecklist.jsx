@@ -258,7 +258,7 @@ export function SanitationChecklist() {
             >
               <option value="CIP Loop 01 (Rotary Filler & Intake Manifold)">CIP Loop 01 (Rotary Filler & Intake Manifold)</option>
               <option value="CIP Loop 02 (Plate Pasteurizer & Holding Tubes)">CIP Loop 02 (Plate Pasteurizer & Holding Tubes)</option>
-              <option value="CIP Loop 03 (Syrup Blending Tank 04)">CIP Loop 03 (Syrup Blending Tank 04)</option>
+              <option value="CIP Loop 03 (Brine Injection Tank 04)">CIP Loop 03 (Brine Injection Tank 04)</option>
             </select>
           </div>
 

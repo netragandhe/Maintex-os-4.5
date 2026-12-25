@@ -305,7 +305,7 @@ export function UserStatusPage() {
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Plant</span>
-                  <span style={{ color: "var(--text-primary)", fontSize: "13px" }}>{viewingUser.plant || "Plant 1 - Meat Processing & Smokehouse Facility"}</span>
+                  <span style={{ color: "var(--text-primary)", fontSize: "13px" }}>{viewingUser.plant || "—"}</span>
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Last Login</span>

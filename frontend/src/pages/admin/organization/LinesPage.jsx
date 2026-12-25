@@ -162,7 +162,7 @@ export function LinesPage() {
     if (matched?.name) return matched.name.split(" - ")[0];
     if (line.plantName && line.plantName !== "Main Facility") return line.plantName;
     if (plants.length > 0 && plants[0]?.name) return plants[0].name.split(" - ")[0];
-    return "Plant 1 - Meat Processing Facility";
+    return "—";
   };
 
   const filteredLines = useMemo(() => {

@@ -425,6 +425,8 @@ export class AdminService {
   async getAllUsers(tenantId?: string) {
     try {
       const validTenantId = isUuidString(tenantId) ? tenantId : undefined;
+      // No company context -> no users (never list every company's users).
+      if (!validTenantId) return [];
       const userList = validTenantId
         ? await db.select().from(users).where(eq(users.tenantId, validTenantId)).orderBy(desc(users.createdAt))
         : await db.select().from(users).orderBy(desc(users.createdAt));
@@ -1041,17 +1043,13 @@ export class AdminService {
             .where(eq(auditLogs.tenantId, tenantId))
             .orderBy(sql`${auditLogs.createdAt} DESC`)
             .limit(100)
-        : await db
-            .select()
-            .from(auditLogs)
-            .orderBy(sql`${auditLogs.createdAt} DESC`)
-            .limit(100);
+        : [];
 
-      const userList = await db.select().from(users);
+      const userList = isTenantUuid ? await db.select().from(users).where(eq(users.tenantId, tenantId as string)) : [];
 
       mappedDbLogs = dbLogs.map((log, index) => {
         const user = userList.find((u) => u.id === log.userId);
-        const userName = user ? `${user.firstName} ${user.lastName}`.trim() : (userList[0] ? `${userList[0].firstName} ${userList[0].lastName}`.trim() : "System Administrator");
+        const userName = user ? `${user.firstName} ${user.lastName}`.trim() : "—";
         const details = (log.newValues as any)?.name || (log.newValues as any)?.details || (log.newValues as any)?.email || "";
 
         let actionText = log.action.replace(/_/g, " ");
@@ -1150,7 +1148,9 @@ export class AdminService {
         const indexMatch = logId.match(/ACT-(\d+)/i);
         if (indexMatch) {
           const indexNum = parseInt(indexMatch[1], 10) - 801;
-          const logs = await db.select().from(auditLogs).orderBy(sql`${auditLogs.createdAt} DESC`).limit(150);
+          const logs = isUuidString(tenantId)
+            ? await db.select().from(auditLogs).where(eq(auditLogs.tenantId, tenantId)).orderBy(sql`${auditLogs.createdAt} DESC`).limit(150)
+            : [];
           if (logs[indexNum]) targetId = logs[indexNum].id;
         }
       }
@@ -1753,7 +1753,7 @@ export class AdminService {
     try {
       const scopedRoles = isUuidString(tenantId)
         ? await db.select().from(roles).where(eq(roles.tenantId, tenantId))
-        : await db.select().from(roles);
+        : [];
       let allPerms = await db.select().from(permissions);
 
       const matchesRole = (r: any) =>
@@ -1988,8 +1988,12 @@ export class AdminService {
   }
 
   async getApprovalRules(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
-      const dbRules = await db.select().from(approvalRules).orderBy(approvalRules.id);
+      // Own company's rules plus global (tenant-less) defaults only.
+      const dbRules = await db.select().from(approvalRules)
+        .where(or(eq(approvalRules.tenantId, tenantId as string), isNull(approvalRules.tenantId)))
+        .orderBy(approvalRules.id);
       if (dbRules) {
         return dbRules.map((r) => ({
           id: r.id,
@@ -2019,7 +2023,7 @@ export class AdminService {
       activeTenantId = requireTenantId(tenantId);
     }
 
-    const allRules = await db.select().from(approvalRules);
+    const allRules = await db.select().from(approvalRules).where(eq(approvalRules.tenantId, activeTenantId as string));
     const newId = `APR-0${allRules.length + 1}`;
 
     const [created] = await db
@@ -2406,9 +2410,11 @@ export class AdminService {
   // ==========================================
   async getAuditLogs(tenantId?: string, query?: string) {
     let logs: any[] = [];
+    // Audit trail is strictly per company: no tenant, no rows.
+    if (!isUuidString(tenantId)) return [];
     try {
-      const dbLogs = await db.select().from(auditLogs).orderBy(sql`${auditLogs.createdAt} DESC`).limit(100);
-      const userList = await db.select().from(users);
+      const dbLogs = await db.select().from(auditLogs).where(eq(auditLogs.tenantId, tenantId as string)).orderBy(sql`${auditLogs.createdAt} DESC`).limit(100);
+      const userList = await db.select().from(users).where(eq(users.tenantId, tenantId as string));
 
       logs = dbLogs.map((item, idx) => {
         const u = userList.find((usr) => usr.id === item.userId);
@@ -2418,9 +2424,9 @@ export class AdminService {
           id: item.id,
           timestamp: formatAuditDateTime(item.createdAt),
           user: userName,
-          userRole: (u as any)?.role || "System Administrator",
+          userRole: (u as any)?.role || "—",
           entityType: item.entityType || "General",
-          entityId: item.entityId || "SYS-001",
+          entityId: item.entityId || "—",
           action: item.action || "Updated",
           oldValue: item.oldValues ? (typeof item.oldValues === "string" ? item.oldValues : JSON.stringify(item.oldValues)) : "-",
           newValue: item.newValues ? (typeof item.newValues === "string" ? item.newValues : JSON.stringify(item.newValues)) : "-",

@@ -2037,7 +2037,7 @@ export class PlanningService {
         lineId: line.id,
         lineCode: line.code,
         name: line.name,
-        plantName: line.plantName || "Main Plant",
+        plantName: line.plantName || "—",
         availableHours: availableHoursPerLine,
         plannedHours,
         remainingHours,
@@ -2063,34 +2063,35 @@ export class PlanningService {
   }
 
   async getWorkCenters(tenantId: string, plantId?: string) {
-    return [
-      {
-        lineId: "LIN-01",
-        lineCode: "LINE-1",
-        name: "Line 1 - Smokehouse & Grinder Line",
-        plantFacility: "Plant 1 - Meat Processing & Smokehouse Facility",
-        ratedCapacity: "2,500 LBS/HR",
-        assignedAssetsCount: 4,
-        assetDescription: "4 Machines (Weiler Grinder, Ruhle Injector, Smokehouse 3, Multivac R535)",
-        scheduledLoadHours: 0,
-        utilizationPercent: 0,
-        availableCapacityHours: 120,
-        status: "RUNNING"
-      },
-      {
-        lineId: "LIN-02",
-        lineCode: "LINE-2",
-        name: "Line 2 Packaging & Sealing",
-        plantFacility: "Main Processing Plant",
-        ratedCapacity: "—",
-        assignedAssetsCount: 5,
-        assetDescription: "5 Machines (Depalletizer, Rinser, Seamer, Retort)",
-        scheduledLoadHours: 0,
-        utilizationPercent: 0,
-        availableCapacityHours: 120,
-        status: "RUNNING"
-      }
-    ];
+    // Real production lines of this company with their registered assets (no invented lines/machines).
+    if (!isValidUuid(tenantId)) return [];
+    const scopePlant = isValidUuid(plantId) ? plantId : null;
+    const res = await pool.query(
+      `SELECT pl.id, COALESCE(pl.line_code, pl.code) AS line_code, pl.name, pl.rated_speed, pl.status,
+              p.name AS plant_name,
+              COUNT(a.id)::int AS asset_count,
+              STRING_AGG(a.name, ', ' ORDER BY a.name) AS asset_names
+         FROM production_lines pl
+         LEFT JOIN plants p ON p.id = pl.plant_id AND p.tenant_id = pl.tenant_id
+         LEFT JOIN assets a ON a.line_id::text = pl.id::text AND a.tenant_id = pl.tenant_id
+        WHERE pl.tenant_id = $1::uuid AND ($2::uuid IS NULL OR pl.plant_id = $2::uuid)
+        GROUP BY pl.id, pl.line_code, pl.code, pl.name, pl.rated_speed, pl.status, p.name
+        ORDER BY pl.name ASC`,
+      [tenantId, scopePlant]
+    );
+    return res.rows.map((r: any) => ({
+      lineId: r.id,
+      lineCode: r.line_code || "",
+      name: r.name,
+      plantFacility: r.plant_name || "—",
+      ratedCapacity: r.rated_speed ? String(r.rated_speed) : "—",
+      assignedAssetsCount: Number(r.asset_count) || 0,
+      assetDescription: r.asset_names || "No machines registered on this line",
+      scheduledLoadHours: 0,
+      utilizationPercent: 0,
+      availableCapacityHours: null,
+      status: String(r.status || "").toUpperCase() || "—",
+    }));
   }
 
   // ============================================================
@@ -3734,7 +3735,8 @@ export class PlanningService {
 
   // --- Plant Manager Extended Operations (MPS, Capacity, Constraints, Recovery) ---
 
-  async listSchedules(plantId?: string) {
+  async listSchedules(plantId?: string, tenantId?: string) {
+    if (!isValidUuid(tenantId)) return [];
     const client = await pool.connect();
     try {
       const res = await client.query(
@@ -3742,9 +3744,9 @@ export class PlanningService {
                 start_time as "startTime", end_time as "endTime", status, locked, 
                 attainment_percent as "attainmentPercent"
          FROM pm_production_schedules
-         WHERE plant_id = $1 OR $1 IS NULL
+         WHERE tenant_id = $2::uuid AND ($1::text IS NULL OR plant_id = $1::text)
          ORDER BY id ASC;`,
-        [plantId || 'PLT-01']
+        [plantId || null, tenantId]
       );
       return res.rows;
     } finally {
@@ -3752,15 +3754,16 @@ export class PlanningService {
     }
   }
 
-  async createSchedule(input: { sku: string; line: string; quantity: number; startTime: string; endTime: string; plantId?: string }) {
+  async createSchedule(input: { sku: string; line: string; quantity: number; startTime: string; endTime: string; plantId?: string }, tenantId?: string) {
+    const tId = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
       const countRes = await client.query(`SELECT count(*) FROM pm_production_schedules;`);
       const newId = `SCH-10${Number(countRes.rows[0].count) + 1}`;
       const res = await client.query(
         `INSERT INTO pm_production_schedules 
-         (id, plant_id, sku_name, line_id, line_name, planned_quantity, start_time, end_time, status, locked)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Scheduled', false)
+         (id, plant_id, sku_name, line_id, line_name, planned_quantity, start_time, end_time, status, locked, tenant_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Scheduled', false, $9)
          RETURNING id, sku_name as "sku", line_name as "line", planned_quantity as "plannedQty",
                    start_time as "startTime", end_time as "endTime", status, locked;`,
         [
@@ -3771,7 +3774,8 @@ export class PlanningService {
           input.line,
           input.quantity,
           input.startTime,
-          input.endTime
+          input.endTime,
+          tId
         ]
       );
       return res.rows[0];
@@ -3786,7 +3790,7 @@ export class PlanningService {
       const res = await client.query(
         `UPDATE pm_production_schedules 
          SET locked = COALESCE($2, NOT locked), updated_at = NOW()
-         WHERE id = $1 AND ($3::uuid IS NULL OR tenant_id = $3::uuid)
+         WHERE id = $1 AND tenant_id = $3::uuid
          RETURNING id, locked, status;`,
         [id, locked !== undefined ? locked : null, tenantId || null]
       );
@@ -3801,7 +3805,7 @@ export class PlanningService {
     const client = await pool.connect();
     try {
       const res = await client.query(
-        `DELETE FROM pm_production_schedules WHERE id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid) RETURNING id;`,
+        `DELETE FROM pm_production_schedules WHERE id = $1 AND tenant_id = $2::uuid RETURNING id;`,
         [id, tenantId || null]
       );
       if (res.rows.length === 0) throw new NotFoundError(`Schedule ${id} not found.`);
@@ -3811,16 +3815,17 @@ export class PlanningService {
     }
   }
 
-  async listCapacity(plantId?: string) {
+  async listCapacity(plantId?: string, tenantId?: string) {
+    if (!isValidUuid(tenantId)) return [];
     const client = await pool.connect();
     try {
       const res = await client.query(
         `SELECT id, line_name as "line", week_code as "week", available_hours as "availableHours",
                 planned_hours as "plannedHours", utilization_percent as "utilPercent", status
          FROM pm_capacity_plans
-         WHERE plant_id = $1 OR $1 IS NULL
+         WHERE tenant_id = $2::uuid AND ($1::text IS NULL OR plant_id = $1::text)
          ORDER BY id ASC;`,
-        [plantId || 'PLT-01']
+        [plantId || null, tenantId]
       );
       return res.rows;
     } finally {
@@ -3828,16 +3833,17 @@ export class PlanningService {
     }
   }
 
-  async listConstraints(plantId?: string) {
+  async listConstraints(plantId?: string, tenantId?: string) {
+    if (!isValidUuid(tenantId)) return [];
     const client = await pool.connect();
     try {
       const res = await client.query(
         `SELECT id, constraint_type as "type", rule_description as "description",
                 affected_line as "line", schedule_impact as "impact", risk_level as "risk", status
          FROM pm_planning_constraints
-         WHERE plant_id = $1 OR $1 IS NULL
+         WHERE tenant_id = $2::uuid AND ($1::text IS NULL OR plant_id = $1::text)
          ORDER BY id ASC;`,
-        [plantId || 'PLT-01']
+        [plantId || null, tenantId]
       );
       return res.rows;
     } finally {
@@ -3845,18 +3851,19 @@ export class PlanningService {
     }
   }
 
-  async createConstraint(input: { type: string; description: string; line: string; impact: string; risk: string; plantId?: string }) {
+  async createConstraint(input: { type: string; description: string; line: string; impact: string; risk: string; plantId?: string }, tenantId?: string) {
+    const tId = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
       const countRes = await client.query(`SELECT count(*) FROM pm_planning_constraints;`);
       const newId = `CST-0${Number(countRes.rows[0].count) + 1}`;
       const res = await client.query(
         `INSERT INTO pm_planning_constraints
-         (id, plant_id, constraint_type, rule_description, affected_line, schedule_impact, risk_level, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'Active')
+         (id, plant_id, constraint_type, rule_description, affected_line, schedule_impact, risk_level, status, tenant_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'Active', $8)
          RETURNING id, constraint_type as "type", rule_description as "description",
                    affected_line as "line", schedule_impact as "impact", risk_level as "risk", status;`,
-        [newId, input.plantId || 'PLT-01', input.type, input.description, input.line, input.impact, input.risk]
+        [newId, input.plantId || null, input.type, input.description, input.line, input.impact, input.risk, tId]
       );
       return res.rows[0];
     } finally {
@@ -3870,7 +3877,7 @@ export class PlanningService {
       const res = await client.query(
         `UPDATE pm_planning_constraints
          SET status = 'Resolved', resolved_at = NOW(), updated_at = NOW()
-         WHERE id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
+         WHERE id = $1 AND tenant_id = $2::uuid
          RETURNING id, status;`,
         [id, tenantId || null]
       );
@@ -3885,7 +3892,7 @@ export class PlanningService {
     const client = await pool.connect();
     try {
       const res = await client.query(
-        `DELETE FROM pm_planning_constraints WHERE id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid) RETURNING id;`,
+        `DELETE FROM pm_planning_constraints WHERE id = $1 AND tenant_id = $2::uuid RETURNING id;`,
         [id, tenantId || null]
       );
       if (res.rows.length === 0) throw new NotFoundError(`Constraint ${id} not found.`);
@@ -3895,7 +3902,8 @@ export class PlanningService {
     }
   }
 
-  async applyRecovery(input: { speedBoostPercent: number; overtimeHours: number; plantId?: string }) {
+  async applyRecovery(input: { speedBoostPercent: number; overtimeHours: number; plantId?: string }, tenantId?: string) {
+    const tId = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
       const speed = Number(input.speedBoostPercent) || 0;
@@ -3916,9 +3924,9 @@ export class PlanningService {
 
       await client.query(
         `INSERT INTO pm_recovery_plans
-         (id, plant_id, speed_boost_percent, overtime_hours, projected_recovery_units, feasibility_percent, estimated_cost_usd)
-         VALUES ($1, $2, $3, $4, $5, $6, $7);`,
-        [newId, input.plantId || 'PLT-01', speed, ot, totalRecoveryUnits, feasibilityPercent, estimatedCostUsd]
+         (id, plant_id, speed_boost_percent, overtime_hours, projected_recovery_units, feasibility_percent, estimated_cost_usd, tenant_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8);`,
+        [newId, input.plantId || null, speed, ot, totalRecoveryUnits, feasibilityPercent, estimatedCostUsd, tId]
       );
 
       return {

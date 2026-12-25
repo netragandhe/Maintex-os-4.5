@@ -24,6 +24,7 @@ import { Badge } from "../../components/common/Badge";
 import { Modal } from "../../components/common/Modal";
 import { Button } from "../../components/common/Button";
 import { useApp } from "../../context/AppContext";
+import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import warehouseService from "../../services/warehouseService";
 import productionService from "../../services/productionService";
 import { masterDataService } from "../../services/masterDataService";
@@ -41,6 +42,7 @@ function SectionHeading({ eyebrow, title, description }) {
 export function WarehouseDashboard() {
   const navigate = useNavigate();
   const { addToast, selectedPlant } = useApp();
+  const currentPlantName = useCurrentPlantName();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
@@ -400,7 +402,7 @@ export function WarehouseDashboard() {
             Warehouse Overview
           </h1>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px", color: "var(--text-secondary)", fontSize: "12px" }}>
-            <span>{selectedPlant?.name || "Selected plant"}</span>
+            <span>{currentPlantName || "Plant not assigned"}</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>
             <span>Active stage: {stats.activeStage}</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>

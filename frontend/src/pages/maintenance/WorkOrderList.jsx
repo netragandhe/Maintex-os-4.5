@@ -111,12 +111,12 @@ export function WorkOrderList() {
   // Forms State
   const [createForm, setCreateForm] = useState({
     title: "",
-    assetId: assets[0]?.id || "AST-001",
+    assetId: assets[0]?.id || "",
     issue: "",
     priority: "P2 - High",
     type: "Corrective",
     technician: currentUserName,
-    dueDate: "2026-09-12"
+    dueDate: ""
   });
 
   const [editForm, setEditForm] = useState({
@@ -125,7 +125,7 @@ export function WorkOrderList() {
     priority: "P2 - High",
     status: "Open",
     technician: currentUserName,
-    dueDate: "2026-09-12",
+    dueDate: "",
     actualHours: "0.0",
     estimatedHours: "2.0"
   });
@@ -174,7 +174,7 @@ export function WorkOrderList() {
   const handleOpenCreate = () => {
     setCreateForm({
       title: "",
-      assetId: assets[0]?.id || "AST-001",
+      assetId: assets[0]?.id || "",
       issue: "",
       priority: "P2 - High",
       type: "Corrective",
@@ -210,7 +210,7 @@ export function WorkOrderList() {
       setIsCreateModalOpen(false);
       setCreateForm({
         title: "",
-        assetId: assets[0]?.id || "AST-001",
+        assetId: assets[0]?.id || "",
         issue: "",
         priority: "P2 - High",
         type: "Corrective",
@@ -236,7 +236,7 @@ export function WorkOrderList() {
       priority: wo.priority || "P2 - High",
       status: wo.status || "Open",
       technician: wo.assignedTechnician || currentUserName,
-      dueDate: wo.dueDate || "2026-09-12",
+      dueDate: wo.dueDate || "",
       actualHours: wo.actualHours != null && wo.actualHours !== "" ? String(wo.actualHours) : "0.0",
       estimatedHours: wo.estimatedHours != null && wo.estimatedHours !== "" ? String(wo.estimatedHours) : "2.0"
     });
@@ -1003,7 +1003,7 @@ export function WorkOrderList() {
               <div>
                 <span style={{ color: "var(--text-muted)", fontSize: "11px", textTransform: "uppercase", fontWeight: 600 }}>Due Date:</span>
                 <div style={{ fontWeight: 600, color: "#F59E0B", marginTop: "2px", fontFamily: "var(--font-mono)" }}>
-                  {selectedWO.dueDate || "2026-09-12"}
+                  {selectedWO.dueDate || "—"}
                 </div>
               </div>
             </div>

@@ -1339,16 +1339,16 @@ export function BatchesPage() {
                     </div>
 
                     <div style={{ padding: "14px", backgroundColor: "rgba(200, 149, 71, 0.08)", borderRadius: "10px", border: "1px solid #C89547", textAlign: "center" }}>
-                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>In-Line Refractometer (°Bx)</span>
+                      <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Core Temperature Probe (°C)</span>
                       <input
                         type="text"
-                        placeholder="Enter °Bx"
+                        placeholder="Enter °C"
                         value={liveBrix}
                         onChange={(e) => setLiveBrix(e.target.value)}
                         className="form-input"
                         style={{ textAlign: "center", fontSize: "16px", fontWeight: 700, marginTop: "6px", backgroundColor: "#FFFFFF" }}
                       />
-                      <div style={{ fontSize: "10px", color: "var(--text-muted)", marginTop: "4px" }}>Target: 11.5 - 12.0°Bx</div>
+                      <div style={{ fontSize: "10px", color: "var(--text-muted)", marginTop: "4px" }}>Target: as per CCP limit</div>
                     </div>
 
                     <div style={{ padding: "14px", backgroundColor: "rgba(200, 149, 71, 0.08)", borderRadius: "10px", border: "1px solid #C89547", textAlign: "center" }}>

@@ -280,14 +280,14 @@ describe("Task 4: Tenant & Role Isolation (P0-10, P0-11, P0-12, P0-15)", () => {
 
       // 1. Report mode allows unentitled module and logs warning
       process.env.MODULE_ENFORCEMENT = "report";
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      vi.spyOn(requireModuleMod, "getTenantEntitlements").mockResolvedValue({
-        planName: "Plant Pilot",
-        subscriptionStatus: "TRIAL",
-        inGracePeriod: false,
-        isSubscriptionBlocked: false,
-        modules: { plan: false, produce: true, verify: false, maintain: false, move: false, people: false, improve: false, intelligence: false },
-      });
+      const warnSpy = vi.fn();
+      // requireModule calls getTenantEntitlements inside its own module, so spying on the export
+      // never takes effect. Turn the "plan" module off where it is really read: tenant_modules.
+      const realQuery = pool.query.bind(pool);
+      vi.spyOn(pool, "query").mockImplementation(((text: any, params?: any) =>
+        String(text).includes("FROM tenant_modules")
+          ? Promise.resolve({ rows: [{ module_key: "plan", is_enabled: false }] })
+          : realQuery(text, params)) as any);
 
       const reportHook = requireModuleMod.requireModule("plan");
       const mockReply = { code: vi.fn().mockReturnThis(), send: vi.fn() } as any;

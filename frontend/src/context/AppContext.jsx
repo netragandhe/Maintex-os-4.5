@@ -1,9 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 
 export const PLANTS = [
-  { id: "plant-1", name: "Plant 1 - North Facility (Processing & Packaging)" },
-  { id: "plant-2", name: "Plant 2 - South Facility (Canning & Logistics)" },
-  { id: "all-plants", name: "All Global Facilities (Enterprise View)" }
+  { id: "plant-1", name: "" },
+    { id: "all-plants", name: "All Global Facilities (Enterprise View)" }
 ];
 
 export const DEPARTMENTS = [

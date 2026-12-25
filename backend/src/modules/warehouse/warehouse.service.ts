@@ -24,35 +24,19 @@ export class WarehouseService {
       const condition = isValidUuid(tenantId)
         ? eq(inventoryLots.tenantId, tenantId)
         : undefined;
-      let results = condition
-        ? await db.query.inventoryLots.findMany({
-            where: condition,
-            with: {
-              sku: true,
-            },
-            orderBy: [desc(inventoryLots.createdAt)],
-          })
-        : await db.query.inventoryLots.findMany({
-            with: {
-              sku: true,
-            },
-            orderBy: [desc(inventoryLots.createdAt)],
-          });
-
-      if (!results || results.length === 0) {
-        results = await db.query.inventoryLots.findMany({
-          with: {
-            sku: true,
-          },
-          orderBy: [desc(inventoryLots.createdAt)],
-        });
-      }
-
-      if (results && results.length > 0) return results;
-      return await db.select().from(inventoryLots);
+      // Strictly this company's lots. An empty company gets an empty list, never other companies' stock.
+      if (!condition) return [];
+      const results = await db.query.inventoryLots.findMany({
+        where: condition,
+        with: {
+          sku: true,
+        },
+        orderBy: [desc(inventoryLots.createdAt)],
+      });
+      return results || [];
     } catch (err) {
-      console.warn("listLots query fallback:", err);
-      return await db.select().from(inventoryLots);
+      console.warn("listLots query error:", err);
+      return [];
     }
   }
 
@@ -299,6 +283,42 @@ export class WarehouseService {
 
   async listWarehouses(tenantId: string) {
     return await db.select().from(warehouses).where(eq(warehouses.tenantId, tenantId));
+  }
+
+  static readonly WAREHOUSE_TYPES = ["RAW_AND_FINISHED", "RAW_MATERIAL", "FINISHED_GOODS", "PACKAGING", "COLD_STORAGE", "FREEZER", "QUARANTINE"];
+
+  // A company creates its own warehouses; the plant must be one of its own plants.
+  async createWarehouse(tenantId: string, input: { code?: string; name?: string; plantId?: string; type?: string }) {
+    const tId = requireTenantId(tenantId);
+    const code = String(input.code || "").trim().toUpperCase();
+    const name = String(input.name || "").trim();
+    const type = String(input.type || "RAW_AND_FINISHED").trim().toUpperCase();
+    if (code.length < 2 || code.length > 50) throw new ValidationError("Warehouse code is required (2-50 characters).");
+    if (!/^[A-Z0-9][A-Z0-9_-]*$/.test(code)) throw new ValidationError("Warehouse code may contain only letters, numbers, - and _.");
+    if (name.length < 2 || name.length > 255) throw new ValidationError("Warehouse name is required (2-255 characters).");
+    if (!WarehouseService.WAREHOUSE_TYPES.includes(type)) throw new ValidationError(`Warehouse type must be one of: ${WarehouseService.WAREHOUSE_TYPES.join(", ")}.`);
+
+    let plantId: string | null = null;
+    if (input.plantId) {
+      if (!isValidUuid(input.plantId)) throw new ValidationError("Select a valid plant.");
+      const [own] = await db.select({ id: plants.id }).from(plants)
+        .where(and(eq(plants.id, input.plantId), eq(plants.tenantId, tId))).limit(1);
+      if (!own) throw new ValidationError("Plant was not found for this company.");
+      plantId = own.id;
+    } else {
+      const [first] = await db.select({ id: plants.id }).from(plants).where(eq(plants.tenantId, tId)).limit(1);
+      if (!first) throw new ValidationError("Create a plant for this company before adding a warehouse.");
+      plantId = first.id;
+    }
+
+    const [dup] = await db.select({ id: warehouses.id }).from(warehouses)
+      .where(and(eq(warehouses.tenantId, tId), sql`upper(${warehouses.code}) = ${code}`)).limit(1);
+    if (dup) throw new ConflictError(`Warehouse code ${code} already exists.`);
+
+    const [created] = await db.insert(warehouses)
+      .values({ tenantId: tId, plantId, code, name, type, isActive: true })
+      .returning();
+    return created;
   }
 
   // Bins belong to a warehouse; only bins of the caller's company's warehouses are returned.
@@ -2220,7 +2240,7 @@ export class WarehouseService {
         : undefined;
       dbSuppliers = condition
         ? await db.select().from(suppliers).where(condition).orderBy(desc(suppliers.createdAt))
-        : await db.select().from(suppliers).orderBy(desc(suppliers.createdAt));
+        : [];
     } catch (e) {
       console.warn("Could not query suppliers table, falling back to empty:", e);
       dbSuppliers = [];
@@ -2239,12 +2259,12 @@ export class WarehouseService {
     try {
       lotRows = tId
         ? await db.select().from(inventoryLots).where(eq(inventoryLots.tenantId, tId))
-        : await db.select().from(inventoryLots);
+        : [];
     } catch {}
     try {
       grnRows = tId
         ? await db.select().from(goodsReceipts).where(eq(goodsReceipts.tenantId, tId))
-        : await db.select().from(goodsReceipts);
+        : [];
     } catch {}
 
     const enrichedSuppliers = dbSuppliers.map((s) => {
@@ -2444,7 +2464,7 @@ export class WarehouseService {
         : undefined;
       receivingTasks = condition
         ? await db.select().from(wmsReceiving).where(condition).orderBy(desc(wmsReceiving.createdAt))
-        : await db.select().from(wmsReceiving).orderBy(desc(wmsReceiving.createdAt));
+        : [];
 
       // Pending Purchase Orders from public.purchase_orders for Dock Check-In dropdown
       const poRes = await pool.query(
@@ -2493,8 +2513,14 @@ export class WarehouseService {
         .orderBy(desc(inventoryLots.createdAt))
         .limit(30);
 
-      const dbBins = await db.select().from(locationBins).limit(10);
-      const defaultBinCode = dbBins[0]?.binCode || "A-01-01";
+      // Bins carry no tenant_id: scope them through their warehouse's company.
+      const dbBins = await db
+        .select({ binCode: locationBins.binCode })
+        .from(locationBins)
+        .innerJoin(warehouses, eq(locationBins.warehouseId, warehouses.id))
+        .where(eq(warehouses.tenantId, requireTenantId(tenantId)))
+        .limit(10);
+      const defaultBinCode = dbBins[0]?.binCode || "";
 
       const dbPutAway = unbinnedLots.map((l, idx) => ({
         id: l.id,
@@ -3427,7 +3453,7 @@ export class WarehouseService {
     }
 
     // Tenant check
-    if (isValidUuid(tenantId) && existing.warehouse.tenantId !== tenantId) {
+    if (!isValidUuid(tenantId) || existing.warehouse.tenantId !== tenantId) {
       throw new BusinessRuleError("Unauthorized: Bin belongs to a different tenant.");
     }
 
@@ -3514,7 +3540,7 @@ export class WarehouseService {
     }
 
     // Tenant check
-    if (isValidUuid(tenantId) && existing.warehouse.tenantId !== tenantId) {
+    if (!isValidUuid(tenantId) || existing.warehouse.tenantId !== tenantId) {
       throw new BusinessRuleError("Unauthorized: Bin belongs to a different tenant.");
     }
 
@@ -5015,7 +5041,7 @@ export class WarehouseService {
           batchId: bNum,
           product: selectedBatch.skuName || "Production Output",
           sku: selectedBatch.skuCode || "SKU-PROD",
-          line: selectedBatch.tankNumber || "Line 1",
+          line: selectedBatch.tankNumber || "—",
           date: selectedBatch.createdAt ? new Date(selectedBatch.createdAt).toLocaleString() : new Date().toLocaleString(),
           quantityProduced: `${selectedBatch.actualVolume && Number(selectedBatch.actualVolume) > 0 ? selectedBatch.actualVolume : selectedBatch.targetVolume} ${selectedBatch.uom || "Liters"}`,
           status: selectedBatch.status,
@@ -5401,12 +5427,12 @@ export class WarehouseService {
     // 2. Query finished_goods table
     try {
       const fgCondition = isValidUuid(tenantId)
-        ? or(eq(finishedGoods.tenantId, tenantId!), isNull(finishedGoods.tenantId))
+        ? eq(finishedGoods.tenantId, tenantId!)
         : undefined;
 
       fgTableRows = fgCondition
         ? await db.select().from(finishedGoods).where(fgCondition).orderBy(desc(finishedGoods.createdAt))
-        : await db.select().from(finishedGoods).orderBy(desc(finishedGoods.createdAt));
+        : [];
     } catch (err) {
       console.warn("Could not query finished_goods table:", err);
       fgTableRows = [];
@@ -5517,7 +5543,11 @@ export class WarehouseService {
 
     let occupancyPct = "0%";
     try {
-      const bins = await db.select({ isOccupied: locationBins.isOccupied }).from(locationBins);
+      const bins = isValidUuid(tenantId)
+        ? await db.select({ isOccupied: locationBins.isOccupied }).from(locationBins)
+            .innerJoin(warehouses, eq(locationBins.warehouseId, warehouses.id))
+            .where(eq(warehouses.tenantId, tenantId as string))
+        : [];
       if (bins.length > 0) {
         const occ = bins.filter(b => b.isOccupied).length;
         occupancyPct = `${Math.round((occ / bins.length) * 100)}%`;
@@ -8646,7 +8676,7 @@ export class WarehouseService {
 
       const fgRows = fgCondition
         ? await db.select().from(finishedGoods).where(fgCondition).orderBy(desc(finishedGoods.createdAt))
-        : await db.select().from(finishedGoods).orderBy(desc(finishedGoods.createdAt));
+        : [];
 
       // 2. Query inventory_lots for Finished Goods lots
       const lotConditions: any[] = [

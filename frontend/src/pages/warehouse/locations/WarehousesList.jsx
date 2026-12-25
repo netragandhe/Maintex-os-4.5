@@ -21,10 +21,26 @@ import { Badge } from "../../../components/common/Badge";
 import { Button } from "../../../components/common/Button";
 import { StatCard } from "../../../components/common/StatCard";
 import { useApp } from "../../../context/AppContext";
+import { useMasterData } from "../../../context/MasterDataContext";
 import warehouseService from "../../../services/warehouseService";
+
+const WAREHOUSE_TYPES = [
+  { value: "RAW_AND_FINISHED", label: "Raw & Finished Goods" },
+  { value: "RAW_MATERIAL", label: "Raw Material" },
+  { value: "FINISHED_GOODS", label: "Finished Goods" },
+  { value: "PACKAGING", label: "Packaging Material" },
+  { value: "COLD_STORAGE", label: "Cold Storage (Chiller)" },
+  { value: "FREEZER", label: "Freezer" },
+  { value: "QUARANTINE", label: "Quarantine / QA Hold" },
+];
+const EMPTY_WAREHOUSE = { code: "", name: "", plantId: "", type: "RAW_AND_FINISHED" };
 
 export function WarehousesList() {
   const { addToast } = useApp();
+  const { plants = [] } = useMasterData() || {};
+  const [isWarehouseModalOpen, setIsWarehouseModalOpen] = useState(false);
+  const [newWarehouse, setNewWarehouse] = useState(EMPTY_WAREHOUSE);
+  const [savingWarehouse, setSavingWarehouse] = useState(false);
 
   const [locations, setLocations] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -240,6 +256,43 @@ export function WarehousesList() {
     addToast("Warehouse location hierarchy exported to CSV.", "info");
   };
 
+  const handleAddWarehouse = async (e) => {
+    e.preventDefault();
+    const code = newWarehouse.code.trim().toUpperCase();
+    const name = newWarehouse.name.trim();
+    if (code.length < 2 || name.length < 2) {
+      addToast("Warehouse code and name are required.", "warning");
+      return;
+    }
+    setSavingWarehouse(true);
+    try {
+      await warehouseService.createWarehouse({
+        code,
+        name,
+        type: newWarehouse.type,
+        plantId: newWarehouse.plantId || plants[0]?.id || undefined,
+      });
+      await fetchLocations();
+      addToast(`Warehouse ${code} created. You can now register its location bins.`, "success");
+      setIsWarehouseModalOpen(false);
+      setNewWarehouse(EMPTY_WAREHOUSE);
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to create warehouse.", "error");
+    } finally {
+      setSavingWarehouse(false);
+    }
+  };
+
+  // A bin needs a warehouse: send the user to "Add Warehouse" first instead of a backend error.
+  const openAddBin = () => {
+    if (warehouses.length === 0) {
+      addToast("Add a warehouse first, then register its location bins.", "info");
+      setIsWarehouseModalOpen(true);
+      return;
+    }
+    setIsAddModalOpen(true);
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", width: "100%", maxWidth: "1400px", margin: "0 auto", minWidth: 0 }}>
       {/* Header */}
@@ -254,9 +307,17 @@ export function WarehousesList() {
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <Button
+            variant="secondary"
+            icon={Building2}
+            onClick={() => setIsWarehouseModalOpen(true)}
+            style={{ fontSize: "12px", padding: "7px 14px" }}
+          >
+            Add Warehouse
+          </Button>
+          <Button
             variant="primary"
             icon={Plus}
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={openAddBin}
             style={{ fontSize: "12px", padding: "7px 14px" }}
           >
             Register Location Bin
@@ -1130,6 +1191,83 @@ export function WarehousesList() {
                 </Button>
                 <Button variant="primary" type="submit">
                   Save Changes
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADD WAREHOUSE MODAL */}
+      {isWarehouseModalOpen && (
+        <div className="modal-backdrop" onClick={() => !savingWarehouse && setIsWarehouseModalOpen(false)}>
+          <div
+            className="modal-content"
+            style={{ maxWidth: "480px", width: "100%", maxHeight: "90vh", overflowY: "auto", margin: "16px", borderRadius: "14px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)" }}>
+              <div>
+                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>Add Warehouse</h2>
+                <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Create a storage facility for your plant. Location bins are added inside it.</span>
+              </div>
+              <button type="button" onClick={() => setIsWarehouseModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleAddWarehouse} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div>
+                <label className="form-label">Warehouse Code *</label>
+                <input
+                  className="form-input"
+                  placeholder="e.g. WH-01"
+                  value={newWarehouse.code}
+                  maxLength={50}
+                  onChange={(e) => setNewWarehouse({ ...newWarehouse, code: e.target.value.toUpperCase() })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">Warehouse Name *</label>
+                <input
+                  className="form-input"
+                  placeholder="e.g. Main Cold Storage Warehouse"
+                  value={newWarehouse.name}
+                  maxLength={255}
+                  onChange={(e) => setNewWarehouse({ ...newWarehouse, name: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">Plant *</label>
+                <select
+                  className="form-select"
+                  value={newWarehouse.plantId || plants[0]?.id || ""}
+                  onChange={(e) => setNewWarehouse({ ...newWarehouse, plantId: e.target.value })}
+                  required
+                >
+                  {plants.length === 0 && <option value="">No plant found - create a plant first</option>}
+                  {plants.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="form-label">Storage Type</label>
+                <select
+                  className="form-select"
+                  value={newWarehouse.type}
+                  onChange={(e) => setNewWarehouse({ ...newWarehouse, type: e.target.value })}
+                >
+                  {WAREHOUSE_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" }}>
+                <Button type="button" variant="secondary" onClick={() => setIsWarehouseModalOpen(false)} disabled={savingWarehouse}>Cancel</Button>
+                <Button type="submit" variant="primary" disabled={savingWarehouse || plants.length === 0}>
+                  {savingWarehouse ? "Creating..." : "Create Warehouse"}
                 </Button>
               </div>
             </form>

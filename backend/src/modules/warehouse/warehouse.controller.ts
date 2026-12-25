@@ -48,6 +48,11 @@ export class WarehouseController {
     return reply.send(formatSuccess(data));
   }
 
+  async createWarehouse(request: FastifyRequest, reply: FastifyReply) {
+    const data = await warehouseService.createWarehouse(request.user.tenantId, (request.body as any) || {});
+    return reply.status(201).send(formatSuccess(data, "Warehouse created"));
+  }
+
   async getBins(request: FastifyRequest<{ Querystring: { warehouseId?: string } }>, reply: FastifyReply) {
     const data = await warehouseService.listBins(request.user.tenantId, request.query.warehouseId);
     return reply.send(formatSuccess(data));

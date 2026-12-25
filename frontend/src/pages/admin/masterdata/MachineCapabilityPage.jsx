@@ -560,7 +560,7 @@ export function MachineCapabilityPage() {
                           {asset.name}
                         </div>
                         <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
-                          OEM: {asset.manufacturer || "Krones"} • S/N: {asset.serialNumber || "SN-8812"}
+                          OEM: {asset.manufacturer || "—"} • S/N: {asset.serialNumber || "—"}
                         </div>
                       </td>
 
@@ -1178,7 +1178,7 @@ export function MachineCapabilityPage() {
                     <Badge variant={viewingAsset.status === "Operational" ? "emerald" : "rose"}>{viewingAsset.status}</Badge>
                   </div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
-                    Line: {viewingAsset.lineName || "Line 1"} • OEM: {viewingAsset.manufacturer || "Krones"} • S/N: {viewingAsset.serialNumber || "SN-8812"}
+                    Line: {viewingAsset.lineName || "—"} • OEM: {viewingAsset.manufacturer || "—"} • S/N: {viewingAsset.serialNumber || "—"}
                   </div>
                 </div>
               </div>
@@ -1231,11 +1231,11 @@ export function MachineCapabilityPage() {
                     </div>
                     <div>
                       <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Installation Date</div>
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>{viewingAsset.installDate || "2024-03-15"}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>{viewingAsset.installDate || "—"}</div>
                     </div>
                     <div>
                       <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Health Score</div>
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#059669", marginTop: "2px" }}>{viewingAsset.maintenanceStatus || "96% (Healthy)"}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#059669", marginTop: "2px" }}>{viewingAsset.maintenanceStatus || "—"}</div>
                     </div>
                   </div>
 
@@ -1251,15 +1251,15 @@ export function MachineCapabilityPage() {
                   <div style={{ border: "1px solid var(--border-subtle)", borderRadius: "8px", padding: "14px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Rated Speed / Throughput:</span>
-                      <strong>{selectedMachine?.ratedSpeed || selectedMachine?.maxSpeed || "—"}</strong>
+                      <strong>{viewingAsset?.ratedSpeed || viewingAsset?.maxSpeed || "—"}</strong>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Running Product:</span>
-                      <strong>{selectedMachine?.currentSku || selectedMachine?.activeProduct || "—"}</strong>
+                      <strong>{viewingAsset?.currentSku || viewingAsset?.activeProduct || "—"}</strong>
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Current Shift Availability:</span>
-                      <strong style={{ color: "#059669" }}>{selectedMachine?.availability || "—"}</strong>
+                      <strong style={{ color: "#059669" }}>{viewingAsset?.availability || "—"}</strong>
                     </div>
                   </div>
                 </div>
@@ -1326,7 +1326,7 @@ export function MachineCapabilityPage() {
                     <div style={{ backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", padding: "10px", fontSize: "12px" }}>
                       <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                         <strong>Added to Machine Register</strong>
-                        <span style={{ color: "var(--text-muted)" }}>{viewingAsset.installDate || "2024-03-15"}</span>
+                        <span style={{ color: "var(--text-muted)" }}>{viewingAsset.installDate || "—"}</span>
                       </div>
                     </div>
                   )}

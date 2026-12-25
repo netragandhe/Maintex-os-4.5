@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../../context/AppContext";
+import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import { usePlanning } from "../../context/PlanningContext";
 import { useProduction } from "../../context/ProductionContext";
 import { useMasterData } from "../../context/MasterDataContext";
@@ -38,6 +39,7 @@ function SectionHeading({ eyebrow, title, description }) {
 export function PlannerDashboard() {
   const navigate = useNavigate();
   const { addToast, selectedPlant } = useApp();
+  const currentPlantName = useCurrentPlantName();
   const planningContext = usePlanning();
   const productionContext = useProduction();
   const masterDataContext = useMasterData();
@@ -140,7 +142,7 @@ export function PlannerDashboard() {
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px", color: "var(--text-secondary)", fontSize: "12px" }}>
-            <span>{selectedPlant?.name || "Selected plant"}</span>
+            <span>{currentPlantName || "Plant not assigned"}</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>
             <span>{publishedVersionLabel}</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>

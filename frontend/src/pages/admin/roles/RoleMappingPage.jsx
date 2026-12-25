@@ -95,7 +95,7 @@ export function RoleMappingPage() {
       name: u.name || "",
       role: u.role || (roles[0]?.name || "Line Operator"),
       department: u.department || "Operations",
-      plant: u.plant || "Plant 1 - Meat Processing & Smokehouse Facility"
+      plant: u.plant || ""
     });
   };
 
@@ -426,7 +426,7 @@ export function RoleMappingPage() {
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Plant Facility Scope</span>
-                  <span style={{ color: "var(--text-primary)", fontSize: "13px" }}>{viewingUser.plant || "Plant 1 - Meat Processing & Smokehouse Facility"}</span>
+                  <span style={{ color: "var(--text-primary)", fontSize: "13px" }}>{viewingUser.plant || "—"}</span>
                 </div>
               </div>
 

@@ -22,6 +22,10 @@ export const warehouseService = {
     return apiClient.get(`/warehouse/warehouses${query}`);
   },
 
+  async createWarehouse(data) {
+    return apiClient.post("/warehouse/warehouses", data);
+  },
+
   async getBins(warehouseId) {
     const query = warehouseId ? `?warehouseId=${warehouseId}` : "";
     return apiClient.get(`/warehouse/bins${query}`);

@@ -25,6 +25,7 @@ import { Button } from "../../components/common/Button";
 import { Modal } from "../../components/common/Modal";
 import { usePlantShifts } from "../../hooks/usePlantShifts";
 import { useApp } from "../../context/AppContext";
+import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import { dashboardService } from "../../services/dashboardService";
 
 function SectionHeading({ eyebrow, title, description }) {
@@ -40,6 +41,7 @@ function SectionHeading({ eyebrow, title, description }) {
 export function SupervisorDashboard() {
   const navigate = useNavigate();
   const { addToast, selectedPlant } = useApp();
+  const currentPlantName = useCurrentPlantName();
   const { shifts, currentShift, shiftsLoaded } = usePlantShifts(selectedPlant?.id);
 
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
@@ -143,7 +145,7 @@ export function SupervisorDashboard() {
             Oversee shift lines, approvals, quality holds, and exceptions.
           </p>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginTop: "8px", color: "var(--text-secondary)", fontSize: "12px" }}>
-            <span>{selectedPlant?.name || "Selected plant"}</span>
+            <span>{currentPlantName || "Plant not assigned"}</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>
             <span>{telemetry.activeLines} of {telemetry.totalLines} lines active</span>
             <span style={{ color: "var(--text-muted)" }}>•</span>

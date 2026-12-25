@@ -392,9 +392,9 @@ export class MasterDataService {
           tenantId: r.tenant_id ? String(r.tenant_id) : null,
           code: r.code,
           name: r.name,
-          taxId: r.tax_id || "TAX-001",
+          taxId: r.tax_id || "",
           currency: r.currency || "USD ($)",
-          hqLocation: r.hq_location || "Headquarters",
+          hqLocation: r.hq_location || "",
           fiscalYearStart: r.fiscal_year_start || "January",
           status: r.status || "Active",
         }));
@@ -433,9 +433,9 @@ export class MasterDataService {
       tenantId: String(row.tenant_id),
       code: row.code,
       name: row.name,
-      taxId: row.tax_id || "TAX-001",
+      taxId: row.tax_id || "",
       currency: row.currency || "USD ($)",
-      hqLocation: row.hq_location || "Headquarters",
+      hqLocation: row.hq_location || "",
       fiscalYearStart: row.fiscal_year_start || "January",
       status: row.status || "Active",
     };
@@ -493,9 +493,9 @@ export class MasterDataService {
       if (row) {
         const newCode = (input.code !== undefined && input.code !== null && String(input.code).trim() !== "") ? String(input.code).trim().toUpperCase() : row.code;
         const newName = (input.name !== undefined && input.name !== null && String(input.name).trim() !== "") ? String(input.name).trim() : row.name;
-        const newTaxId = (input.taxId !== undefined && input.taxId !== null) ? String(input.taxId).trim() : (row.tax_id || "TAX-001");
+        const newTaxId = (input.taxId !== undefined && input.taxId !== null) ? String(input.taxId).trim() : (row.tax_id || "");
         const newCurrency = (input.currency !== undefined && input.currency !== null) ? String(input.currency).trim() : (row.currency || "USD ($)");
-        const newHq = (input.hqLocation !== undefined ? input.hqLocation : input.headquarters) !== undefined ? String(input.hqLocation || input.headquarters).trim() : (row.hq_location || "Corporate Headquarters");
+        const newHq = (input.hqLocation !== undefined ? input.hqLocation : input.headquarters) !== undefined ? String(input.hqLocation || input.headquarters).trim() : (row.hq_location || "");
         const newFiscal = (input.fiscalYearStart !== undefined && input.fiscalYearStart !== null) ? String(input.fiscalYearStart).trim() : (row.fiscal_year_start || "January");
         const newStatus = (input.status !== undefined && input.status !== null) ? String(input.status).trim() : (row.status || "Active");
 
@@ -519,9 +519,9 @@ export class MasterDataService {
           tenantId: resolvedTenantId,
           code: updatedRow.code,
           name: updatedRow.name,
-          taxId: updatedRow.tax_id || "TAX-001",
+          taxId: updatedRow.tax_id || "",
           currency: updatedRow.currency || "USD ($)",
-          hqLocation: updatedRow.hq_location || "Corporate Headquarters",
+          hqLocation: updatedRow.hq_location || "",
           fiscalYearStart: updatedRow.fiscal_year_start || "January",
           status: updatedRow.status || "Active",
         };
@@ -1343,7 +1343,7 @@ export class MasterDataService {
         category: w.category || "PACKAGING",
         capacity: w.capacity || (w.capacity_per_hour ? `${w.capacity_per_hour} Units/Hr` : null),
         lineId: w.line_id || "LIN-01",
-        lineName: w.line_name || "Line 1",
+        lineName: w.line_name || "—",
         plantId: w.plant_id ? String(w.plant_id) : "PLT-01",
         status: w.status || (w.is_active ? "Active" : "Inactive"),
       }));
@@ -1362,7 +1362,7 @@ export class MasterDataService {
       const category = input.category || "PACKAGING";
       const capacity = input.capacity ? String(input.capacity).trim() : null;
       const lineId = input.lineId || "LIN-01";
-      const lineName = input.lineName || "Line 1";
+      const lineName = input.lineName || "";
       const status = input.status || "Active";
       const plantId = (input.plantId && input.plantId.length === 36 && input.plantId.includes("-")) ? input.plantId : null;
 
@@ -4235,9 +4235,9 @@ export class MasterDataService {
       name: inserted.name,
       type: inserted.type || inserted.modelNumber,
       department: input.department || "Packaging",
-      plant: inserted.plantName || resolvedPlantName || "Plant 1 - Meat Processing & Smokehouse Facility",
+      plant: inserted.plantName || resolvedPlantName || "",
       plantId,
-      line: inserted.lineName || resolvedLineName || "Line 1 - Smokehouse & Grinder Line",
+      line: inserted.lineName || resolvedLineName || "",
       lineId,
       location: inserted.location || "—",
       status: input.status || "Operational",
@@ -4472,11 +4472,19 @@ export class MasterDataService {
       const role = input.role || designation;
       const department = input.department || "Production";
       const skillLevel = input.skillLevel || "Level 2 (Autonomous Operator)";
-      const email = input.email || `${name.toLowerCase().replace(/\s+/g, ".")}@flowstate.io`;
+      // No invented email: keep it empty when the user did not give one.
+      const email = String(input.email || "").trim() || null;
       const phone = input.phone || "";
-      let plantId = (input.plantId && input.plantId.length === 36 && input.plantId.includes("-")) ? input.plantId : null;
-      if (!plantId) {
-        const [p] = await db.select({ id: plants.id }).from(plants).limit(1);
+      // Plant must belong to this company; default to the company's own first plant only.
+      let plantId: string | null = null;
+      const requestedPlant = (input.plantId && input.plantId.length === 36 && input.plantId.includes("-")) ? input.plantId : null;
+      if (requestedPlant) {
+        const [own] = await db.select({ id: plants.id }).from(plants)
+          .where(and(eq(plants.id, requestedPlant), eq(plants.tenantId, resolvedTenantId))).limit(1);
+        if (!own) throw new ValidationError("Plant was not found for this company.");
+        plantId = own.id;
+      } else {
+        const [p] = await db.select({ id: plants.id }).from(plants).where(eq(plants.tenantId, resolvedTenantId)).limit(1);
         plantId = p?.id || null;
       }
       const skills = JSON.stringify(Array.isArray(input.skills) ? input.skills : []);
@@ -4585,7 +4593,7 @@ export class MasterDataService {
         id: String(r.id),
         specId: r.spec_id || String(r.id).slice(-8),
         skuId: r.sku_id ? String(r.sku_id) : "",
-        skuCode: r.sku_code || "SKU-001",
+        skuCode: r.sku_code || "—",
         skuName: r.sku_name || "Finished Good",
         parameter: r.parameter_name,
         specificationTitle: r.parameter_name,
@@ -4808,6 +4816,9 @@ export class MasterDataService {
   // 17. EMPLOYEE SKILLS MATRIX
   // ==========================================
   async listEmployeeSkills(tenantId?: string, plantId?: string) {
+    // No tenant_id on employee_skills: a row belongs to the company that owns its plant.
+    if (!isUuidValue(tenantId)) return [];
+    const tId = tenantId as string;
     try {
       const res = await db.execute(sql`
         SELECT
@@ -4828,6 +4839,7 @@ export class MasterDataService {
           created_at AS "createdAt",
           updated_at AS "updatedAt"
         FROM public.employee_skills
+        WHERE plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
         ORDER BY created_at ASC
       `);
       const list: any[] = Array.isArray(res?.rows)
@@ -4836,12 +4848,12 @@ export class MasterDataService {
             employeeId: r.employeeId || r.id,
             name: r.name,
             email: r.email || "",
-            department: r.department || "Production Operations",
-            departmentId: r.departmentId || "DEP-01",
-            role: r.role || "Line Operator",
-            plantId: r.plantId || "PLT-01",
-            plantName: r.plantName || "Plant 1 - Meat Processing & Smokehouse Facility",
-            skillLevel: r.skillLevel || "Level 2 (Certified Operator)",
+            department: r.department || "",
+            departmentId: r.departmentId || "",
+            role: r.role || "",
+            plantId: r.plantId || "",
+            plantName: r.plantName || "",
+            skillLevel: r.skillLevel || "",
             skills: Array.isArray(r.skills) ? r.skills : [],
             certifications: Array.isArray(r.certifications) ? r.certifications : [],
             assignedLineIds: Array.isArray(r.assignedLineIds) ? r.assignedLineIds : [],
@@ -4853,7 +4865,7 @@ export class MasterDataService {
 
       // Also include staff registered in public.staff
       try {
-        const staffRows = await db.select().from(staff).where(tenantId ? eq(staff.tenantId, tenantId) : undefined);
+        const staffRows = tenantId ? await db.select().from(staff).where(eq(staff.tenantId, tenantId)) : [];
         const existingNames = new Set(list.map((e) => e.name?.toLowerCase()));
         for (const s of staffRows) {
           const sRecord = s as any;
@@ -4863,14 +4875,14 @@ export class MasterDataService {
               employeeId: s.employeeCode || s.id,
               name: s.name,
               email: sRecord.email || "",
-              department: sRecord.department || "Maintenance & Reliability",
-              departmentId: "DEP-02",
-              role: s.designation || "Maintenance Technician",
+              department: sRecord.department || "",
+              departmentId: "",
+              role: s.designation || "",
               plantId: s.plantId,
-              plantName: "Plant 1 - Meat Processing & Smokehouse Facility",
-              skillLevel: "Level 2 (Certified Operator)",
-              skills: ["Preventive Maintenance", "Floor Diagnostics"],
-              certifications: Array.isArray(s.certifications) ? s.certifications : ["GMP Plant Safety"],
+              plantName: "",
+              skillLevel: sRecord.skillLevel || "",
+              skills: Array.isArray(sRecord.skills) ? sRecord.skills : [],
+              certifications: Array.isArray(s.certifications) ? s.certifications : [],
               assignedLineIds: [],
               status: s.isAvailable ? "Active" : "Inactive",
               createdAt: s.createdAt,
@@ -4891,18 +4903,26 @@ export class MasterDataService {
   }
 
   async createEmployeeSkill(tenantId: string | undefined, input: any) {
+    const tId = requireTenantId(tenantId);
     const empId = input.employeeId || input.id || `EMP-00${Date.now().toString().slice(-3)}`;
     const nameVal = input.name || "Employee";
-    const emailVal = input.email || `${nameVal.toLowerCase().replace(/\s+/g, ".")}@flowstate.io`;
-    const deptVal = input.department || "Production Operations";
-    const deptIdVal = input.departmentId || "DEP-01";
-    const roleVal = input.role || "Line Operator";
-    const plantIdVal = input.plantId || "PLT-01";
-    const plantNameVal = input.plantName || "Plant 1 - Meat Processing & Smokehouse Facility";
-    const levelVal = input.skillLevel || "Level 2 (Certified Operator)";
-    const skillsJson = JSON.stringify(Array.isArray(input.skills) ? input.skills : ["Standard Operating Procedures"]);
-    const certsJson = JSON.stringify(Array.isArray(input.certifications) ? input.certifications : ["Plant Safety GMP"]);
-    const linesJson = JSON.stringify(Array.isArray(input.assignedLineIds) ? input.assignedLineIds : ["LIN-01"]);
+    const emailVal = String(input.email || "").trim() || null;
+    const deptVal = input.department || "";
+    const deptIdVal = input.departmentId || "";
+    const roleVal = input.role || "";
+    // The plant decides which company owns this row, so it must be one of this company's plants.
+    const plantRows: any = await db.execute(sql`
+      SELECT id::text AS id, name FROM public.plants
+       WHERE tenant_id = ${tId}::uuid AND (${input.plantId || null}::text IS NULL OR id::text = ${input.plantId || null}::text)
+       ORDER BY created_at ASC LIMIT 1`);
+    const ownPlant = plantRows?.rows?.[0];
+    if (!ownPlant) throw new ValidationError(input.plantId ? "Plant was not found for this company." : "Create a plant for this company before adding employee skills.");
+    const plantIdVal = ownPlant.id;
+    const plantNameVal = input.plantName || ownPlant.name || null;
+    const levelVal = input.skillLevel || "";
+    const skillsJson = JSON.stringify(Array.isArray(input.skills) ? input.skills : []);
+    const certsJson = JSON.stringify(Array.isArray(input.certifications) ? input.certifications : []);
+    const linesJson = JSON.stringify(Array.isArray(input.assignedLineIds) ? input.assignedLineIds : []);
     const statVal = input.status || "Active";
 
     let dbId: string | undefined;
@@ -4931,6 +4951,7 @@ export class MasterDataService {
           assigned_line_ids = EXCLUDED.assigned_line_ids,
           status = EXCLUDED.status,
           updated_at = NOW()
+        WHERE employee_skills.plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
         RETURNING id, employee_id
       `);
       if (res.rows && res.rows.length > 0) {
@@ -4939,6 +4960,7 @@ export class MasterDataService {
     } catch (err: any) {
       console.warn("DB createEmployeeSkill error:", err.message);
     }
+    if (!dbId) throw new ConflictError(`Employee ID ${empId} is already in use. Use a different employee ID.`);
 
     const createdRecord: any = {
       id: dbId || empId,
@@ -4951,9 +4973,9 @@ export class MasterDataService {
       plantId: plantIdVal,
       plantName: plantNameVal,
       skillLevel: levelVal,
-      skills: Array.isArray(input.skills) ? input.skills : ["Standard Operating Procedures"],
-      certifications: Array.isArray(input.certifications) ? input.certifications : ["Plant Safety GMP"],
-      assignedLineIds: Array.isArray(input.assignedLineIds) ? input.assignedLineIds : ["LIN-01"],
+      skills: Array.isArray(input.skills) ? input.skills : [],
+      certifications: Array.isArray(input.certifications) ? input.certifications : [],
+      assignedLineIds: Array.isArray(input.assignedLineIds) ? input.assignedLineIds : [],
       status: statVal,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -4963,6 +4985,7 @@ export class MasterDataService {
   }
 
   async updateEmployeeSkill(tenantId: string | undefined, id: string, input: any) {
+    const tId = requireTenantId(tenantId);
     const skillsJson = input.skills !== undefined ? JSON.stringify(Array.isArray(input.skills) ? input.skills : []) : null;
     const certsJson = input.certifications !== undefined ? JSON.stringify(Array.isArray(input.certifications) ? input.certifications : []) : null;
     const linesJson = input.assignedLineIds !== undefined ? JSON.stringify(Array.isArray(input.assignedLineIds) ? input.assignedLineIds : []) : null;
@@ -4984,7 +5007,8 @@ export class MasterDataService {
           assigned_line_ids = CASE WHEN ${linesJson}::text IS NOT NULL THEN ${linesJson}::jsonb ELSE assigned_line_ids END,
           status = COALESCE(${input.status || null}, status),
           updated_at = NOW()
-        WHERE id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id})
+        WHERE (id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id}))
+          AND plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
       `);
     } catch (err: any) {
       console.warn("DB updateEmployeeSkill error:", err.message);
@@ -4999,8 +5023,9 @@ export class MasterDataService {
   }
 
   async deleteEmployeeSkill(tenantId: string | undefined, id: string) {
+    const tId = requireTenantId(tenantId);
     try {
-      await db.execute(sql`DELETE FROM public.employee_skills WHERE id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id})`);
+      await db.execute(sql`DELETE FROM public.employee_skills WHERE (id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id})) AND plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)`);
     } catch (err: any) {
       console.warn("DB deleteEmployeeSkill error:", err.message);
     }
@@ -5166,7 +5191,7 @@ export class MasterDataService {
           resourceType: r.resourceType || "Selective Pallet Rack",
           type: r.resourceType || "Selective Pallet Rack",
           plantId: r.plantId || "PLT-01",
-          plantName: r.plantName || "Plant 1 - Meat Processing & Smokehouse Facility",
+          plantName: r.plantName || "",
           zone: r.zone || "General Staging",
           capacityUnit: r.capacityUnit || "Pallet Positions",
           totalCapacity: r.totalCapacity !== null && r.totalCapacity !== undefined ? Number(r.totalCapacity) : 500,
@@ -5192,8 +5217,8 @@ export class MasterDataService {
     const codeVal = input.resourceCode || input.code || rawId;
     const nameVal = input.name || "Storage Resource Bay";
     const typeVal = input.resourceType || input.type || "Selective Pallet Rack";
-    const plantIdVal = input.plantId || "PLT-01";
-    const plantNameVal = input.plantName || "Plant 1 - Meat Processing & Smokehouse Facility";
+    const plantIdVal = input.plantId || null;
+    const plantNameVal = input.plantName || null;
     const zoneVal = input.zone || "General Staging";
     const unitVal = input.capacityUnit || "Pallet Positions";
     const totalCap = Number(input.totalCapacity) || 500;

@@ -551,7 +551,7 @@ export function PlanningProvider({ children }) {
         lineId: line.lineId,
         lineCode: line.lineCode || line.lineId,
         name: line.name,
-        plantName: line.plantName || "Plant 1 - Meat Processing & Smokehouse Facility",
+        plantName: line.plantName || "",
         availableHours: availableWeeklyHours,
         plannedHours: Math.round(plannedHours * 10) / 10,
         remainingHours: Math.round(remainingHours * 10) / 10,

@@ -506,7 +506,7 @@ export function QualityHolds() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                    Batch ID *
+                    Batch ID (optional)
                   </label>
                   <input 
                     type="text"
@@ -514,7 +514,6 @@ export function QualityHolds() {
                     value={formBatch}
                     onChange={(e) => setFormBatch(e.target.value)}
                     style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
-                    required
                   />
                 </div>
 
@@ -637,7 +636,7 @@ export function QualityHolds() {
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", outline: "none", boxSizing: "border-box" }}
                 >
                   <option value="RELEASE">Authorize Full Release (Lab Passed / Spec Cleared)</option>
-                  <option value="REWORK">Schedule Rework & Re-blending</option>
+                  <option value="REWORK">Schedule Rework & Re-processing</option>
                   <option value="SCRAP">Authorize Scrap / Destruction</option>
                 </select>
               </div>

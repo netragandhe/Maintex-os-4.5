@@ -465,7 +465,7 @@ export class PlanningController {
 
   // --- Plant Manager Handlers ---
   async getSchedules(request: FastifyRequest, reply: FastifyReply) {
-    const data = await planningService.listSchedules((request.query as any)?.plantId || request.user.plantId);
+    const data = await planningService.listSchedules((request.query as any)?.plantId || request.user.plantId, request.user.tenantId);
     return reply.send(formatSuccess(data));
   }
 
@@ -478,7 +478,7 @@ export class PlanningController {
       startTime: body.startTime || "06:00",
       endTime: body.endTime || "14:30",
       plantId: body.plantId || request.user.plantId,
-    });
+    }, request.user.tenantId);
     return reply.status(201).send(formatSuccess(data, "Schedule run created successfully"));
   }
 
@@ -498,12 +498,12 @@ export class PlanningController {
   }
 
   async getCapacity(request: FastifyRequest, reply: FastifyReply) {
-    const data = await planningService.listCapacity((request.query as any)?.plantId || request.user.plantId);
+    const data = await planningService.listCapacity((request.query as any)?.plantId || request.user.plantId, request.user.tenantId);
     return reply.send(formatSuccess(data));
   }
 
   async getConstraints(request: FastifyRequest, reply: FastifyReply) {
-    const data = await planningService.listConstraints((request.query as any)?.plantId || request.user.plantId);
+    const data = await planningService.listConstraints((request.query as any)?.plantId || request.user.plantId, request.user.tenantId);
     return reply.send(formatSuccess(data));
   }
 
@@ -516,7 +516,7 @@ export class PlanningController {
       impact: body.impact,
       risk: body.risk || "Medium",
       plantId: body.plantId || request.user.plantId,
-    });
+    }, request.user.tenantId);
     return reply.status(201).send(formatSuccess(data, "Constraint registered"));
   }
 
@@ -540,7 +540,7 @@ export class PlanningController {
       speedBoostPercent: Number(body.speedBoostPercent || body.speedBoost || 0),
       overtimeHours: Number(body.overtimeHours || body.overtime || 0),
       plantId: body.plantId || request.user.plantId,
-    });
+    }, request.user.tenantId);
     return reply.send(formatSuccess(data, "Recovery plan calculated & applied"));
   }
 

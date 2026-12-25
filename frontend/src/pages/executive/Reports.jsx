@@ -18,10 +18,12 @@ import { Badge } from "../../components/common/Badge";
 import { StatCard } from "../../components/common/StatCard";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import { useRole } from "../../context/RoleContext";
 import executiveService from "../../services/executiveService";
 
 export function Reports() {
+  const { plants = [] } = useMasterData() || {};
   const navigate = useNavigate();
   const { addToast } = useApp();
   const { currentRole } = useRole() || {};
@@ -365,9 +367,9 @@ export function Reports() {
                 onChange={(e) => setPdfForm(prev => ({ ...prev, facilityScope: e.target.value }))}
               >
                 <option value="Enterprise Fleet (Consolidated)">Enterprise Fleet (Consolidated)</option>
-                <option value="Plant 1 - Smokehouse & Processing">Plant 1 - Smokehouse & Processing</option>
-                <option value="Plant 2 - Packaging & Cold Storage">Plant 2 - Packaging & Cold Storage</option>
-                <option value="Regional Supply Chain Hub">Regional Supply Chain Hub</option>
+                {plants.map((p) => (
+                  <option key={p.id} value={p.name}>{p.name}</option>
+                ))}
               </select>
             </div>
             <div>

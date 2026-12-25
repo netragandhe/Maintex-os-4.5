@@ -356,7 +356,7 @@ export function PublishSchedule() {
                 >
                   <div>
                     <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--text-primary)" }}>{l?.name || l?.lineName || "Production Line"}</div>
-                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>{l?.plantName || "Plant 1 - Meat Processing & Smokehouse Facility"} • IP: 192.168.10.{lineCode || "01"}</div>
+                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>{l?.plantName || "—"} • IP: 192.168.10.{lineCode || "01"}</div>
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>

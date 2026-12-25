@@ -69,7 +69,7 @@ export function SkillsMasterPage() {
     department: "Maintenance & Reliability",
     role: "",
     plantId: plants[0]?.id || "",
-    plantName: plants[0]?.name || "Plant 1 - Meat Processing & Smokehouse Facility",
+    plantName: plants[0]?.name || "",
     skillLevel: "Level 2 (Autonomous Operator)",
     skills: [],
     certifications: [],
@@ -577,7 +577,7 @@ export function SkillsMasterPage() {
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                         <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                          {emp.plantName || "Plant 1 - Meat Processing Facility"}
+                          {emp.plantName || "—"}
                         </span>
                       </td>
 
@@ -1043,7 +1043,7 @@ export function SkillsMasterPage() {
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Assigned Facility</div>
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "4px" }}>{viewingEmp.plantName || "Plant 1 - Meat Processing Facility"}</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "4px" }}>{viewingEmp.plantName || "—"}</div>
                 </div>
               </div>
 

@@ -51,7 +51,7 @@ export function ProductionOrders() {
     skuId: "",
     tankNumber: "",
     targetVolume: "",
-    uom: "Liters",
+    uom: "",
     recipeVersion: "v1.0"
   });
 
@@ -683,7 +683,7 @@ export function ProductionOrders() {
                 <tr>
                   <th>Batch Number</th>
                   <th>Production Order</th>
-                  <th>Assigned Vessel / Tank</th>
+                  <th>Assigned Equipment / Vessel</th>
                   <th>Recipe & SKU</th>
                   <th>Target Volume</th>
                   <th>Current Step</th>
@@ -714,14 +714,14 @@ export function ProductionOrders() {
                         )}
                       </td>
                       <td style={{ padding: "12px 14px", fontWeight: 700 }}>
-                        <Badge variant="cyan">{b.tankNumber || "Tank-01"}</Badge>
+                        <Badge variant="cyan">{b.tankNumber || "—"}</Badge>
                       </td>
                       <td style={{ padding: "12px 14px" }}>
                         <div style={{ fontWeight: 700 }}>{b.skuName || "Bulk Liquid Formulation"}</div>
                         <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{b.recipeVersion || "Standard R1"}</div>
                       </td>
                       <td style={{ padding: "12px 14px", fontWeight: 800, fontFamily: "var(--font-mono)" }}>
-                        {Number(b.targetVolume || 0).toLocaleString()} {b.uom || "Liters"}
+                        {Number(b.targetVolume || 0).toLocaleString()} {b.uom || ""}
                       </td>
                       <td style={{ padding: "12px 14px" }}>
                         Step {b.currentStep || 1} ({b.progressPercent || 0}%)
@@ -788,7 +788,7 @@ export function ProductionOrders() {
                       {b.batchNumber}
                     </span>
                     <span style={{ fontSize: "13px", color: "var(--text-secondary)", marginLeft: "10px" }}>
-                      Vessel: <strong>{b.tankNumber || "Tank-01"}</strong> | Volume: <strong>{Number(b.targetVolume).toLocaleString()} {b.uom || "Liters"}</strong>
+                      Vessel: <strong>{b.tankNumber || "—"}</strong> | Volume: <strong>{Number(b.targetVolume).toLocaleString()} {b.uom || ""}</strong>
                     </span>
                   </div>
                   <Badge variant="amber">{b.status || "PLANNED"}</Badge>
@@ -874,7 +874,7 @@ export function ProductionOrders() {
                 <input className="form-input" value={batchFormData.batchNumber} onChange={(e) => setBatchFormData({ ...batchFormData, batchNumber: e.target.value })} required />
               </div>
               <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Assigned Processing Vessel / Tank</label>
+                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Assigned Processing Equipment / Vessel</label>
                 <input
                   type="text"
                   className="form-input"
@@ -884,7 +884,7 @@ export function ProductionOrders() {
                 />
               </div>
               <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Target Bulk Volume (Liters)</label>
+                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Target Batch Quantity</label>
                 <input type="number" className="form-input" value={batchFormData.targetVolume} onChange={(e) => setBatchFormData({ ...batchFormData, targetVolume: Number(e.target.value) })} required />
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>

@@ -95,7 +95,7 @@ export class MaintenanceService {
         const rawWOs = await db.select().from(workOrders).where(eq(workOrders.tenantId, tenantId));
         rows = rawWOs.map(wo => ({
           ...wo,
-          asset: { id: wo.assetId, name: "Packaging Asset", assetCode: "EQ-001" },
+          asset: wo.assetId ? { id: wo.assetId, name: null, assetCode: null } : null,
           assignedUser: null
         }));
       } catch (rawErr: any) {
@@ -212,7 +212,8 @@ export class MaintenanceService {
 
     let allLosses: any[] = [];
     try {
-      allLosses = await db.select().from(ciLosses);
+      // ci_losses has tenant_id in the DB (not in the Drizzle schema): filter on it directly.
+      allLosses = await db.select().from(ciLosses).where(sql`tenant_id = ${tenantId}`);
     } catch {}
 
     const results: any[] = [];
@@ -1638,28 +1639,29 @@ export class MaintenanceService {
     let existingSchedule: any = null;
     if (input.scheduleId || input.id) {
       const isUuid = isValidUuid(input.scheduleId || input.id);
+      const ref = input.scheduleId || input.id;
       const [s] = isUuid
-        ? await db.select().from(pmSchedules).where(or(eq(pmSchedules.id, input.scheduleId || input.id), eq(pmSchedules.scheduleCode, input.scheduleId || input.id))).limit(1)
-        : await db.select().from(pmSchedules).where(eq(pmSchedules.scheduleCode, input.scheduleId || input.id)).limit(1);
+        ? await db.select().from(pmSchedules).where(and(eq(pmSchedules.tenantId, tId), or(eq(pmSchedules.id, ref), eq(pmSchedules.scheduleCode, ref)))).limit(1)
+        : await db.select().from(pmSchedules).where(and(eq(pmSchedules.tenantId, tId), eq(pmSchedules.scheduleCode, ref))).limit(1);
       existingSchedule = s;
     }
 
     if (!existingSchedule && input.assetId) {
       const [a] = isValidUuid(input.assetId)
-        ? await db.select().from(assets).where(eq(assets.id, input.assetId)).limit(1)
-        : await db.select().from(assets).where(or(eq(assets.assetCode, input.assetId), eq(assets.name, input.assetId))).limit(1);
+        ? await db.select().from(assets).where(and(eq(assets.tenantId, tId), eq(assets.id, input.assetId))).limit(1)
+        : await db.select().from(assets).where(and(eq(assets.tenantId, tId), or(eq(assets.assetCode, input.assetId), eq(assets.name, input.assetId)))).limit(1);
       if (a) {
-        const [s] = await db.select().from(pmSchedules).where(eq(pmSchedules.assetId, a.id)).limit(1);
+        const [s] = await db.select().from(pmSchedules).where(and(eq(pmSchedules.tenantId, tId), eq(pmSchedules.assetId, a.id))).limit(1);
         existingSchedule = s;
       }
     }
 
+    // Never borrow another schedule (or another company's): tell the user instead of a silent fake "saved".
     if (!existingSchedule) {
-      const [fallback] = await db.select().from(pmSchedules).limit(1);
-      existingSchedule = fallback;
+      throw new NotFoundError("PM schedule", "PM schedule was not found for this company, so the checklist draft was not saved.");
     }
 
-    if (existingSchedule) {
+    {
       const draftTemplate = {
         templateId: input.templateId || "CHK-001",
         templateName: input.templateName || existingSchedule.title,
@@ -1676,7 +1678,7 @@ export class MaintenanceService {
           status: "In Progress",
           checklistTemplate: draftTemplate,
         })
-        .where(and(eq(pmSchedules.id, existingSchedule.id), eq(pmSchedules.tenantId, tenantId)));
+        .where(and(eq(pmSchedules.id, existingSchedule.id), eq(pmSchedules.tenantId, tId)));
     }
 
     return {
@@ -3189,16 +3191,17 @@ export class MaintenanceService {
     }
 
     // Live Compliance Rate
-    const allCalibrations = await db.select().from(calibrations);
-    let complianceRate = "100%";
+    const ownTenant = isValidUuid(tenantId) ? (tenantId as string) : null;
+    const allCalibrations = ownTenant ? await db.select().from(calibrations).where(eq(calibrations.tenantId, ownTenant)) : [];
+    let complianceRate = "—";
     if (allCalibrations.length > 0) {
       const valid = allCalibrations.filter((c) => c.status === "VALID").length;
       complianceRate = `${Math.round((valid / allCalibrations.length) * 100)}%`;
     }
 
     // Live Data Integrity from Asset Health Scores
-    const allAssets = await db.select({ healthPercent: assets.healthPercent }).from(assets);
-    let dataIntegrity = "99.9%";
+    const allAssets = ownTenant ? await db.select({ healthPercent: assets.healthPercent }).from(assets).where(eq(assets.tenantId, ownTenant)) : [];
+    let dataIntegrity = "—";
     if (allAssets.length > 0) {
       const validScores = allAssets.map((a) => Number(a.healthPercent) || 98).filter((v) => !isNaN(v));
       const avg = validScores.reduce((acc, curr) => acc + curr, 0) / validScores.length;

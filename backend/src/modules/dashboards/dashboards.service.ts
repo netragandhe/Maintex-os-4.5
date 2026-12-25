@@ -2400,7 +2400,7 @@ export class DashboardsService {
         return {
           id: r.id,
           name: r.name,
-          role: r.designation || "Operator",
+          role: r.designation || "—",
           station: station,
           status: r.is_available !== false ? "Active" : "On Standby",
           cert: skills || "Line Certified"
@@ -6323,7 +6323,7 @@ export class DashboardsService {
           unitsPerHour: certs.unitsPerHour ?? 0,
           efficiency: certs.efficiency || "0%",
           hoursWorkedMonth: certs.hoursWorkedMonth ?? 0,
-          plant: certs.plant || "Plant 1 - Meat Processing & Smokehouse Facility",
+          plant: certs.plant || "",
           activeStation: certs.activeStation || `${certs.department || "Packaging"} Station`,
           shiftTiming: (s.shiftCode || "").includes("Evening") ? "14:30 - 22:30" : ((s.shiftCode || "").includes("Night") ? "22:30 - 06:00" : "06:00 - 14:30"),
           phone: s.phone || "",
@@ -7268,7 +7268,7 @@ export class DashboardsService {
           id: s.id,
           employeeCode: s.employeeCode,
           name: s.name,
-          role: s.designation || "Operator",
+          role: s.designation || "—",
           department: certs.department || "Operations",
           shift: s.shiftCode || "Shift A (Day)",
           productivityScore: Number(certs.productivityScore) || 0,

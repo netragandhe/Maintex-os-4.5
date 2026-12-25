@@ -44,7 +44,7 @@ export function CCPLimitsPage() {
     processStep: "Thermal Pasteurization Hold",
     hazard: "Pathogen Survival (Microbial)",
     criticalLimit: "≥ 72.0°C for ≥ 15.0 seconds",
-    autoDivertAction: "Automatic Flow Divert Valve to Balance Tank"
+    autoDivertAction: "Automatic Reject / Divert Product to QA Hold Area"
   });
 
   const filteredCCPs = useMemo(() => {
@@ -85,7 +85,7 @@ export function CCPLimitsPage() {
         processStep: "Thermal Pasteurization Hold",
         hazard: "Pathogen Survival (Microbial)",
         criticalLimit: "≥ 72.0°C for ≥ 15.0 seconds",
-        autoDivertAction: "Automatic Flow Divert Valve to Balance Tank"
+        autoDivertAction: "Automatic Reject / Divert Product to QA Hold Area"
       });
     } catch (err) {
       addToast(`Failed to register CCP: ${err.message}`, "error");
@@ -357,7 +357,7 @@ export function CCPLimitsPage() {
                 <label className="form-label">Automated PLC Divert / Fail-safe Action</label>
                 <input
                   type="text"
-                  placeholder="e.g. Automatic Flow Divert Valve to Balance Tank"
+                  placeholder="e.g. Automatic Reject / Divert Product to QA Hold Area"
                   value={newCCP.autoDivertAction}
                   onChange={(e) => setNewCCP({ ...newCCP, autoDivertAction: e.target.value })}
                   className="form-input"

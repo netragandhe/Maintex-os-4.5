@@ -1479,7 +1479,7 @@ export function MasterDataProvider({ children }) {
       departmentId: empData.departmentId || "DEP-01",
       role: empData.role || "Line Operator",
       plantId: empData.plantId || activePlantId,
-      plantName: plants.find((p) => p.id === (empData.plantId || activePlantId))?.name || "Plant 1 - Meat Processing & Smokehouse Facility",
+      plantName: plants.find((p) => p.id === (empData.plantId || activePlantId))?.name || "",
       skills: Array.isArray(empData.skills) ? empData.skills : ["Standard Operating Procedures"],
       skillLevel: empData.skillLevel || "Level 2 (Certified Operator)",
       certifications: Array.isArray(empData.certifications) ? empData.certifications : ["Plant Safety GMP"],

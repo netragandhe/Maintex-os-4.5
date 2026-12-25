@@ -72,7 +72,7 @@ export function Traceability() {
     productionOrderId: "",
     targetVolume: "10000",
     uom: "",
-    tankNumber: "Tank T-01 (Blender)",
+    tankNumber: "",
     recipeVersion: "v1.0",
     status: "Planned",
     notes: ""
@@ -259,7 +259,7 @@ export function Traceability() {
       productionOrderId: batch.productionOrderId || "",
       targetVolume: String(batch.targetVolume || "1000"),
       uom: batch.uom || productionOrders.find((po) => po.id === batch.productionOrderId)?.uom || "",
-      tankNumber: batch.tankNumber || "Tank T-01",
+      tankNumber: batch.tankNumber || "",
       recipeVersion: batch.recipeVersion || "v1.0",
       status: batch.status || "Planned",
       notes: batch.notes || ""

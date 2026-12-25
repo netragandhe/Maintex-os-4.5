@@ -5,9 +5,11 @@ import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
 import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
+import { useMasterData } from "../../../context/MasterDataContext";
 import executiveService from "../../../services/executiveService";
 
 export function Briefing() {
+  const { plants = [] } = useMasterData() || {};
   const { addToast } = useApp();
   const [generating, setGenerating] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -177,10 +179,9 @@ export function Briefing() {
                 onChange={(e) => setConfigForm(prev => ({ ...prev, scope: e.target.value }))}
               >
                 <option value="Enterprise Fleet (All Plants)">Enterprise Fleet (All Plants)</option>
-                <option value="Plant 1 - Smokehouse & Processing">Plant 1 - Smokehouse & Processing</option>
-                <option value="Plant 2 - Packaging & Cold Storage">Plant 2 - Packaging & Cold Storage</option>
-                <option value="Austin Facility Line 1">Austin Facility Line 1</option>
-                <option value="Chicago Plant - Pasteurizer Area">Chicago Plant - Pasteurizer Area</option>
+                {plants.map((p) => (
+                  <option key={p.id} value={p.name}>{p.name}</option>
+                ))}
               </select>
             </div>
             <div>

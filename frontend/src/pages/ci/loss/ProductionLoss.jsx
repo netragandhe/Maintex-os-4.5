@@ -125,8 +125,8 @@ export function ProductionLoss() {
         eventName: "",
         category: "Downtime Loss",
         stage: "PACKAGING",
-        assetId: "AST-001",
-        lineId: "LIN-01",
+        assetId: "",
+        lineId: "",
         hoursLost: "",
         unitsLost: "",
         financialImpactUSD: ""

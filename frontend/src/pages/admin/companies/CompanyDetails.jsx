@@ -215,7 +215,7 @@ export function CompanyDetails() {
                   <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Total Users:</span>
                   <span style={{ fontWeight: 500 }}>{company.usersCount || company.usersList?.length || 1}</span>
                   <span style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Active Plants:</span>
-                  <span style={{ fontWeight: 500 }}>{company.plants || company.plantsList?.length || 1}</span>
+                  <span style={{ fontWeight: 500 }}>{company.plants || company.plantsList?.length || 0}</span>
                 </div>
               </div>
               <div>
@@ -250,9 +250,10 @@ export function CompanyDetails() {
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: "16px" }}>
-                {(company.plantsList || [
-                  { id: "PLT-MEAT-01", name: "Plant 1 - Meat Processing & Smokehouse Facility", code: "PLT-MEAT-01", location: "100 Industrial Way, Demo City, ON L1A 2B3, Canada", lines: 3, capacity: "15,000 lbs/Day", status: "Operational" },
-                ]).map((plant) => (
+                {(company.plantsList || []).length === 0 && (
+                  <div style={{ color: "var(--text-muted)", fontSize: "13px" }}>No plants provisioned yet.</div>
+                )}
+                {(company.plantsList || []).map((plant) => (
                   <div
                     key={plant.id}
                     style={{
@@ -484,7 +485,7 @@ export function CompanyDetails() {
                 <Card style={{ padding: "16px" }}>
                   <div style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 600 }}>ACTIVE PLANTS</div>
                   <div style={{ fontSize: "24px", fontWeight: 800, marginTop: "4px", color: "#2563EB" }}>
-                    {company.plantsList?.length || company.plants || 1}
+                    {company.plantsList?.length || company.plants || 0}
                   </div>
                 </Card>
                 <Card style={{ padding: "16px" }}>

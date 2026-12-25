@@ -235,7 +235,7 @@ export class ProductionService {
       `SELECT id, order_number, order_type, status, company_id, plant_id, parent_production_order_id
        FROM public.production_orders
        WHERE (id::text = $1 OR order_number = $1)
-         AND (tenant_id = $2 OR $2 IS NULL);`,
+         AND tenant_id = $2;`,
       [trimmedParent, tenantId]
     );
 
@@ -1795,8 +1795,14 @@ export class ProductionService {
   async logDowntime(tenantId: string, plantId: string, input: any, userId?: string) {
     const client = await pool.connect();
     try {
-      const lineRes = await client.query(`SELECT id FROM production_lines LIMIT 1;`);
-      const lineId = lineRes.rows[0]?.id;
+      // Line must belong to this company: the requested one if it is ours, else our first line.
+      const lineRes = await client.query(
+        `SELECT id FROM production_lines
+          WHERE tenant_id = $1::uuid AND ($2::text IS NULL OR id::text = $2::text)
+          ORDER BY created_at ASC LIMIT 1;`,
+        [tenantId, input.lineId || null]
+      );
+      const lineId = lineRes.rows[0]?.id || null;
       const res = await client.query(`
         INSERT INTO downtime_logs (tenant_id, plant_id, line_id, reason_code, category, start_time, end_time, duration_minutes, comments)
         VALUES ($1, $2, $3, $4, 'UNPLANNED_STOPPAGE', NOW() - INTERVAL '30 minutes', NOW(), $5, $6)
@@ -2457,7 +2463,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -2492,9 +2498,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) {
           bomId = findBom.rows[0].id;
@@ -2692,7 +2699,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -2727,9 +2734,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) {
           bomId = findBom.rows[0].id;
@@ -2966,7 +2974,7 @@ export class ProductionService {
       await this.ensureRawMaterialAllocationsTable(client);
 
       const orderRes = await client.query(
-        `SELECT id, order_number, order_type FROM public.production_orders WHERE (id::text = $1 OR LOWER(order_number) = LOWER($1)) AND (tenant_id = $2 OR $2 IS NULL);`,
+        `SELECT id, order_number, order_type FROM public.production_orders WHERE (id::text = $1 OR LOWER(order_number) = LOWER($1)) AND tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -3071,7 +3079,7 @@ export class ProductionService {
            po.target_quantity as "targetQuantity"
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -3329,7 +3337,7 @@ export class ProductionService {
       await this.ensureRawMaterialReservationsTable(client);
 
       const orderRes = await client.query(
-        `SELECT id, order_number, order_type FROM public.production_orders WHERE (id::text = $1 OR LOWER(order_number) = LOWER($1)) AND (tenant_id = $2 OR $2 IS NULL);`,
+        `SELECT id, order_number, order_type FROM public.production_orders WHERE (id::text = $1 OR LOWER(order_number) = LOWER($1)) AND tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -3429,7 +3437,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -3464,9 +3472,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) {
           bomId = findBom.rows[0].id;
@@ -3650,7 +3659,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -3685,9 +3694,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) {
           bomId = findBom.rows[0].id;
@@ -4063,7 +4073,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -4108,9 +4118,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) {
           bomId = findBom.rows[0].id;
@@ -4398,7 +4409,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -4425,9 +4436,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) bomId = findBom.rows[0].id;
       }
@@ -5198,7 +5210,7 @@ export class ProductionService {
            po.recipe
          FROM public.production_orders po
          WHERE (po.id::text = $1 OR LOWER(po.order_number) = LOWER($1))
-           AND (po.tenant_id = $2 OR $2 IS NULL);`,
+           AND po.tenant_id = $2;`,
         [trimmedOrderId, tenantId]
       );
 
@@ -5230,9 +5242,10 @@ export class ProductionService {
         const bomStr = String(order.bom || order.recipe).trim();
         const findBom = await client.query(
           `SELECT id FROM public.boms 
-           WHERE id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1) 
+           WHERE tenant_id = $2
+             AND (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
            LIMIT 1;`,
-          [bomStr]
+          [bomStr, tenantId]
         );
         if (findBom.rows.length > 0) {
           bomId = findBom.rows[0].id;
@@ -5498,7 +5511,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -5531,7 +5544,7 @@ export class ProductionService {
         const rRes = await client.query(
           `SELECT id FROM public.routings 
            WHERE (id::text = $1 OR LOWER(routing_code) = LOWER($1))
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
            LIMIT 1;`,
           [batch.routingCode.trim(), tenantId]
         );
@@ -5543,7 +5556,7 @@ export class ProductionService {
         const skuRRes = await client.query(
           `SELECT id FROM public.routings 
            WHERE sku_id = $1 
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
              AND UPPER(status) IN ('ACTIVE', 'APPROVED')
            ORDER BY created_at DESC LIMIT 1;`,
           [batch.skuId, tenantId]
@@ -5719,7 +5732,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -5867,7 +5880,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -5901,7 +5914,7 @@ export class ProductionService {
         const findBom = await client.query(
           `SELECT id FROM public.boms 
            WHERE (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
            LIMIT 1;`,
           [bomStr, tenantId]
         );
@@ -5914,7 +5927,7 @@ export class ProductionService {
         const skuBomRes = await client.query(
           `SELECT id FROM public.boms 
            WHERE sku_id = $1 
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
              AND UPPER(status) IN ('ACTIVE', 'APPROVED')
            ORDER BY is_default DESC, created_at DESC LIMIT 1;`,
           [effectiveSkuId, tenantId]
@@ -6206,7 +6219,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -6240,7 +6253,7 @@ export class ProductionService {
         const findBom = await client.query(
           `SELECT id FROM public.boms 
            WHERE (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
            LIMIT 1;`,
           [bomStr, tenantId]
         );
@@ -6252,7 +6265,7 @@ export class ProductionService {
         const skuBomRes = await client.query(
           `SELECT id FROM public.boms 
            WHERE sku_id = $1 
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
              AND UPPER(status) IN ('ACTIVE', 'APPROVED')
            ORDER BY is_default DESC, created_at DESC LIMIT 1;`,
           [effectiveSkuId, tenantId]
@@ -6499,7 +6512,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -6555,7 +6568,7 @@ export class ProductionService {
         const findBom = await client.query(
           `SELECT id FROM public.boms 
            WHERE (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
            LIMIT 1;`,
           [bomStr, tenantId]
         );
@@ -6567,7 +6580,7 @@ export class ProductionService {
         const skuBomRes = await client.query(
           `SELECT id FROM public.boms 
            WHERE sku_id = $1 
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
              AND UPPER(status) IN ('ACTIVE', 'APPROVED')
            ORDER BY is_default DESC, created_at DESC LIMIT 1;`,
           [effectiveSkuId, tenantId]
@@ -6865,7 +6878,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -6899,7 +6912,7 @@ export class ProductionService {
         const findBom = await client.query(
           `SELECT id FROM public.boms 
            WHERE (id::text = $1 OR LOWER(COALESCE(bom_number,'')) = LOWER($1) OR LOWER(COALESCE(name,'')) = LOWER($1))
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
            LIMIT 1;`,
           [bomStr, tenantId]
         );
@@ -6911,7 +6924,7 @@ export class ProductionService {
         const skuBomRes = await client.query(
           `SELECT id FROM public.boms 
            WHERE sku_id = $1 
-             AND (tenant_id = $2 OR $2 IS NULL)
+             AND tenant_id = $2
              AND UPPER(status) IN ('ACTIVE', 'APPROVED')
            ORDER BY is_default DESC, created_at DESC LIMIT 1;`,
           [effectiveSkuId, tenantId]
@@ -7174,7 +7187,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -7253,7 +7266,7 @@ export class ProductionService {
       const specsRes = await client.query(
         `SELECT parameter_name, parameter, target_value, min, min_tolerance, max, max_tolerance, uom
          FROM public.quality_specs
-         WHERE sku_id = $1 AND (tenant_id = $2 OR $2 IS NULL);`,
+         WHERE sku_id = $1 AND tenant_id = $2;`,
         [batch.skuId, tenantId]
       );
       const specMap = new Map<string, any>();
@@ -7437,7 +7450,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -7647,7 +7660,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -7875,7 +7888,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -8098,7 +8111,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -8313,7 +8326,7 @@ export class ProductionService {
          LEFT JOIN public.boms bom ON (po.bom_id = bom.id OR b.sku_id = bom.sku_id)
          LEFT JOIN public.routings rtg ON (po.routing_id = rtg.id OR b.sku_id = rtg.sku_id)
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -8661,7 +8674,7 @@ export class ProductionService {
          LEFT JOIN public.boms bom ON (po.bom_id = bom.id OR b.sku_id = bom.sku_id)
          LEFT JOIN public.routings rtg ON (po.routing_id = rtg.id OR b.sku_id = rtg.sku_id)
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -8886,7 +8899,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -9046,7 +9059,7 @@ export class ProductionService {
       }
 
       // 9. Persist Scrap / Loss Record
-      const recordedBy = userContext?.userName || userContext?.email || userContext?.userId || "Operator";
+      const recordedBy = userContext?.userName || userContext?.email || userContext?.userId || "Unknown user";
       const recordedAt = validated.recordedAt ? new Date(validated.recordedAt) : new Date();
 
       const insertRes = await client.query(
@@ -9147,7 +9160,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -9401,7 +9414,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -9464,7 +9477,7 @@ export class ProductionService {
         `SELECT id, tenant_id as "tenantId", plant_id as "plantId", asset_code as "assetCode", name, type, status
          FROM public.assets
          WHERE (id::text = $1 OR LOWER(asset_code) = LOWER($1) OR LOWER(asset_id) = LOWER($1))
-           AND (tenant_id = $2 OR $2 IS NULL);`,
+           AND tenant_id = $2;`,
         [validated.equipmentId.trim(), tenantId]
       );
 
@@ -9574,7 +9587,7 @@ export class ProductionService {
       }
 
       // 9. Persist Equipment Usage Record
-      const recordedBy = validated.recordedBy || userContext?.userName || userContext?.email || userContext?.userId || "Operator";
+      const recordedBy = validated.recordedBy || userContext?.userName || userContext?.email || userContext?.userId || "Unknown user";
 
       const insertRes = await client.query(
         `INSERT INTO public.batch_equipment_usage_records (
@@ -9687,7 +9700,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -9786,7 +9799,7 @@ export class ProductionService {
         `SELECT id, asset_code as "assetCode", name, type, status, line_id as "lineId"
          FROM public.assets
          WHERE (plant_id = $1 OR $1 IS NULL)
-           AND (tenant_id = $2 OR $2 IS NULL)
+           AND tenant_id = $2
          ORDER BY name ASC;`,
         [effectivePlantId, batch.tenantId]
       );
@@ -9926,7 +9939,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -9983,7 +9996,7 @@ export class ProductionService {
         `SELECT id, tenant_id as "tenantId", plant_id as "plantId", employee_code as "employeeCode", name, designation, is_available as "isAvailable"
          FROM public.staff
          WHERE (id::text = $1 OR LOWER(employee_code) = LOWER($1))
-           AND (tenant_id = $2 OR $2 IS NULL);`,
+           AND tenant_id = $2;`,
         [validated.employeeId.trim(), tenantId]
       );
 
@@ -10210,7 +10223,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -10312,7 +10325,7 @@ export class ProductionService {
         `SELECT id, plant_id as "plantId", employee_code as "employeeCode", name, designation, shift_code as "shiftCode", is_available as "isAvailable"
          FROM public.staff
          WHERE (plant_id = $1 OR $1 IS NULL)
-           AND (tenant_id = $2 OR $2 IS NULL)
+           AND tenant_id = $2
            AND is_available = true
          ORDER BY name ASC;`,
         [effectivePlantId, batch.tenantId]
@@ -10448,7 +10461,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL);`,
+           AND b.tenant_id = $2;`,
         [trimmedBatchId, tenantId]
       );
 
@@ -10745,7 +10758,7 @@ export class ProductionService {
          FROM public.batches b
          LEFT JOIN public.production_orders po ON b.production_order_id = po.id
          WHERE (b.id::text = $1 OR LOWER(b.batch_number) = LOWER($1))
-           AND (b.tenant_id = $2 OR $2 IS NULL)
+           AND b.tenant_id = $2
          FOR UPDATE OF b;`,
         [trimmedBatchId, tenantId]
       );
@@ -11666,7 +11679,7 @@ export class ProductionService {
         input.correctiveAction || null,
         input.notes || null,
         userContext?.userId || null,
-        userContext?.name || userContext?.email || "Operator"
+        userContext?.name || userContext?.email || "Unknown user"
       ]);
 
       const createdCheck = insertRes.rows[0];

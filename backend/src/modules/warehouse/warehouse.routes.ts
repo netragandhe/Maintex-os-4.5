@@ -25,6 +25,8 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
     const url = request.routeOptions?.url || "";
     if (url.endsWith("/wms/inspect-accept")) return inspectionGuard(request, reply);
     if (request.method === "GET") return warehouseReadGuard(request, reply);
+    // Creating a warehouse is facility setup: warehouse manager / plant manager / admins only.
+    if (request.method === "POST" && /\/warehouses$/.test(url)) return outboundGuard(request, reply);
     if (/\/(shipping|picking)(\/|$)/.test(url)) return outboundGuard(request, reply);
     return warehouseGuard(request, reply);
   });
@@ -37,6 +39,7 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
 
 
   fastify.get("/warehouses", { schema: { tags: ["Warehouse & WMS"], summary: "List Warehouses" } }, warehouseController.getWarehouses.bind(warehouseController));
+  fastify.post("/warehouses", { schema: { tags: ["Warehouse & WMS"], summary: "Create Warehouse (own company)" } }, warehouseController.createWarehouse.bind(warehouseController));
   fastify.get("/bins", { schema: { tags: ["Warehouse & WMS"], summary: "List Location Bins & Racks" } }, warehouseController.getBins.bind(warehouseController));
 
   // Warehouse Dashboard & Receiving Operations
