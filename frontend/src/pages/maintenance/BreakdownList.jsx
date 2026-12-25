@@ -278,7 +278,7 @@ export function BreakdownList() {
       failureCategory: "Mechanical",
       failureCode: "",
       severity: "Critical",
-      reportedBy: "",
+      reportedBy: currentUserName,
       technician: "",
       productionLossUnits: 0,
       downtimeCostUSD: 0
@@ -936,7 +936,11 @@ export function BreakdownList() {
         isOpen={isReportModalOpen}
         onClose={() => setIsReportModalOpen(false)}
         title="Report Unplanned Breakdown"
-        subtitle="Halt machine operations and immediately dispatch maintenance team"
+        subtitle={
+          /critical|p1/i.test(String(newForm.severity || ""))
+            ? "Halt machine operations and immediately dispatch maintenance team"
+            : "Log the failure for maintenance follow-up — the line keeps running"
+        }
       >
         <form onSubmit={handleSubmitReport} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div className="form-group">

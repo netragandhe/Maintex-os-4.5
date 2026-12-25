@@ -233,7 +233,7 @@ export function CostingAnalytics() {
                 Apply Optimization
               </Button>
             </div>
-          ))}
+          )))}
         </div>
       </Card>
     </div>

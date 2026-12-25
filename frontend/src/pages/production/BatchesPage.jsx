@@ -41,7 +41,7 @@ export function BatchesPage() {
   const { batches = [], releaseBatchQA, advanceBatchStep } = useProduction();
   const { releaseBatchQA: qualityReleaseBatch } = useQuality() || {};
   const { addToast } = useApp();
-  const { currentRole } = (useRole ? useRole() : null) || {};
+  const { currentRole } = useRole() || {};
   const isAuthorizedToComplete = currentRole?.id !== "viewer";
   const navigate = useNavigate();
 

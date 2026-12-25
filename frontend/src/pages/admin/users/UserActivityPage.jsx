@@ -61,7 +61,7 @@ export function UserActivityPage() {
     createActivityLog,
     updateActivityLog,
   } = useAdmin() || {};
-  const { addToast } = useApp ? useApp() : { addToast: () => {} };
+  const { addToast = () => {} } = useApp() || {};
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);

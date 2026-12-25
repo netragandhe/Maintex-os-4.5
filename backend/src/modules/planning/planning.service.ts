@@ -4117,14 +4117,17 @@ export class PlanningService {
       const dup = await client.query(`SELECT 1 FROM public.batches WHERE tenant_id = $1 AND batch_number = $2 LIMIT 1`, [tenantId, batchNum]);
       if (dup.rows.length) throw new ValidationError(`Batch number ${batchNum} already exists.`);
 
+      // A batch added to an order that is already running starts in PROCESSING, so batch and order status agree.
+      const orderIsRunning = ["RUNNING", "IN_PROGRESS", "PARTIAL"].includes(poStatus);
       const res = await client.query(`
         INSERT INTO public.batches
-        (tenant_id, plant_id, production_order_id, batch_number, sku_id, tank_number, target_volume, actual_volume, uom, recipe_version, current_step, progress_percent, status, created_at, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, 1, 0, 'PLANNED', NOW(), NOW())
+        (tenant_id, plant_id, production_order_id, batch_number, sku_id, tank_number, target_volume, actual_volume, uom, recipe_version, current_step, progress_percent, status, started_at, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, 1, 0, $10, ${orderIsRunning ? "NOW()" : "NULL"}, NOW(), NOW())
         RETURNING *;
       `, [
         tenantId, po.plant_id, po.id, batchNum, po.sku_id, payload.tankNumber || null,
         targetVolume, payload.uom || po.uom || "KG", recipeVersion,
+        orderIsRunning ? "PROCESSING" : "PLANNED",
       ]);
 
       return { ...res.rows[0], message: `Processing Batch ${batchNum} created for order ${po.order_number}.` };

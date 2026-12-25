@@ -106,15 +106,7 @@ export function ProductionProvider({ children }) {
     setProductionOrders((prev) =>
       prev.map((o) => {
         if (o.id === orderId || o.orderNumber === orderId) {
-          const tgt = Number(o.targetQuantity ?? o.targetQty ?? 0);
-          let prod = Number(o.producedQuantity ?? o.producedQty ?? 0);
-          const st = String(status || "").toLowerCase();
-          if (st.includes("comp") || st.includes("qa")) {
-            if (tgt > 0) prod = tgt;
-          } else if (st.includes("run") && prod === 0 && tgt > 0) {
-            prod = Math.round(tgt * 0.45);
-          }
-          return { ...o, status, producedQuantity: prod };
+          return { ...o, status };
         }
         return o;
       })

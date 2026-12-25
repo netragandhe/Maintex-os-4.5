@@ -23,7 +23,7 @@ import adminService from "../../../services/adminService";
 
 export function UserStatusPage() {
   const { users = [], setUsers, updateUserStatus, deleteUser, bulkUpdateStatus } = useAdmin() || {};
-  const { addToast } = useApp ? useApp() : { addToast: () => {} };
+  const { addToast = () => {} } = useApp() || {};
 
   useEffect(() => {
     adminService

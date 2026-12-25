@@ -1344,6 +1344,18 @@ export class ProductionService {
   ) {
     if (!Number.isFinite(totalProducedQty) || totalProducedQty <= 0) return null;
 
+    // Orders produced through batches receive finished goods only when QA releases each batch
+    // (quality.service authorizeBatchRelease creates FG-<batch> lots). Receiving here as well would
+    // put the same output into stock twice.
+    const batchRes = await pool.query(
+      `SELECT 1 FROM public.batches
+        WHERE tenant_id = $1 AND production_order_id = $2
+          AND UPPER(REPLACE(COALESCE(status, ''), ' ', '_')) NOT IN ('REJECTED', 'CANCELLED', 'CANCELED')
+        LIMIT 1;`,
+      [tenantId, order.id]
+    );
+    if (batchRes.rows.length > 0) return { skipped: "BATCH_QA_RELEASE_OWNS_FINISHED_GOODS" };
+
     const client = await pool.connect();
     try {
       await client.query("BEGIN;");
@@ -1686,6 +1698,17 @@ export class ProductionService {
         .set(updateData)
         .where(and(eq(productionOrders.tenantId, validTenant), eq(productionOrders.id, order.id)))
         .returning();
+
+      // Starting the order also starts its not-yet-started batches, so batch and order status agree.
+      if (["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(toStatus)) {
+        await tx.execute(sql`
+          UPDATE public.batches
+             SET status = 'PROCESSING', started_at = COALESCE(started_at, NOW()), updated_at = NOW()
+           WHERE tenant_id = ${validTenant}
+             AND production_order_id = ${order.id}
+             AND UPPER(REPLACE(status, ' ', '_')) IN ('PLANNED', 'DRAFT', 'RELEASED', 'READY')
+        `);
+      }
 
       await tx.insert(auditLogs).values({
         tenantId: validTenant,
@@ -8449,6 +8472,22 @@ export class ProductionService {
       let inputQty: number | null = null;
       let inputUom: string = "";
 
+      // Pick the input quantity from recorded material, preferring the unit group that matches the output unit,
+      // then a mass group. Packaging counted in other units (e.g. TRAYS) must not become the yield input.
+      const MASS_UOMS = new Set(["KG", "KGS", "KILOGRAM", "KILOGRAMS", "G", "GRAM", "GRAMS", "MG", "TON", "TONS", "MT", "LB", "LBS", "POUND", "POUNDS", "OZ"]);
+      const requestedOutputUom = String(payload?.outputUom || payload?.uom || batch.batchUom || "").trim().toUpperCase();
+      const pickInputGroup = (rows: Array<{ total: any; uom: any }>) => {
+        const usable = rows
+          .map((r) => ({ total: Number(r.total), uom: String(r.uom || batch.batchUom || "KG").trim().toUpperCase() }))
+          .filter((r) => r.total > 0);
+        if (usable.length === 0) return null;
+        return (
+          usable.find((r) => r.uom === requestedOutputUom) ||
+          usable.filter((r) => MASS_UOMS.has(r.uom)).sort((a, b) => b.total - a.total)[0] ||
+          usable.sort((a, b) => b.total - a.total)[0]
+        );
+      };
+
       const rawPayloadInput = payload?.actualInputQuantity !== undefined && payload?.actualInputQuantity !== null && payload?.actualInputQuantity !== ""
         ? payload.actualInputQuantity
         : (payload?.inputQuantity !== undefined && payload?.inputQuantity !== null && payload?.inputQuantity !== "" ? payload.inputQuantity : null);
@@ -8468,31 +8507,29 @@ export class ProductionService {
         const consRes = await client.query(
           `SELECT COALESCE(SUM(quantity), 0) as total, uom 
            FROM public.raw_material_consumption 
-           WHERE processing_order_id = $1 
-           GROUP BY uom 
-           ORDER BY total DESC 
-           LIMIT 1;`,
+           WHERE processing_order_id = $1
+           GROUP BY uom;`,
           [batch.orderId]
         );
 
-        if (consRes.rows.length > 0 && Number(consRes.rows[0].total) > 0) {
-          inputQty = Number(consRes.rows[0].total);
-          inputUom = String(consRes.rows[0].uom || batch.batchUom || "KG").trim().toUpperCase();
+        const consGroup = pickInputGroup(consRes.rows);
+        if (consGroup) {
+          inputQty = consGroup.total;
+          inputUom = consGroup.uom;
         } else {
           // Fall back to actual weighing records (Task 24) if available
           const weighRes = await client.query(
             `SELECT COALESCE(SUM(actual_weighed_quantity), 0) as total, uom 
              FROM public.batch_weighings 
-             WHERE processing_batch_id = $1 
-             GROUP BY uom 
-             ORDER BY total DESC 
-             LIMIT 1;`,
+             WHERE processing_batch_id = $1
+             GROUP BY uom;`,
             [batch.batchId]
           );
 
-          if (weighRes.rows.length > 0 && Number(weighRes.rows[0].total) > 0) {
-            inputQty = Number(weighRes.rows[0].total);
-            inputUom = String(weighRes.rows[0].uom || batch.batchUom || "KG").trim().toUpperCase();
+          const weighGroup = pickInputGroup(weighRes.rows);
+          if (weighGroup) {
+            inputQty = weighGroup.total;
+            inputUom = weighGroup.uom;
           }
         }
       }
@@ -8526,7 +8563,10 @@ export class ProductionService {
         throw new ValidationError("Actual good output quantity cannot be negative");
       }
 
-      const outputUom = String(payload?.outputUom || payload?.uom || batch.batchUom || inputUom || "KG").trim().toUpperCase();
+      // A processing batch is bulk material: when the operator did not choose an output unit and the batch's
+      // default unit cannot be compared with the input (e.g. KG in, PACKS out), measure the output in the input unit.
+      const explicitOutputUom = String(payload?.outputUom || payload?.uom || "").trim().toUpperCase();
+      let outputUom = String(explicitOutputUom || batch.batchUom || inputUom || "KG").trim().toUpperCase();
 
       // 6. UOM Compatibility Validation
       const areUomsCompatible = (uomA: string, uomB: string): { compatible: boolean; factor: number } => {
@@ -8563,9 +8603,15 @@ export class ProductionService {
         return { compatible: false, factor: 0 };
       };
 
-      const uomCheck = areUomsCompatible(inputUom, outputUom);
+      let uomCheck = areUomsCompatible(inputUom, outputUom);
+      if (!uomCheck.compatible && !explicitOutputUom && inputUom) {
+        outputUom = inputUom;
+        uomCheck = areUomsCompatible(inputUom, outputUom);
+      }
       if (!uomCheck.compatible) {
-        throw new ValidationError(`Incompatible UOMs: cannot calculate yield between input UOM '${inputUom}' and output UOM '${outputUom}'`);
+        throw new ValidationError(
+          `Incompatible UOMs: cannot calculate yield between input UOM '${inputUom}' and output UOM '${outputUom}'. Enter the good output in ${inputUom} (bulk weight), or enter the input quantity in ${outputUom}.`
+        );
       }
 
       // 7. Calculate backend yield percentage: (Normalized Output / Input) * 100

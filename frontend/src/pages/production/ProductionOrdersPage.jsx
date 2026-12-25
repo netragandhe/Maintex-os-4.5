@@ -672,44 +672,15 @@ export function ProductionOrdersPage() {
       if (batchVol > 0) return batchVol;
     }
 
-    const tgt = getTarget(o);
-    const st = String(o?.status || "").toLowerCase();
-    if (st.includes("comp") || st === "completed") return tgt;
-    if (st.includes("qa") || st === "qa pending") return tgt;
-    if (st.includes("run") || st === "in progress") return Math.round(tgt * 0.45);
-    if (st.includes("pause")) return Math.round(tgt * 0.45);
+    // Only recorded output counts — no estimated progress for running, completed or QA orders.
     return 0;
   };
 
+  // Shown next to "Produced" and exported as the produced %: always the real produced / target ratio.
   const getProgress = (o) => {
-    const st = String(o?.status || "").toLowerCase();
-    const isCompleted = st.includes("comp") || st === "completed";
-    if (isCompleted) return 100;
-
-    if (o?.batches && o.batches.length > 0 && o.batches[0].progressPercent !== null && o.batches[0].progressPercent !== undefined) {
-      const bp = Number(o.batches[0].progressPercent);
-      if (!isNaN(bp) && bp > 0) return Math.min(85, Math.max(0, bp));
-    }
-
     const prod = getProduced(o);
     const tgt = getTarget(o);
-
-    if (st.includes("qa") || st === "qa pending") return 85;
-    if (st.includes("run") || st === "in progress") {
-      if (prod > 0 && tgt > 0) {
-        const ratio = Math.round((prod / tgt) * 75);
-        return Math.min(80, Math.max(25, ratio));
-      }
-      return 45;
-    }
-    if (st.includes("pause")) {
-      if (prod > 0 && tgt > 0) {
-        return Math.min(80, Math.max(20, Math.round((prod / tgt) * 75)));
-      }
-      return 40;
-    }
-    if (st.includes("release") || st === "released") return 15;
-    return 0;
+    return tgt > 0 ? Math.min(100, Math.round((prod / tgt) * 100)) : 0;
   };
 
   const getName = (o) => o?.productName || o?.sku?.name || o?.skuName || o?.orderNumber || "Production Order";

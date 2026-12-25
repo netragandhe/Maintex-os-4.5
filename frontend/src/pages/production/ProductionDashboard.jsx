@@ -79,9 +79,28 @@ export function ProductionDashboard() {
       .catch(() => setDbShifts([]));
   }, []);
 
+  // The provider may have synced before login; reload so this page shows the current tenant's orders.
+  useEffect(() => {
+    if (syncWithBackend) syncWithBackend();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const findLineOrder = (lineId, lineName) => {
+    const onLine = productionOrders.filter(
+      (o) => (lineId && o.lineId === lineId) || (lineName && o.line === lineName)
+    );
+    return (
+      onLine.find((o) => {
+        const st = (o.status || "").toLowerCase();
+        return st.includes("run") || st.includes("process");
+      }) || null
+    );
+  };
+
   // Derive work centers from live backend machine telemetry or master production lines
   const displayWorkCenters = machines.length > 0
     ? machines.map((m) => {
+        const lineOrder = m.currentOrder ? null : findLineOrder(m.lineId, m.lineName);
         const currentStatus = localLineStatuses[m.id || m.machineCode] || (m.status || "IDLE").toUpperCase();
         const isRun = currentStatus === "RUNNING";
         return {
@@ -92,15 +111,16 @@ export function ProductionDashboard() {
           speed: isRun ? Number(m.speedBph || m.speed || m.ratedSpeedBph || 0) : 0,
           targetSpeed: Number(m.ratedSpeedBph || m.targetSpeed || 0),
           speedUnit: m.speedUnit && m.speedUnit !== "BPM" ? m.speedUnit : "Units/min",
-          targetCount: Number(m.targetCount || 0),
-          producedCount: Number(m.producedCount || 0),
-          scrapCount: Number(m.scrapCount || 0),
+          targetCount: Number(m.targetCount || lineOrder?.targetQuantity || 0),
+          producedCount: Number(m.producedCount || lineOrder?.producedQuantity || 0),
+          scrapCount: Number(m.scrapCount || lineOrder?.scrapQuantity || 0),
           runtimeHours: Number(m.runtimeHours || 0),
           downtimeMinutes: Number(m.downtimeMinutes || 0),
           efficiencyPercent: Number(m.efficiencyPercent || 0),
-          currentOrder: m.currentOrder || "No Active Order",
+          currentOrder: m.currentOrder || lineOrder?.orderNumber || "No Active Order",
           currentBatch: m.currentBatch || "—",
-          product: m.product || "Standby / Ready",
+          product: m.product || lineOrder?.productName || "Standby / Ready",
+          orderId: lineOrder?.id,
           operator: m.operator || "Unassigned"
         };
       })
@@ -122,11 +142,6 @@ export function ProductionDashboard() {
         let produced = Number(activeOrder?.producedQuantity || activeOrder?.producedQty || 0);
         if (produced === 0 && activeBatch?.actualVolume) {
           produced = Number(activeBatch.actualVolume);
-        }
-        if (produced === 0 && target > 0) {
-          const st = (activeOrder?.status || "").toLowerCase();
-          if (st.includes("comp") || st.includes("qa")) produced = target;
-          else if (st.includes("run")) produced = Math.round(target * 0.45);
         }
         const efficiency = target > 0 ? Math.min(100, Math.round((produced / target) * 100)) : 0;
         const isOrderRunning = (activeOrder?.status || "").toLowerCase().includes("run");
@@ -174,15 +189,8 @@ export function ProductionDashboard() {
   };
 
   // Real aggregated KPI metrics
-  const getOrderProduced = (o) => {
-    const explicit = Number(o.producedQuantity || o.producedQty || 0);
-    if (explicit > 0) return explicit;
-    const tgt = Number(o.targetQuantity || o.targetQty || 0);
-    const st = (o.status || "").toLowerCase();
-    if (st.includes("comp") || st.includes("qa")) return tgt;
-    if (st.includes("run")) return Math.round(tgt * 0.45);
-    return 0;
-  };
+  // Only recorded output counts — a completed order with nothing recorded shows 0, not its target.
+  const getOrderProduced = (o) => Number(o.producedQuantity || o.producedQty || 0);
 
   const totalProduced = productionOrders.length > 0
     ? productionOrders.reduce((sum, o) => sum + getOrderProduced(o), 0)
