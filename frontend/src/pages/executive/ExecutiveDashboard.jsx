@@ -37,6 +37,7 @@ import { useQuality } from "../../context/QualityContext";
 import { useInventory } from "../../context/InventoryContext";
 
 import { executiveService } from "../../services/executiveService";
+import { NO_DATA_LABEL, formatPercent, formatHours, formatCurrency, formatMetric, isMissingMetric } from "../../utils/metricFormat";
 
 function SectionHeading({ eyebrow, title, description }) {
   return (
@@ -125,7 +126,7 @@ export function ExecutiveDashboard() {
     }
 
     const plantRows = (dashboardData?.plants || plantPerformance || [])
-      .map((p) => `   - ${p.name}: ${p.achievement || "—"} Attainment (${p.status || "—"})`)
+      .map((p) => `   - ${p.name}: ${formatPercent(p.achievement)} Attainment (${p.status || NO_DATA_LABEL})`)
       .join("\n");
     const recRows = Array.isArray(dashboardData?.recommendations) && dashboardData.recommendations.length > 0
       ? dashboardData.recommendations.map((r) => `   - Recommendation: ${typeof r === "string" ? r : r.title || r.text || "—"}`).join("\n")
@@ -143,10 +144,10 @@ Generated At: ${new Date().toISOString()}
 Author: ${authorName}
 -----------------------------------------------------
 1. EXECUTIVE PERFORMANCE SUMMARY
-   - Production Attainment: ${dashboardData?.productionAttainment || "—"}
-   - Fleet MTBF: ${dashboardData?.fleetMTBF || (fleetMTBF != null && fleetMTBF !== "" ? `${fleetMTBF}h` : "—")}
-   - Realized CI Savings: ${dashboardData?.realizedSavingsTotal || "—"}
-   - Manufacturing Cost (MTD): ${dashboardData?.manufacturingCostMTD || "—"}
+   - Production Attainment: ${formatPercent(dashboardData?.productionAttainment ?? (productionStats.totalTarget > 0 ? productionStats.achievement : null))}
+   - Fleet MTBF: ${formatHours(dashboardData?.fleetMTBF ?? fleetMTBF)}
+   - Realized CI Savings: ${isMissingMetric(dashboardData?.realizedSavingsTotal) ? NO_DATA_LABEL : formatCurrency(dashboardData.realizedSavingsTotal)}
+   - Manufacturing Cost (MTD): ${isMissingMetric(dashboardData?.manufacturingCostMTD) ? NO_DATA_LABEL : formatMetric(dashboardData.manufacturingCostMTD)}
 -----------------------------------------------------
 2. ACTIVE PLANT PERFORMANCE PORTFOLIO
 ${plantRows || "   - No plants recorded"}
@@ -191,7 +192,7 @@ ${riskRows}
       totalActual += (Number(order.actualQuantity) || 0);
     });
 
-    const achievement = totalTarget > 0 ? ((totalActual / totalTarget) * 100).toFixed(1) : "0.0";
+    const achievement = totalTarget > 0 ? Number(((totalActual / totalTarget) * 100).toFixed(1)) : null;
     return { achievement, totalTarget, totalActual };
   }, [productionOrders, selectedPlantId]);
 
@@ -202,26 +203,26 @@ ${riskRows}
       const pOrders = productionOrders.filter(o => o.plantId === plant.id);
       const pTarget = pOrders.reduce((sum, o) => sum + (Number(o.targetQuantity) || 0), 0);
       const pActual = pOrders.reduce((sum, o) => sum + (Number(o.actualQuantity) || 0), 0);
-      const pAch = pTarget > 0 ? ((pActual / pTarget) * 100).toFixed(1) : "0.0";
+      const pAch = pTarget > 0 ? Number(((pActual / pTarget) * 100).toFixed(1)) : null;
 
       // Plant-specific CI Projects
       const activeCI = ciProjects.filter(p => p.plantId === plant.id && p.status === "Active").length;
 
       // Determine Status
-      let status = "Optimal";
-      if (Number(pAch) < 85) status = "Warning";
-      if (Number(pAch) < 70) status = "Critical";
+      let status = pAch === null ? "No data" : "Optimal";
+      if (pAch !== null && pAch < 85) status = "Warning";
+      if (pAch !== null && pAch < 70) status = "Critical";
 
       return {
         ...plant,
-        achievement: pAch + "%",
+        achievement: pAch !== null ? `${pAch.toFixed(1)}%` : null,
         activeCI,
         status,
-        lines: plant.lines ?? "—",
-        oee: plant.oee || "—",
-        cost: plant.cost || "—",
-        scrapRate: plant.scrapRate || "—",
-        mtbf: plant.mtbf || "—"
+        lines: plant.lines ?? null,
+        oee: plant.oee ?? null,
+        cost: plant.cost ?? null,
+        scrapRate: plant.scrapRate ?? null,
+        mtbf: plant.mtbf ?? null
       };
     });
   }, [activePlants, productionOrders, ciProjects]);
@@ -231,7 +232,7 @@ ${riskRows}
     const alerts = [];
     
     // Check Production Risk
-    if (Number(productionStats.achievement) < 80 && productionStats.totalTarget > 0) {
+    if (productionStats.achievement !== null && Number(productionStats.achievement) < 80 && productionStats.totalTarget > 0) {
       alerts.push({
         type: "Critical",
         title: "Production Volume Risk",
@@ -352,28 +353,34 @@ ${riskRows}
         <StatCard
           onClick={() => navigate("/executive/enterprise/kpis")}
           title="Production target vs actual"
-          value={dashboardData?.productionAttainment || `${productionStats.achievement}%`}
+          value={formatPercent(!isMissingMetric(dashboardData?.productionAttainment) ? dashboardData.productionAttainment : productionStats.achievement)}
           icon={TrendingUp}
           color="#0284C7"
         />
         <StatCard
           onClick={() => navigate("/executive/finance/machine")}
           title="Machine health (MTBF)"
-          value={dashboardData?.fleetMTBF || `${fleetMTBF}h`}
+          value={formatHours(!isMissingMetric(dashboardData?.fleetMTBF) ? dashboardData.fleetMTBF : fleetMTBF)}
           icon={Zap}
           color="#D97706"
         />
         <StatCard
           onClick={() => navigate("/executive/finance/ci-savings")}
           title="Improvement performance"
-          value={dashboardData?.realizedSavingsTotal || `$${(realizedSavingsTotal / 1000).toFixed(1)}K`}
+          value={
+            !isMissingMetric(dashboardData?.realizedSavingsTotal)
+              ? formatMetric(dashboardData.realizedSavingsTotal)
+              : isMissingMetric(realizedSavingsTotal)
+                ? NO_DATA_LABEL
+                : `$${(Number(realizedSavingsTotal) / 1000).toFixed(1)}K`
+          }
           icon={DollarSign}
           color="#059669"
         />
         <StatCard
           onClick={() => navigate("/executive/finance/manufacturing")}
           title="Manufacturing cost (MTD)"
-          value={dashboardData?.manufacturingCostMTD || "$0.0K"}
+          value={formatMetric(dashboardData?.manufacturingCostMTD)}
           icon={DollarSign}
           color="#0284C7"
         />
@@ -494,10 +501,10 @@ ${riskRows}
                   <div style={{ display: "flex", alignItems: "center", gap: "16px", marginLeft: "auto" }}>
                     <div style={{ textAlign: "right" }}>
                       <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Achievement</span>
-                      <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{plant.achievement}</span>
+                      <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{formatPercent(plant.achievement)}</span>
                     </div>
-                    <Badge variant={plant.status === "Optimal" ? "emerald" : (plant.status === "Warning" ? "warning" : "destructive")}>
-                      {plant.status}
+                    <Badge variant={plant.status === "Optimal" ? "emerald" : (plant.status === "Warning" ? "warning" : plant.status === "No data" ? "slate" : "destructive")}>
+                      {plant.status || NO_DATA_LABEL}
                     </Badge>
                     <ChevronRight size={16} color="var(--text-muted)" />
                   </div>
@@ -568,10 +575,10 @@ ${riskRows}
 
                   <div style={{ display: "flex", gap: "14px", alignItems: "center", marginLeft: "auto" }}>
                     <span style={{ color: "var(--text-secondary)", fontSize: "12px", textAlign: "right" }}>
-                      Hours Lost: <strong style={{ fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>{loss.hoursLost}h</strong>
+                      Hours Lost: <strong style={{ fontFamily: "var(--font-mono)", color: "var(--text-primary)" }}>{formatHours(loss.hoursLost)}</strong>
                     </span>
                     <span style={{ color: "#DC2626", fontWeight: 800, fontFamily: "var(--font-mono)", fontSize: "13px" }}>
-                      -${Number(loss.financialImpactUSD).toLocaleString()}
+                      {isMissingMetric(loss.financialImpactUSD) ? NO_DATA_LABEL : `-${formatCurrency(loss.financialImpactUSD, 0)}`}
                     </span>
                   </div>
                 </div>
@@ -610,8 +617,8 @@ ${riskRows}
       <Modal
         isOpen={isPlantModalOpen}
         onClose={() => setIsPlantModalOpen(false)}
-        title={`Plant Deep-Dive: ${activePlantDetail?.name}`}
-        subtitle={`MTD Manufacturing Cost: ${activePlantDetail?.cost}`}
+        title={`Plant Deep-Dive: ${activePlantDetail?.name || ""}`}
+        subtitle={`MTD Manufacturing Cost: ${formatMetric(activePlantDetail?.cost)}`}
         maxWidth="540px"
         footer={
           <Button variant="secondary" onClick={() => setIsPlantModalOpen(false)}>
@@ -623,19 +630,21 @@ ${riskRows}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
             <div style={{ padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px" }}>
               <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>Active Lines:</span>
-              <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>{activePlantDetail?.lines} Packaging Lines</div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+                {isMissingMetric(activePlantDetail?.lines) ? NO_DATA_LABEL : `${activePlantDetail.lines} Packaging Lines`}
+              </div>
             </div>
             <div style={{ padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px" }}>
               <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>Plant OEE Average:</span>
-              <div style={{ fontSize: "16px", fontWeight: 800, color: "#0284C7" }}>{activePlantDetail?.oee}</div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "#0284C7" }}>{formatPercent(activePlantDetail?.oee)}</div>
             </div>
             <div style={{ padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px" }}>
               <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>Scrap Rate:</span>
-              <div style={{ fontSize: "16px", fontWeight: 800, color: "#059669" }}>{activePlantDetail?.scrapRate}</div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "#059669" }}>{formatPercent(activePlantDetail?.scrapRate)}</div>
             </div>
             <div style={{ padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px" }}>
               <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>Equipment MTBF:</span>
-              <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>{activePlantDetail?.mtbf}</div>
+              <div style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>{formatHours(activePlantDetail?.mtbf)}</div>
             </div>
           </div>
         </div>

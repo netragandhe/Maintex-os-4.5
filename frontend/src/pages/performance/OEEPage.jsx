@@ -15,6 +15,7 @@ import { AreaChart } from "../../components/charts/AreaChart";
 import { BarChart } from "../../components/charts/BarChart";
 import { useApp } from "../../context/AppContext";
 import productionService from "../../services/productionService";
+import { NO_DATA_LABEL, formatPercent, isMissingMetric } from "../../utils/metricFormat";
 
 export function OEEPage() {
   const { addToast } = useApp();
@@ -106,26 +107,26 @@ export function OEEPage() {
       >
         <StatCard
           title="Overall Efficiency"
-          value={`${oeeData?.overallOEE ?? 0}%`}
-          unit="Overall"
-          trend={{ value: oeeData?.overallOEE ? "Live plant efficiency" : "No live telemetry", isPositive: true, text: "" }}
+          value={formatPercent(oeeData?.overallOEE)}
+          unit={isMissingMetric(oeeData?.overallOEE) ? "" : "Overall"}
+          trend={{ value: !isMissingMetric(oeeData?.overallOEE) ? "Live plant efficiency" : NO_DATA_LABEL, isPositive: true, text: "" }}
           icon={Gauge}
           colorVariant="emerald"
           onClick={scrollToTable}
         />
         <StatCard
           title="Machine Uptime"
-          value={`${oeeData?.availability ?? 0}%`}
-          unit="Running Time"
-          trend={{ value: lineOEE[0]?.line ? `Line: ${lineOEE[0].line}` : "0 downtime logged", isPositive: (oeeData?.availability ?? 0) > 0, text: "" }}
+          value={formatPercent(oeeData?.availability)}
+          unit={isMissingMetric(oeeData?.availability) ? "" : "Running Time"}
+          trend={{ value: lineOEE[0]?.lineName || lineOEE[0]?.line ? `Line: ${lineOEE[0].lineName || lineOEE[0].line}` : NO_DATA_LABEL, isPositive: (oeeData?.availability ?? 0) > 0, text: "" }}
           icon={Activity}
           colorVariant="cyan"
           onClick={() => navigate("/production/downtime-loss")}
         />
         <StatCard
           title="Production Speed"
-          value={`${oeeData?.performance ?? 0}%`}
-          unit="Speed"
+          value={formatPercent(oeeData?.performance)}
+          unit={isMissingMetric(oeeData?.performance) ? "" : "Speed"}
           trend={{ value: "Target vs Actual speed", isPositive: true, text: "" }}
           icon={TrendingUp}
           colorVariant="cyan"
@@ -133,8 +134,8 @@ export function OEEPage() {
         />
         <StatCard
           title="Good Quality Output"
-          value={`${oeeData?.qualityRate ?? 0}%`}
-          unit="Pass Rate"
+          value={formatPercent(oeeData?.qualityRate)}
+          unit={isMissingMetric(oeeData?.qualityRate) ? "" : "Pass Rate"}
           trend={{ value: "Scrap & Rejects tracking", isPositive: true, text: "" }}
           icon={ShieldCheck}
           colorVariant="emerald"
@@ -170,20 +171,32 @@ export function OEEPage() {
                 </tr>
               </thead>
               <tbody>
-                {lineOEE.map((l, idx) => (
-                  <tr key={l.id || idx}>
-                    <td>
-                      <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{l.line}</div>
-                      <div style={{ fontSize: "10px", color: "var(--text-muted)" }}>Status: {l.status}</div>
+                {lineOEE.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: "center", padding: "24px", color: "var(--text-muted)" }}>
+                      {NO_DATA_LABEL}
                     </td>
-                    <td style={{ fontFamily: "var(--font-mono)", fontWeight: 800, color: l.oee >= 85 ? "#059669" : "#D97706", fontSize: "14px" }}>
-                      {l.oee}%
-                    </td>
-                    <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>{l.avail}%</td>
-                    <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>{l.perf}%</td>
-                    <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: "#059669" }}>{l.qual}%</td>
                   </tr>
-                ))}
+                ) : lineOEE.map((l, idx) => {
+                  const oeeVal = l.oee;
+                  const availVal = l.availability ?? l.avail;
+                  const perfVal = l.performance ?? l.perf;
+                  const qualVal = l.quality ?? l.qual;
+                  return (
+                    <tr key={l.lineId || l.id || idx}>
+                      <td>
+                        <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{l.lineName || l.line || NO_DATA_LABEL}</div>
+                        <div style={{ fontSize: "10px", color: "var(--text-muted)" }}>Status: {l.status || NO_DATA_LABEL}</div>
+                      </td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontWeight: 800, color: isMissingMetric(oeeVal) ? "var(--text-muted)" : oeeVal >= 85 ? "#059669" : "#D97706", fontSize: "14px" }}>
+                        {formatPercent(oeeVal)}
+                      </td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>{formatPercent(availVal)}</td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>{formatPercent(perfVal)}</td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: isMissingMetric(qualVal) ? "var(--text-muted)" : "#059669" }}>{formatPercent(qualVal)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

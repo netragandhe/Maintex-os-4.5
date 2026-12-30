@@ -16,6 +16,7 @@ import { ParetoChart } from "../../components/charts/ParetoChart";
 import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import productionService from "../../services/productionService";
+import { NO_DATA_LABEL, formatPercent } from "../../utils/metricFormat";
 
 function toNum(val) {
   if (val === null || val === undefined || val === "") return null;
@@ -25,12 +26,11 @@ function toNum(val) {
 
 function fmtStat(val) {
   const n = toNum(val);
-  return n === null ? "—" : n.toFixed(1);
+  return n === null ? NO_DATA_LABEL : n.toFixed(1);
 }
 
 function fmtPctCell(val) {
-  const n = toNum(val);
-  return n === null ? "—" : `${n.toFixed(1)}%`;
+  return formatPercent(val, 1);
 }
 
 export function OEEPerformance() {
@@ -342,7 +342,7 @@ export function OEEPerformance() {
               </p>
             </div>
             <span style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: trendData.length > 0 ? "#38BDF8" : "var(--text-muted)", fontWeight: 700 }}>
-              {trendData.length > 0 ? `Total: ${totalGoodUnits.toLocaleString()} units` : "—"}
+              {trendData.length > 0 ? `Total: ${totalGoodUnits.toLocaleString()} units` : NO_DATA_LABEL}
             </span>
           </div>
 
@@ -481,7 +481,7 @@ export function OEEPerformance() {
                     <td>
                       {row.produced !== null
                         ? `${row.produced.toLocaleString()} good / ${(row.scrap ?? 0).toLocaleString()} scrap`
-                        : "—"}
+                        : NO_DATA_LABEL}
                     </td>
                   </tr>
                 ))}

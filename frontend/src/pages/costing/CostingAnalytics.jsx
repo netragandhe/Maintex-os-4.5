@@ -16,15 +16,20 @@ import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { useApp } from "../../context/AppContext";
 import executiveService from "../../services/executiveService";
+import { NO_DATA_LABEL, formatCurrency, formatPercent, isMissingMetric } from "../../utils/metricFormat";
 
 const EMPTY_COSTING_DATA = {
   batchCostSummary: {
     batchId: "—",
     productName: "No Batch Selected",
-    totalBatchCost: 0,
-    costPerUnit: 0,
-    targetCostPerUnit: 0,
-    variancePercent: 0,
+    totalBatchCostUSD: null,
+    costPerUnitUSD: null,
+    varianceUSD: null,
+    variancePercentage: null,
+    materialCostUSD: null,
+    wasteCostUSD: null,
+    costBreakdown: [],
+    aiCostOptimizations: [],
   },
   costBreakdown: [],
 };
@@ -90,33 +95,33 @@ export function CostingAnalytics() {
       <div className="grid-4">
         <StatCard
           title="Actual Cost Per Unit"
-          value={`$${(summary.costPerUnitUSD || 0).toFixed(2)}`}
-          unit="/ unit"
-          trend={{ value: `$${(summary.varianceUSD || 0).toFixed(2)}`, isPositive: (summary.varianceUSD || 0) <= 0, text: "vs budget" }}
+          value={formatCurrency(summary.costPerUnitUSD, 2)}
+          unit={isMissingMetric(summary.costPerUnitUSD) ? "" : "/ unit"}
+          trend={{ value: isMissingMetric(summary.varianceUSD) ? NO_DATA_LABEL : formatCurrency(summary.varianceUSD, 2), isPositive: (summary.varianceUSD ?? 0) <= 0, text: isMissingMetric(summary.varianceUSD) ? "" : "vs budget" }}
           icon={DollarSign}
           colorVariant="blue"
         />
         <StatCard
           title="Total Batch Actual Spend"
-          value={`$${(summary.totalBatchCostUSD || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
-          unit="USD"
-          trend={{ value: `${summary.variancePercentage || 0}% Variance`, isPositive: (summary.variancePercentage || 0) <= 0, text: "absorbed" }}
+          value={formatCurrency(summary.totalBatchCostUSD, 2)}
+          unit={isMissingMetric(summary.totalBatchCostUSD) ? "" : "USD"}
+          trend={{ value: isMissingMetric(summary.variancePercentage) ? NO_DATA_LABEL : `${formatPercent(summary.variancePercentage)} Variance`, isPositive: (summary.variancePercentage ?? 0) <= 0, text: isMissingMetric(summary.variancePercentage) ? "" : "absorbed" }}
           icon={TrendingDown}
           colorVariant="amber"
         />
         <StatCard
           title="Raw & Packaging Material"
-          value={`$${(summary.materialCostUSD || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
-          unit="USD"
-          trend={{ value: "ERP Invoices", isPositive: true, text: "material" }}
+          value={formatCurrency(summary.materialCostUSD, 2)}
+          unit={isMissingMetric(summary.materialCostUSD) ? "" : "USD"}
+          trend={{ value: isMissingMetric(summary.materialCostUSD) ? NO_DATA_LABEL : "ERP Invoices", isPositive: true, text: isMissingMetric(summary.materialCostUSD) ? "" : "material" }}
           icon={CheckCircle2}
           colorVariant="emerald"
         />
         <StatCard
           title="Downtime & Scrap Waste"
-          value={`$${(summary.wasteCostUSD || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
-          unit="absorbed"
-          trend={{ value: "$0 over budget", isPositive: true, text: "waste impact" }}
+          value={formatCurrency(summary.wasteCostUSD, 2)}
+          unit={isMissingMetric(summary.wasteCostUSD) ? "" : "absorbed"}
+          trend={{ value: isMissingMetric(summary.wasteCostUSD) ? NO_DATA_LABEL : "Recorded waste", isPositive: (summary.wasteCostUSD ?? 0) <= 0, text: isMissingMetric(summary.wasteCostUSD) ? "" : "waste impact" }}
           icon={AlertCircle}
           colorVariant="rose"
         />
