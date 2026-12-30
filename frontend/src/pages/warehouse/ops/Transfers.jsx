@@ -4,6 +4,7 @@ import { Card } from "../../../components/common/Card";
 import { Badge } from "../../../components/common/Badge";
 import { useApp } from "../../../context/AppContext";
 import warehouseService from "../../../services/warehouseService";
+import { BarcodeTransferPanel } from "./BarcodeTransferPanel";
 
 export function Transfers() {
   const { addToast } = useApp();
@@ -82,6 +83,8 @@ export function Transfers() {
           {loading ? "Syncing..." : "Sync Transfers"}
         </button>
       </div>
+
+      <BarcodeTransferPanel onTransferComplete={fetchTransfers} />
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         {transfers.map((t) => (

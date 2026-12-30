@@ -28,6 +28,7 @@ import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import warehouseService from "../../services/warehouseService";
 import productionService from "../../services/productionService";
 import { masterDataService } from "../../services/masterDataService";
+import { RawMaterialReturnPanel } from "./RawMaterialReturnPanel";
 
 function SectionHeading({ eyebrow, title, description }) {
   return (
@@ -521,6 +522,13 @@ export function WarehouseDashboard() {
           );
         })()}
       </Card>
+
+      {/* R22: Unused Raw Material Return & Lot Reconciliation */}
+      <RawMaterialReturnPanel
+        rawMaterials={flowSummary.rawMaterials || []}
+        batches={flowSummary.processingBatches || []}
+        onReturnSuccess={() => loadStats()}
+      />
 
       <SectionHeading eyebrow="Production requirements" title="Material required for production" description="Active planner work orders linked to warehouse execution." />
       {/* Active Production Orders from Plant Planner Highlight Banner */}

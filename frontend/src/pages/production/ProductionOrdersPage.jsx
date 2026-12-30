@@ -38,6 +38,7 @@ import productionService from "../../services/productionService";
 import masterDataService from "../../services/masterDataService";
 import planningService from "../../services/planningService";
 import api from "../../services/apiClient";
+import { PackagingRunModal } from "./PackagingRunModal";
 
 export function ProductionOrdersPage() {
   const {
@@ -130,6 +131,7 @@ export function ProductionOrdersPage() {
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState(null);
+  const [packagingOrderForRun, setPackagingOrderForRun] = useState(null);
 
   useEffect(() => {
     if (selectedOrderDetails && (selectedOrderDetails.orderType || "PROCESSING").toUpperCase() === "PROCESSING") {
@@ -2172,6 +2174,24 @@ export function ProductionOrdersPage() {
                 </h2>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                {String(selectedOrderDetails.orderType || "").toUpperCase() === "PACKAGING" && (
+                  <button
+                    type="button"
+                    onClick={() => setPackagingOrderForRun(selectedOrderDetails)}
+                    style={{
+                      padding: "6px 10px",
+                      borderRadius: "6px",
+                      border: "1px solid #C89547",
+                      backgroundColor: "#FDF8F0",
+                      color: "#8B6914",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer"
+                    }}
+                  >
+                    Packaging Setup & Run (R27)
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -3667,6 +3687,13 @@ export function ProductionOrdersPage() {
           </div>
         </div>
       )}
+
+      <PackagingRunModal
+        isOpen={Boolean(packagingOrderForRun)}
+        onClose={() => setPackagingOrderForRun(null)}
+        order={packagingOrderForRun}
+        onCompleted={() => loadOrders()}
+      />
     </div>
   );
 }

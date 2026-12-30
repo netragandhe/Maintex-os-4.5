@@ -48,6 +48,7 @@ import { convertQuantity, normalizeUom } from "../../shared/utils/unitConverter.
 import { warehouseService } from "../warehouse/warehouse.service.js";
 import { notifyHandoff } from "../../shared/utils/notifyHandoff.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
+import { logAuditTrail } from "../../middleware/auditContext.js";
 
 
 // Service Risks In-Memory & Tracking Store
@@ -3210,15 +3211,25 @@ export class PlanningService {
   // ============================================================
   // 7. PURCHASE REQUISITIONS (RAISE PO FROM MRP)
   // ============================================================
-  async createPurchaseRequisition(tenantId: string, plantId: string, input: CreatePurchaseRequisitionInput) {
+  async createPurchaseRequisition(
+    tenantId: string,
+    plantId: string,
+    input: CreatePurchaseRequisitionInput,
+    actor?: { userId?: string; email?: string; role?: string }
+  ) {
     const quantity = Number(input?.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) throw new ValidationError("Requisition quantity must be greater than 0.");
     const resolvedSku = await this.resolveSkuId(tenantId, input.skuId || input.skuCode || input.name);
     const resolvedPlant = await this.resolvePlantId(tenantId, input.plantId || plantId);
     const reqNumber = `PR-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const vendorName = String(input.vendorName || "").trim() || null;
+    const vendorName = String(input.vendorName || (input as any).suggestedVendor || "").trim() || null;
+    const rawUnitPrice = (input as any).unitPrice;
+    const unitPrice = rawUnitPrice !== undefined && rawUnitPrice !== null && rawUnitPrice !== "" && Number.isFinite(Number(rawUnitPrice))
+      ? Number(rawUnitPrice)
+      : null;
     const uom = input.uom || resolvedSku.uom;
     const name = input.name || resolvedSku.name;
+    const createdBy = actor?.userId && isValidUuid(actor.userId) ? actor.userId : null;
 
     const [saved] = await db.insert(purchaseRequisitions).values({
       tenantId,
@@ -3228,11 +3239,24 @@ export class PlanningService {
       quantity: quantity.toString(),
       uom,
       vendorName,
+      suggestedVendor: vendorName,
+      unitPrice: unitPrice !== null ? unitPrice.toFixed(4) : null,
       urgency: input.priority || "HIGH",
       status: "PENDING_APPROVAL",
+      createdBy,
     } as any).returning();
 
-    const base = {
+    await logAuditTrail({
+      tenantId,
+      plantId: resolvedPlant,
+      userId: createdBy || undefined,
+      action: "PURCHASE_REQUISITION_CREATED",
+      entityType: "PurchaseRequisition",
+      entityId: saved.id,
+      newValues: { reqNumber, skuId: resolvedSku.id, quantity, uom, vendorName, status: "PENDING_APPROVAL" },
+    });
+
+    return {
       id: saved.id,
       tenantId,
       plantId: resolvedPlant,
@@ -3243,46 +3267,141 @@ export class PlanningService {
       quantity,
       uom,
       vendorName,
+      suggestedVendor: vendorName,
+      unitPrice,
       urgency: saved.urgency,
       notes: input.notes || null,
       status: "PENDING_APPROVAL",
+      createdBy,
       createdAt: saved.createdAt,
+      poNumber: null,
+      message: `Requisition ${reqNumber} created and awaiting approval before PO conversion.`,
     };
+  }
 
-    // A purchase order is raised only when the supplier is known.
-    if (!vendorName) {
-      return { ...base, poNumber: null, message: `Requisition ${reqNumber} created; choose a supplier to raise the purchase order.` };
+  async approvePurchaseRequisition(
+    tenantId: string,
+    reqId: string,
+    actor: { userId?: string; email?: string; role?: string }
+  ) {
+    const tId = requireTenantId(tenantId);
+    if (!isValidUuid(reqId)) throw new ValidationError("Valid purchase requisition ID is required.");
+    if (!actor?.userId || !isValidUuid(actor.userId)) {
+      throw new ForbiddenError("Authenticated user ID is required to approve a requisition.");
     }
-    try {
-      const createdPo = await warehouseService.createPurchaseOrder(tenantId, {
-        supplierName: vendorName,
-        orderItem: `${name} (${reqNumber})`,
-        orderQty: `${quantity} ${uom}`,
-        totalAmountUSD: 0,
-        priority: saved.urgency,
-        status: "Submitted",
-        buyer: "MRP Requisition",
-        lines: [{ item: name, qty: `${quantity} ${uom}`, unitPrice: "0.00", total: 0 }],
-      });
-      await db.update(purchaseRequisitions).set({ status: "PO_CREATED" } as any).where(and(eq(purchaseRequisitions.tenantId, tenantId), eq(purchaseRequisitions.id, saved.id)));
-      await notifyHandoff({
-        tenantId,
-        plantId: resolvedPlant,
-        title: `New PO from MRP — ${createdPo?.poNumber || reqNumber}`,
-        message: `PR ${reqNumber} for ${name} (${quantity} ${uom}) created PO ${createdPo?.poNumber || ""} awaiting approval.`,
-        category: "PLANNING",
-        severity: "WARNING",
-        targetRole: "WAREHOUSE",
-        linkUrl: "/warehouse/purchasing",
-      });
-      return { ...base, status: "PO_CREATED", poNumber: createdPo?.poNumber || null, message: `Requisition ${reqNumber} created PO ${createdPo?.poNumber || ""}.` };
-    } catch (poErr: any) {
-      return { ...base, poNumber: null, message: `Requisition ${reqNumber} saved, but the purchase order was not created: ${poErr?.message || poErr}` };
+
+    const [existing] = await db
+      .select()
+      .from(purchaseRequisitions)
+      .where(and(eq(purchaseRequisitions.tenantId, tId), eq(purchaseRequisitions.id, reqId)))
+      .limit(1);
+    if (!existing) throw new NotFoundError("Purchase Requisition", `Requisition ${reqId} not found.`);
+
+    const curStatus = String(existing.status || "").toUpperCase();
+    if (curStatus === "PO_CREATED" || curStatus === "CONVERTED") {
+      throw new ConflictError(`Requisition ${existing.reqNumber} has already been converted to a Purchase Order.`);
     }
+    if (curStatus === "APPROVED") {
+      throw new ConflictError(`Requisition ${existing.reqNumber} is already approved.`);
+    }
+    if (curStatus === "REJECTED") {
+      throw new BusinessRuleError(`Rejected requisition ${existing.reqNumber} cannot be approved.`);
+    }
+    if (existing.createdBy && existing.createdBy === actor.userId) {
+      throw new ForbiddenError("Segregation of duties (R12): you cannot approve your own purchase requisition.");
+    }
+
+    const [updated] = await db
+      .update(purchaseRequisitions)
+      .set({
+        status: "APPROVED",
+        approvedBy: actor.userId,
+        approvedAt: new Date(),
+      })
+      .where(and(eq(purchaseRequisitions.tenantId, tId), eq(purchaseRequisitions.id, existing.id)))
+      .returning();
+
+    await logAuditTrail({
+      tenantId: tId,
+      plantId: existing.plantId,
+      userId: actor.userId,
+      action: "PURCHASE_REQUISITION_APPROVED",
+      entityType: "PurchaseRequisition",
+      entityId: existing.id,
+      oldValues: { status: existing.status },
+      newValues: { status: "APPROVED", approvedBy: actor.userId, approvedAt: updated.approvedAt },
+    });
+
+    return updated;
+  }
+
+  async rejectPurchaseRequisition(
+    tenantId: string,
+    reqId: string,
+    reason: string,
+    actor: { userId?: string; email?: string; role?: string }
+  ) {
+    const tId = requireTenantId(tenantId);
+    if (!isValidUuid(reqId)) throw new ValidationError("Valid purchase requisition ID is required.");
+    if (!actor?.userId || !isValidUuid(actor.userId)) {
+      throw new ForbiddenError("Authenticated user ID is required to reject a requisition.");
+    }
+    const cleanReason = String(reason || "").trim();
+    if (!cleanReason) throw new ValidationError("A rejection reason is required.");
+
+    const [existing] = await db
+      .select()
+      .from(purchaseRequisitions)
+      .where(and(eq(purchaseRequisitions.tenantId, tId), eq(purchaseRequisitions.id, reqId)))
+      .limit(1);
+    if (!existing) throw new NotFoundError("Purchase Requisition", `Requisition ${reqId} not found.`);
+
+    const curStatus = String(existing.status || "").toUpperCase();
+    if (curStatus === "PO_CREATED" || curStatus === "CONVERTED") {
+      throw new ConflictError(`Requisition ${existing.reqNumber} has already been converted to a Purchase Order.`);
+    }
+    if (curStatus === "REJECTED") {
+      throw new ConflictError(`Requisition ${existing.reqNumber} is already rejected.`);
+    }
+
+    const [updated] = await db
+      .update(purchaseRequisitions)
+      .set({
+        status: "REJECTED",
+        rejectedBy: actor.userId,
+        rejectedAt: new Date(),
+        rejectionReason: cleanReason,
+      })
+      .where(and(eq(purchaseRequisitions.tenantId, tId), eq(purchaseRequisitions.id, existing.id)))
+      .returning();
+
+    await logAuditTrail({
+      tenantId: tId,
+      plantId: existing.plantId,
+      userId: actor.userId,
+      action: "PURCHASE_REQUISITION_REJECTED",
+      entityType: "PurchaseRequisition",
+      entityId: existing.id,
+      oldValues: { status: existing.status },
+      newValues: { status: "REJECTED", rejectedBy: actor.userId, rejectionReason: cleanReason },
+    });
+
+    return updated;
   }
 
   async listPurchaseRequisitions(tenantId: string) {
-    return db.select().from(purchaseRequisitions).where(eq(purchaseRequisitions.tenantId, requireTenantId(tenantId))).orderBy(desc(purchaseRequisitions.createdAt));
+    const tId = requireTenantId(tenantId);
+    const rows = await db.select().from(purchaseRequisitions).where(eq(purchaseRequisitions.tenantId, tId)).orderBy(desc(purchaseRequisitions.createdAt));
+    const allSkus = await db.select({ id: skus.id, skuCode: skus.skuCode, name: skus.name }).from(skus).where(eq(skus.tenantId, tId));
+    const skuMap = new Map(allSkus.map((s) => [s.id, s]));
+    return rows.map((r) => {
+      const s = skuMap.get(r.skuId);
+      return {
+        ...r,
+        skuCode: s?.skuCode || "",
+        materialName: s?.name || "",
+      };
+    });
   }
 
 

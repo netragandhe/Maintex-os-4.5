@@ -94,6 +94,19 @@ export function Traceability() {
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [isShipmentModalOpen, setIsShipmentModalOpen] = useState(false);
 
+  // R26: Lot Split & Combine Modals
+  const [isSplitModalOpen, setIsSplitModalOpen] = useState(false);
+  const [splitParentLot, setSplitParentLot] = useState("");
+  const [splitRows, setSplitRows] = useState([{ quantity: "", lotNumber: "" }, { quantity: "", lotNumber: "" }]);
+  const [splitError, setSplitError] = useState("");
+  const [isSplitting, setIsSplitting] = useState(false);
+
+  const [isCombineModalOpen, setIsCombineModalOpen] = useState(false);
+  const [combineSources, setCombineSources] = useState([{ lotNumber: "", quantity: "" }, { lotNumber: "", quantity: "" }]);
+  const [combineNewLotNumber, setCombineNewLotNumber] = useState("");
+  const [combineError, setCombineError] = useState("");
+  const [isCombining, setIsCombining] = useState(false);
+
   const extractApiError = (err, fallback) => {
     const data = err?.response?.data || err?.data;
     return (
@@ -461,6 +474,56 @@ export function Traceability() {
             }}
           >
             <Printer size={15} color="#B27E33" /> Export FDA Audit Dossier
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSplitParentLot(currentTrace?.lotNumber || availableLots[0]?.lotNumber || "");
+              setSplitRows([{ quantity: "", lotNumber: "" }, { quantity: "", lotNumber: "" }]);
+              setSplitError("");
+              setIsSplitModalOpen(true);
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "10px 14px",
+              backgroundColor: "#FFFFFF",
+              border: "1px solid var(--border-subtle, #E8DDCF)",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 750,
+              color: "#261603",
+              cursor: "pointer"
+            }}
+          >
+            Split Lot (R26)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCombineSources([{ lotNumber: "", quantity: "" }, { lotNumber: "", quantity: "" }]);
+              setCombineNewLotNumber("");
+              setCombineError("");
+              setIsCombineModalOpen(true);
+            }}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "10px 14px",
+              backgroundColor: "#FFFFFF",
+              border: "1px solid var(--border-subtle, #E8DDCF)",
+              borderRadius: "8px",
+              fontSize: "13px",
+              fontWeight: 750,
+              color: "#261603",
+              cursor: "pointer"
+            }}
+          >
+            Combine Lots (R26)
           </button>
 
           <button
@@ -2385,6 +2448,202 @@ export function Traceability() {
           </div>
         </div>
       )}
+
+      {/* R26: SPLIT LOT MODAL */}
+      <Modal
+        isOpen={isSplitModalOpen}
+        onClose={() => { setIsSplitModalOpen(false); setSplitError(""); }}
+        title="Split Lot (R26)"
+        maxWidth="540px"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const parent = availableLots.find((l) => l.lotNumber === splitParentLot);
+            const parsedSplits = splitRows.map((r) => ({ quantity: Number(r.quantity), ...(r.lotNumber.trim() ? { lotNumber: r.lotNumber.trim() } : {}) }));
+            if (!splitParentLot.trim()) {
+              setSplitError("Select a parent lot.");
+              return;
+            }
+            if (parsedSplits.some((s) => !Number.isFinite(s.quantity) || s.quantity <= 0)) {
+              setSplitError("All split quantities must be greater than zero.");
+              return;
+            }
+            const sumSplits = parsedSplits.reduce((acc, s) => acc + s.quantity, 0);
+            if (parent) {
+              const parentAvail = Number(parent.currentQuantity || 0) - Number(parent.reservedQuantity || 0);
+              if (Math.abs(sumSplits - parentAvail) > 1e-4) {
+                setSplitError(`Split parts (${sumSplits}) must equal available parent quantity (${parentAvail} ${parent.uom || ""}).`);
+                return;
+              }
+            }
+            setIsSplitting(true);
+            setSplitError("");
+            try {
+              const res = await warehouseService.splitLot({ parentLotNumber: splitParentLot.trim(), splits: parsedSplits });
+              const data = res?.data || res;
+              addToast(`Split ${data.parentLotNumber} into ${(data.children || []).length} child lot(s).`, "success");
+              setIsSplitModalOpen(false);
+              await fetchTraceabilityData(data.children?.[0]?.lotNumber || data.parentLotNumber);
+            } catch (err) {
+              const msg = extractApiError(err, "Failed to split lot.");
+              setSplitError(msg);
+              addToast(msg, "error");
+            } finally {
+              setIsSplitting(false);
+            }
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+        >
+          <div>
+            <label htmlFor="r26-split-parent" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Parent Lot *</label>
+            <input
+              id="r26-split-parent"
+              list="r26-lots-datalist"
+              value={splitParentLot}
+              onChange={(e) => setSplitParentLot(e.target.value)}
+              placeholder="Select or enter parent lot number"
+              style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #D1C7BD" }}
+              required
+            />
+          </div>
+          {splitRows.map((row, idx) => (
+            <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+              <div>
+                <label htmlFor={`r26-split-qty-${idx}`} style={{ display: "block", fontSize: "11px", fontWeight: 700, marginBottom: "2px" }}>Part {idx + 1} Quantity *</label>
+                <input
+                  id={`r26-split-qty-${idx}`}
+                  type="number"
+                  min="0.0001"
+                  step="any"
+                  value={row.quantity}
+                  onChange={(e) => setSplitRows((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)))}
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #D1C7BD" }}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor={`r26-split-lot-${idx}`} style={{ display: "block", fontSize: "11px", fontWeight: 700, marginBottom: "2px" }}>Child Lot # (optional)</label>
+                <input
+                  id={`r26-split-lot-${idx}`}
+                  type="text"
+                  value={row.lotNumber}
+                  onChange={(e) => setSplitRows((prev) => prev.map((r, i) => (i === idx ? { ...r, lotNumber: e.target.value } : r)))}
+                  placeholder="Auto-generated if blank"
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #D1C7BD" }}
+                />
+              </div>
+            </div>
+          ))}
+          <div>
+            <button type="button" onClick={() => setSplitRows((prev) => [...prev, { quantity: "", lotNumber: "" }])} style={{ fontSize: "12px", fontWeight: 700, color: "#B27E33", background: "none", border: "none", cursor: "pointer", padding: 0 }}>
+              + Add Split Part
+            </button>
+          </div>
+          {splitError && <div role="alert" style={{ padding: "8px 10px", borderRadius: "6px", backgroundColor: "#FEF2F2", color: "#B91C1C", fontSize: "12px" }}>{splitError}</div>}
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+            <button type="button" onClick={() => setIsSplitModalOpen(false)} style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #E8DDCF", background: "#fff", cursor: "pointer" }}>Cancel</button>
+            <button type="submit" disabled={isSplitting} style={{ padding: "8px 14px", borderRadius: "6px", border: "none", background: "#C89547", color: "#261603", fontWeight: 800, cursor: "pointer" }}>
+              {isSplitting ? "Splitting..." : "Split Lot"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* R26: COMBINE LOTS MODAL */}
+      <Modal
+        isOpen={isCombineModalOpen}
+        onClose={() => { setIsCombineModalOpen(false); setCombineError(""); }}
+        title="Combine Lots (R26)"
+        maxWidth="540px"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const sources = combineSources.map((s) => ({ lotNumber: s.lotNumber.trim(), quantity: Number(s.quantity) }));
+            if (sources.length < 2 || sources.some((s) => !s.lotNumber || !Number.isFinite(s.quantity) || s.quantity <= 0)) {
+              setCombineError("At least 2 source lots with positive quantities are required.");
+              return;
+            }
+            setIsCombining(true);
+            setCombineError("");
+            try {
+              const res = await warehouseService.combineLots({
+                sources,
+                ...(combineNewLotNumber.trim() ? { newLotNumber: combineNewLotNumber.trim() } : {}),
+              });
+              const data = res?.data || res;
+              addToast(`Combined ${data.parentsLinked} lots into ${data.combinedLot?.lotNumber}.`, "success");
+              setIsCombineModalOpen(false);
+              await fetchTraceabilityData(data.combinedLot?.lotNumber || "");
+            } catch (err) {
+              const msg = extractApiError(err, "Failed to combine lots.");
+              setCombineError(msg);
+              addToast(msg, "error");
+            } finally {
+              setIsCombining(false);
+            }
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+        >
+          {combineSources.map((src, idx) => (
+            <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: "8px" }}>
+              <div>
+                <label htmlFor={`r26-cmb-lot-${idx}`} style={{ display: "block", fontSize: "11px", fontWeight: 700, marginBottom: "2px" }}>Source Lot {idx + 1} *</label>
+                <input
+                  id={`r26-cmb-lot-${idx}`}
+                  list="r26-lots-datalist"
+                  value={src.lotNumber}
+                  onChange={(e) => setCombineSources((prev) => prev.map((r, i) => (i === idx ? { ...r, lotNumber: e.target.value } : r)))}
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #D1C7BD" }}
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor={`r26-cmb-qty-${idx}`} style={{ display: "block", fontSize: "11px", fontWeight: 700, marginBottom: "2px" }}>Quantity *</label>
+                <input
+                  id={`r26-cmb-qty-${idx}`}
+                  type="number"
+                  min="0.0001"
+                  step="any"
+                  value={src.quantity}
+                  onChange={(e) => setCombineSources((prev) => prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)))}
+                  style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #D1C7BD" }}
+                  required
+                />
+              </div>
+            </div>
+          ))}
+          <div>
+            <button type="button" onClick={() => setCombineSources((prev) => [...prev, { lotNumber: "", quantity: "" }])} style={{ fontSize: "12px", fontWeight: 700, color: "#B27E33", background: "none", border: "none", cursor: "pointer", padding: 0 }}>
+              + Add Source Lot
+            </button>
+          </div>
+          <div>
+            <label htmlFor="r26-cmb-new" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>New Combined Lot # (optional)</label>
+            <input
+              id="r26-cmb-new"
+              type="text"
+              value={combineNewLotNumber}
+              onChange={(e) => setCombineNewLotNumber(e.target.value)}
+              placeholder="Auto-generated if blank"
+              style={{ width: "100%", padding: "8px", borderRadius: "6px", border: "1px solid #D1C7BD" }}
+            />
+          </div>
+          <datalist id="r26-lots-datalist">
+            {availableLots.map((l) => (
+              <option key={l.id || l.lotNumber} value={l.lotNumber}>{l.lotNumber} ({Number(l.currentQuantity || 0)} {l.uom})</option>
+            ))}
+          </datalist>
+          {combineError && <div role="alert" style={{ padding: "8px 10px", borderRadius: "6px", backgroundColor: "#FEF2F2", color: "#B91C1C", fontSize: "12px" }}>{combineError}</div>}
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+            <button type="button" onClick={() => setIsCombineModalOpen(false)} style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #E8DDCF", background: "#fff", cursor: "pointer" }}>Cancel</button>
+            <button type="submit" disabled={isCombining} style={{ padding: "8px 14px", borderRadius: "6px", border: "none", background: "#C89547", color: "#261603", fontWeight: 800, cursor: "pointer" }}>
+              {isCombining ? "Combining..." : "Combine Lots"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
