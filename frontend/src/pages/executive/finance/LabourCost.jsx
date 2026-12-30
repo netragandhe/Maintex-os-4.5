@@ -51,7 +51,7 @@ export function LabourCost() {
   const [auditShift, setAuditShift] = useState("Shift 1 & 2 (Day & Evening Processing)");
   const [overtimeClause, setOvertimeClause] = useState("Authorized - Line 1 Breakdown Recovery Overtime");
   const [auditorName, setAuditorName] = useState(signedInName);
-  const [effectiveAuditDate, setEffectiveAuditDate] = useState("2026-09-21");
+  const [effectiveAuditDate, setEffectiveAuditDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [targetRoles, setTargetRoles] = useState({
     operator: true,
     lead: true,
@@ -59,10 +59,15 @@ export function LabourCost() {
     overtime: true
   });
   const [flagOvertimeCapa, setFlagOvertimeCapa] = useState(true);
-  const [labourNotes, setLabourNotes] = useState(
-    "Line 1 breakdown extended packaging shift by 45 minutes; enforce 15m max buffer for unapproved overtime."
-  );
+  const [labourNotes, setLabourNotes] = useState("");
   const [lastAuditedLabor, setLastAuditedLabor] = useState(null);
+
+  const closeAuditModal = () => {
+    setIsAuditModalOpen(false);
+    setAuditorName(signedInName);
+    setEffectiveAuditDate(new Date().toISOString().slice(0, 10));
+    setLabourNotes("");
+  };
 
   const handleToggleRole = (key) => {
     setTargetRoles(prev => ({ ...prev, [key]: !prev[key] }));
@@ -179,13 +184,13 @@ export function LabourCost() {
       {/* Labor Audit Modal Form */}
       <Modal
         isOpen={isAuditModalOpen}
-        onClose={() => setIsAuditModalOpen(false)}
+        onClose={closeAuditModal}
         title="Direct Labor Wage Allocation Audit"
         subtitle="Configure shift overtime reconciliation, staffing buffers, and executive sign-off."
         maxWidth="600px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsAuditModalOpen(false)}>Close</Button>
+            <Button variant="secondary" type="button" onClick={closeAuditModal}>Close</Button>
             <Button variant="primary" icon={Send} onClick={handleConfirmLaborAudit} disabled={exporting}>
               {exporting ? "Auditing..." : "Confirm & Execute Labor Audit"}
             </Button>

@@ -201,6 +201,28 @@ body {
   width: var(--sidebar-collapsed-width);
 }
 
+.sidebar-scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: #C8B6A0 #F7F2EA;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar {
+  width: 7px;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-track {
+  background: #F7F2EA;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-thumb {
+  background: #C8B6A0;
+  border-radius: 6px;
+}
+
+.sidebar-scroll-area::-webkit-scrollbar-thumb:hover {
+  background: #B27E33;
+}
+
 /* Flow Cards */
 .flow-card {
   background-color: var(--bg-card);

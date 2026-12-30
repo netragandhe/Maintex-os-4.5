@@ -94,6 +94,12 @@ export function OEEPage() {
         </div>
       </div>
 
+      {oeeData?.dataIssue && (
+        <div role="alert" style={{ padding: "10px 14px", borderRadius: "8px", background: "rgba(245, 158, 11, 0.12)", border: "1px solid rgba(245, 158, 11, 0.4)", color: "var(--text-primary)", fontSize: "13px" }}>
+          OEE not shown — data needs checking: {oeeData?.dataIssue}
+        </div>
+      )}
+
       {/* 4 OEE Factor KPI Tickers - 2x2 on mobile, 4 on desktop */}
       <div
         className="kpi-grid-responsive grid-4"

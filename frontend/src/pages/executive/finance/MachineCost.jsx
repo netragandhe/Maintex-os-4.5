@@ -47,8 +47,8 @@ export function MachineCost() {
   // Form State for Utility Audit Modal
   const [targetMachineGroup, setTargetMachineGroup] = useState("All Factory Production Lines (Unified Utility Sweep)");
   const [energyTariff, setEnergyTariff] = useState("Industrial Blended Tariff ($0.14/kWh + Steam)");
-  const [engineeringLead, setEngineeringLead] = useState("Dave Miller (Maintenance Lead)");
-  const [analysisDate, setAnalysisDate] = useState("2026-09-21");
+  const [engineeringLead, setEngineeringLead] = useState("");
+  const [analysisDate, setAnalysisDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [monitoredSubsystems, setMonitoredSubsystems] = useState({
     motors: true,
     pneumatics: true,
@@ -56,10 +56,15 @@ export function MachineCost() {
     tooling: true
   });
   const [flagHighVibrationEnergy, setFlagHighVibrationEnergy] = useState(true);
-  const [engineeringNotes, setEngineeringNotes] = useState(
-    "N & N Mixer 450 EF running +$2.50/hr above standard; calibrate agitator drive load and inspect motor bearings."
-  );
+  const [engineeringNotes, setEngineeringNotes] = useState("");
   const [lastAuditedUtility, setLastAuditedUtility] = useState(null);
+
+  const closeAuditModal = () => {
+    setIsAuditModalOpen(false);
+    setEngineeringLead("");
+    setAnalysisDate(new Date().toISOString().slice(0, 10));
+    setEngineeringNotes("");
+  };
 
   const handleToggleSubsystem = (key) => {
     setMonitoredSubsystems(prev => ({ ...prev, [key]: !prev[key] }));
@@ -181,13 +186,13 @@ export function MachineCost() {
       {/* Utility Audit Modal Form */}
       <Modal
         isOpen={isAuditModalOpen}
-        onClose={() => setIsAuditModalOpen(false)}
+        onClose={closeAuditModal}
         title="Utility Efficiency & Machine Time Analysis"
         subtitle="Configure energy tariffs, IoT power correlations, and machine runtime rates."
         maxWidth="600px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsAuditModalOpen(false)}>Close</Button>
+            <Button variant="secondary" type="button" onClick={closeAuditModal}>Close</Button>
             <Button variant="primary" icon={Cpu} onClick={handleConfirmAudit} disabled={exporting}>
               {exporting ? "Analyzing..." : "Confirm & Execute Utility Audit"}
             </Button>

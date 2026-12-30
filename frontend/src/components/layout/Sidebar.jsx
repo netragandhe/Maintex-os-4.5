@@ -525,7 +525,7 @@ export function Sidebar() {
         }}
       >
         {/* TOP BRAND HEADER */}
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
+        <div className="sidebar-scroll-area" style={{ flex: 1, minHeight: 0, overflowY: "scroll", overflowX: "hidden", scrollbarGutter: "stable" }}>
           {/* Header block (logo/collapse button) removed to save space */}
 
           {/* DYNAMIC NAVIGATION MENU ACCORDING TO ROLE */}

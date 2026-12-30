@@ -32,7 +32,14 @@ export function Deviations() {
   const [submitting, setSubmitting] = useState(false);
   const [showAddCatModal, setShowAddCatModal] = useState(false);
   const [newCatData, setNewCatData] = useState({ name: "", code: "", description: "" });
+  const [catError, setCatError] = useState("");
   const [savingCat, setSavingCat] = useState(false);
+
+  const closeAddCatModal = () => {
+    setShowAddCatModal(false);
+    setNewCatData({ name: "", code: "", description: "" });
+    setCatError("");
+  };
 
   const closeCreateModal = () => {
     setShowCreateModal(false);
@@ -63,18 +70,26 @@ export function Deviations() {
   const handleQuickAddCategory = async (e) => {
     e.preventDefault();
     if (!newCatData.name.trim()) {
+      setCatError("Category name is required.");
       addToast("Please enter category name", "warning");
       return;
     }
+    setCatError("");
     setSavingCat(true);
     try {
-      await qualityService.saveDeviationCategory(newCatData);
-      addToast(`Category "${newCatData.name}" saved to Database!`, "success");
+      await qualityService.saveDeviationCategory({
+        ...newCatData,
+        name: newCatData.name.trim(),
+        code: newCatData.code.trim(),
+        description: newCatData.description.trim()
+      });
+      addToast(`Category "${newCatData.name.trim()}" saved to Database!`, "success");
       await fetchCategories();
-      const codeToSelect = newCatData.code ? newCatData.code.toUpperCase().replace(/\s+/g, "_") : newCatData.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+      const codeToSelect = newCatData.code.trim()
+        ? newCatData.code.trim().toUpperCase().replace(/\s+/g, "_")
+        : newCatData.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_");
       setFormCategory(codeToSelect);
-      setShowAddCatModal(false);
-      setNewCatData({ name: "", code: "", description: "" });
+      closeAddCatModal();
     } catch (err) {
       console.error("Failed to add category:", err);
       addToast("Failed to save category", "error");
@@ -744,110 +759,82 @@ export function Deviations() {
       )}
 
       {/* QUICK ADD CATEGORY MODAL */}
-      {showAddCatModal && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(38, 22, 3, 0.65)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: "16px"
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: "#FFFFFF",
-              borderRadius: "14px",
-              width: "100%",
-              maxWidth: "460px",
-              boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
-              border: "1px solid #E8DDCF",
-              overflow: "hidden"
-            }}
-          >
-            <div style={{ padding: "16px 20px", borderBottom: "1px solid #E8DDCF", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FAF7F2" , flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <AlertTriangle size={18} color="#B27E33" />
-                <h3 style={{ fontSize: "15px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                  Add Deviation Category
-                </h3>
+      <Modal
+        isOpen={showAddCatModal}
+        onClose={closeAddCatModal}
+        title="Add Deviation Category"
+        maxWidth="460px"
+      >
+        <form noValidate onSubmit={handleQuickAddCategory} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <div>
+            <label htmlFor="dev-cat-name" style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6B5B4E", marginBottom: "4px", textTransform: "uppercase" }}>
+              Category Name *
+            </label>
+            <input
+              id="dev-cat-name"
+              type="text"
+              required
+              aria-required="true"
+              aria-invalid={Boolean(catError)}
+              aria-describedby={catError ? "dev-cat-name-err" : undefined}
+              placeholder="e.g. Foreign Material Contamination"
+              value={newCatData.name}
+              onChange={(e) => {
+                const name = e.target.value;
+                if (catError) setCatError("");
+                setNewCatData(prev => ({
+                  ...prev,
+                  name,
+                  code: prev.code || name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, "_")
+                }));
+              }}
+              style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #E8DDCF", fontSize: "13px", boxSizing: "border-box" }}
+            />
+            {catError && (
+              <div id="dev-cat-name-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {catError}
               </div>
-              <button 
-                type="button" 
-                onClick={() => setShowAddCatModal(false)} 
-                style={{ background: "transparent", border: "none", cursor: "pointer", color: "#6B5B4E" }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickAddCategory} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6B5B4E", marginBottom: "4px", textTransform: "uppercase" }}>
-                  Category Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Foreign Material Contamination"
-                  value={newCatData.name}
-                  onChange={(e) => {
-                    const name = e.target.value;
-                    setNewCatData(prev => ({
-                      ...prev,
-                      name,
-                      code: prev.code || name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_')
-                    }));
-                  }}
-                  style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #E8DDCF", fontSize: "13px", boxSizing: "border-box" }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6B5B4E", marginBottom: "4px", textTransform: "uppercase" }}>
-                  Category Code (System ID)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. FOREIGN_MAT"
-                  value={newCatData.code}
-                  onChange={(e) => setNewCatData({ ...newCatData, code: e.target.value.toUpperCase().replace(/\s+/g, '_') })}
-                  style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #E8DDCF", fontSize: "13px", fontFamily: "monospace", boxSizing: "border-box" }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6B5B4E", marginBottom: "4px", textTransform: "uppercase" }}>
-                  Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Details regarding this deviation type..."
-                  value={newCatData.description}
-                  onChange={(e) => setNewCatData({ ...newCatData, description: e.target.value })}
-                  style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #E8DDCF", fontSize: "12px", boxSizing: "border-box", resize: "vertical" }}
-                />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "8px" }}>
-                <Button variant="outline" type="button" onClick={() => setShowAddCatModal(false)} style={{ fontSize: "12px" }}>
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit" disabled={savingCat} style={{ fontSize: "12px" }}>
-                  {savingCat ? "Saving to DB..." : "Save to Database"}
-                </Button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="dev-cat-code" style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6B5B4E", marginBottom: "4px", textTransform: "uppercase" }}>
+              Category Code (System ID)
+            </label>
+            <input
+              id="dev-cat-code"
+              type="text"
+              placeholder="e.g. FOREIGN_MAT"
+              value={newCatData.code}
+              onChange={(e) => setNewCatData({ ...newCatData, code: e.target.value.toUpperCase().replace(/\s+/g, "_") })}
+              style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #E8DDCF", fontSize: "13px", fontFamily: "monospace", boxSizing: "border-box" }}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="dev-cat-desc" style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#6B5B4E", marginBottom: "4px", textTransform: "uppercase" }}>
+              Description (Optional)
+            </label>
+            <textarea
+              id="dev-cat-desc"
+              rows={2}
+              placeholder="Details regarding this deviation type..."
+              value={newCatData.description}
+              onChange={(e) => setNewCatData({ ...newCatData, description: e.target.value })}
+              style={{ width: "100%", padding: "8px 12px", borderRadius: "6px", border: "1px solid #E8DDCF", fontSize: "12px", boxSizing: "border-box", resize: "vertical" }}
+            />
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "8px" }}>
+            <Button variant="outline" type="button" onClick={closeAddCatModal} style={{ fontSize: "12px" }}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" disabled={savingCat} style={{ fontSize: "12px" }}>
+              {savingCat ? "Saving to DB..." : "Save to Database"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

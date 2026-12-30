@@ -19,6 +19,8 @@ export interface SafeOEEOutput {
   qualityPercent: number | null;
   overallOEEPercent: number | null;
   hasSufficientData: boolean;
+  /** Set when performance is above 100% (output faster than the ideal rate): OEE is then null. */
+  dataIssue: string | null;
 }
 
 export function calculateOEE(input: OEEInput): OEEOutput {
@@ -57,12 +59,14 @@ export function calculateSafeOEE(input: Partial<OEEInput>): SafeOEEOutput {
   const operatingSeconds = Math.max(0, planned - down) * 60;
   const performance =
     availability !== null && operatingSeconds > 0 && idealSec > 0 && total >= 0
-      ? Math.min(1, (total * idealSec) / operatingSeconds)
+      ? (total * idealSec) / operatingSeconds
       : null;
+  // R41: never cap performance; output above the ideal rate is flagged for validation instead.
+  const overSpeed = performance !== null && Number((performance * 100).toFixed(1)) > 100;
   const quality = total > 0 ? Math.min(1, good / total) : null;
 
   const overall =
-    availability !== null && performance !== null && quality !== null
+    !overSpeed && availability !== null && performance !== null && quality !== null
       ? availability * performance * quality
       : null;
 
@@ -72,5 +76,6 @@ export function calculateSafeOEE(input: Partial<OEEInput>): SafeOEEOutput {
     qualityPercent: quality === null ? null : Number((quality * 100).toFixed(1)),
     overallOEEPercent: overall === null ? null : Number((overall * 100).toFixed(1)),
     hasSufficientData: overall !== null,
+    dataIssue: overSpeed ? "Output is above the ideal production rate. Check the ideal cycle time, output and run time." : null,
   };
 }

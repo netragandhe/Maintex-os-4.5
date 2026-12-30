@@ -2100,7 +2100,7 @@ export class QualityService {
 
       const whereField = isValidUuid(holdIdentifier) ? "id" : "hold_id";
       const prevRes = await client.query(
-        `SELECT id, hold_id, lot_number, batch, reason, status, plant_id
+        `SELECT id, hold_id, lot_number, batch, batch_id, reason, status, plant_id
            FROM public.quality_holds
           WHERE tenant_id = $1::uuid
             AND ${whereField} = $2
@@ -2126,6 +2126,44 @@ export class QualityService {
         [prevHold.id, tenantId, reasonText]
       );
       releasedHold = updRes.rows[0];
+
+      // R29: a batch put ON_HOLD by this hold goes back to the QA release queue once no other active
+      // hold remains on it. It is NOT released here: QA must still complete the normal (dual-signature)
+      // batch release, which creates the finished-goods lot and counts the cases as eligible once.
+      const batchRef = String(prevHold.batch || prevHold.lot_number || "").trim();
+      if (prevHold.batch_id || batchRef) {
+        const heldBatchRes = await client.query(
+          `SELECT id, batch_number, status FROM public.batches
+            WHERE tenant_id = $1::uuid
+              AND (($2::uuid IS NOT NULL AND id = $2::uuid) OR ($3 <> '' AND batch_number = $3))
+            LIMIT 1
+            FOR UPDATE`,
+          [tenantId, prevHold.batch_id || null, batchRef]
+        );
+        const heldBatch = heldBatchRes.rows[0];
+        if (heldBatch && String(heldBatch.status || "").toUpperCase() === "ON_HOLD") {
+          const otherHolds = await client.query(
+            `SELECT 1 FROM public.quality_holds
+              WHERE tenant_id = $1::uuid AND id <> $2::uuid
+                AND (batch_id = $3::uuid OR batch = $4 OR lot_number = $4)
+                AND UPPER(status) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+              LIMIT 1`,
+            [tenantId, prevHold.id, heldBatch.id, heldBatch.batch_number]
+          );
+          if (otherHolds.rows.length === 0) {
+            await client.query(
+              `UPDATE public.batches SET status = 'QA_PENDING', updated_at = NOW() WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+              [heldBatch.id, tenantId]
+            );
+            await client.query(
+              `UPDATE public.qa_release_queue SET status = 'AWAITING QA SIGN-OFF', updated_at = NOW()
+                WHERE tenant_id = $1::uuid AND batch_number = $2 AND UPPER(status) IN ('ON_HOLD', 'BLOCKED')`,
+              [tenantId, heldBatch.batch_number]
+            );
+            releasedHold.batchReturnedToQaQueue = heldBatch.batch_number;
+          }
+        }
+      }
 
       const effectivePlantId =
         releasedHold.plantId && isValidUuid(String(releasedHold.plantId))

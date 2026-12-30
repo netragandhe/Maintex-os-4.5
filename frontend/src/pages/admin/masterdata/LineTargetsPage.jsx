@@ -27,6 +27,7 @@ import { useRole } from "../../../context/RoleContext";
 import { isAdminRole } from "../../../utils/roleNormalizer";
 import { startQuickCreate, consumeQuickCreateResume } from "../../../utils/quickCreateNav";
 import { usePlantShifts } from "../../../hooks/usePlantShifts";
+import { getSkuCategoryCode } from "../../../utils/skuCategory";
 
 export function LineTargetsPage() {
   const { lineTargets = [], setLineTargets, addLineTarget, updateLineTarget, deleteLineTarget, lines = [], setLines, skus = [], setSkus, plants = [], activePlantId } = useMasterData();
@@ -43,6 +44,8 @@ export function LineTargetsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTarget, setEditingTarget] = useState(null);
   const [viewingTarget, setViewingTarget] = useState(null);
+  const [formErrors, setFormErrors] = useState({});
+  const [editErrors, setEditErrors] = useState({});
 
   const fetchLiveLineTargets = () => {
     masterDataService.getLineTargets().then((res) => {
@@ -55,29 +58,22 @@ export function LineTargetsPage() {
 
   const finishedSkus = useMemo(() => {
     if (!Array.isArray(skus) || skus.length === 0) return [];
-    const filtered = skus.filter((s) => {
-      const cat = (s.category || s.itemType || s.type || "").toLowerCase();
-      return (
-        cat.includes("finish") ||
-        cat.includes("bev") ||
-        cat.includes("good") ||
-        cat.includes("product") ||
-        cat === "finished_goods"
-      );
-    });
+    const filtered = skus.filter((s) => getSkuCategoryCode(s) === "FINISHED_GOODS");
     return filtered.length > 0 ? filtered : skus;
   }, [skus]);
 
-  const [newTarget, setNewTarget] = useState({
-    plantId: activePlantId || "PLT-01",
+  const makeEmptyTarget = () => ({
+    plantId: activePlantId || plants[0]?.id || "",
     lineId: lines[0]?.lineId || lines[0]?.id || "",
     skuId: finishedSkus[0]?.skuId || finishedSkus[0]?.id || "",
     shift: "",
-    targetQuantity: 300000,
+    targetQuantity: "",
     targetHB: "",
-    stdRunRate: 42000,
-    oeeTargetPct: 88.5
+    stdRunRate: "",
+    oeeTargetPct: ""
   });
+
+  const [newTarget, setNewTarget] = useState(makeEmptyTarget);
 
   const { shifts, currentShift, shiftsLoaded } = usePlantShifts(activePlantId);
 
@@ -141,33 +137,54 @@ export function LineTargetsPage() {
     });
   }, [lineTargets, plantFilter, lineFilter, searchQuery]);
 
+  const validateTargetFields = (data) => {
+    const errs = {};
+    const qty = Number(data.targetQuantity);
+    if (data.targetQuantity === "" || data.targetQuantity == null || !Number.isFinite(qty) || qty <= 0) {
+      errs.targetQuantity = "Target quantity must be greater than 0.";
+    }
+    const speed = Number(data.stdRunRate);
+    if (data.stdRunRate === "" || data.stdRunRate == null || !Number.isFinite(speed) || speed <= 0) {
+      errs.stdRunRate = "Standard speed (UPH) must be greater than 0.";
+    }
+    if (data.oeeTargetPct !== "" && data.oeeTargetPct != null) {
+      const oee = Number(data.oeeTargetPct);
+      if (!Number.isFinite(oee) || oee < 0 || oee > 100) {
+        errs.oeeTargetPct = "OEE target must be between 0 and 100.";
+      }
+    }
+    return errs;
+  };
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
+    const errs = validateTargetFields(newTarget);
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      addToast("Please fix the highlighted target fields.", "warning");
+      return;
+    }
+    setFormErrors({});
+
     const selLine = lines.find((l) => (l.lineId || l.id) === newTarget.lineId);
     const selSku = (finishedSkus.length > 0 ? finishedSkus : skus).find((s) => (s.skuId || s.id) === newTarget.skuId) || finishedSkus[0] || skus[0];
 
     try {
       const created = await addLineTarget({
         ...newTarget,
-        lineName: selLine ? selLine.name : "Line 1",
-        skuCode: selSku ? (selSku.skuCode || selSku.code || "—") : "—",
-        skuName: selSku ? (selSku.name || selSku.skuName || "—") : "—",
-        targetQuantity: Number(newTarget.targetQuantity) || 250000,
-        stdRunRate: Number(newTarget.stdRunRate) || 40000,
-        oeeTargetPct: Number(newTarget.oeeTargetPct) || 88.0
+        lineName: selLine ? selLine.name : "",
+        skuCode: selSku ? (selSku.skuCode || selSku.code || "") : "",
+        skuName: selSku ? (selSku.name || selSku.skuName || "") : "",
+        targetQuantity: Number(newTarget.targetQuantity),
+        stdRunRate: Number(newTarget.stdRunRate),
+        oeeTargetPct: newTarget.oeeTargetPct !== "" && newTarget.oeeTargetPct != null ? Number(newTarget.oeeTargetPct) : null
       });
       fetchLiveLineTargets();
-      addToast(`Target standard registered for ${created.lineName || "Line"} in database!`, "success");
+      addToast(`Target standard registered for ${created.lineName || selLine?.name || "Line"} in database!`, "success");
       setIsModalOpen(false);
       setNewTarget({
-        plantId: activePlantId || "PLT-01",
-        lineId: lines[0]?.lineId || lines[0]?.id || "LIN-01",
-        skuId: finishedSkus[0]?.skuId || finishedSkus[0]?.id || "SKU-001",
-        shift: currentShift?.label || shifts[0]?.label || "",
-        targetQuantity: 300000,
-        targetHB: "",
-        stdRunRate: 42000,
-        oeeTargetPct: 88.5
+        ...makeEmptyTarget(),
+        shift: currentShift?.label || shifts[0]?.label || ""
       });
     } catch (err) {
       addToast(`Failed to register target: ${err.message}`, "error");
@@ -176,6 +193,17 @@ export function LineTargetsPage() {
 
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    const errs = validateTargetFields(editingTarget);
+    if (!String(editingTarget.shift || "").trim()) {
+      errs.shift = "Shift description is required.";
+    }
+    if (Object.keys(errs).length > 0) {
+      setEditErrors(errs);
+      addToast("Please fix the highlighted target fields.", "warning");
+      return;
+    }
+    setEditErrors({});
+
     const selLine = lines.find((l) => (l.lineId || l.id) === editingTarget.lineId);
     const selSku = skus.find((s) => (s.skuId || s.id) === editingTarget.skuId);
     const targetKey = editingTarget.targetId || editingTarget.id;
@@ -183,12 +211,13 @@ export function LineTargetsPage() {
     try {
       await updateLineTarget(targetKey, {
         ...editingTarget,
+        shift: String(editingTarget.shift).trim(),
         lineName: selLine ? selLine.name : editingTarget.lineName,
         skuCode: selSku ? (selSku.skuCode || selSku.code) : editingTarget.skuCode,
         skuName: selSku ? (selSku.name || selSku.skuName) : editingTarget.skuName,
-        targetQuantity: Number(editingTarget.targetQuantity) || 250000,
-        stdRunRate: Number(editingTarget.stdRunRate) || 40000,
-        oeeTargetPct: Number(editingTarget.oeeTargetPct) || 88.0
+        targetQuantity: Number(editingTarget.targetQuantity),
+        stdRunRate: Number(editingTarget.stdRunRate),
+        oeeTargetPct: editingTarget.oeeTargetPct !== "" && editingTarget.oeeTargetPct != null ? Number(editingTarget.oeeTargetPct) : null
       });
       fetchLiveLineTargets();
       addToast(`Line target for ${editingTarget.lineName} updated in database!`, "success");
@@ -587,33 +616,60 @@ export function LineTargetsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Std Speed (UPH)</label>
+                  <label htmlFor="lt-add-speed" className="form-label">Std Speed (UPH) *</label>
                   <input
+                    id="lt-add-speed"
                     type="number"
-                    min="1000"
+                    min="1"
                     value={newTarget.stdRunRate}
-                    onChange={(e) => setNewTarget({ ...newTarget, stdRunRate: e.target.value })}
+                    onChange={(e) => {
+                      setNewTarget({ ...newTarget, stdRunRate: e.target.value });
+                      if (formErrors.stdRunRate) setFormErrors((prev) => ({ ...prev, stdRunRate: "" }));
+                    }}
+                    aria-required="true"
+                    aria-invalid={Boolean(formErrors.stdRunRate)}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
                   />
+                  {formErrors.stdRunRate && (
+                    <div role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                      {formErrors.stdRunRate}
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <label className="form-label">OEE Target %</label>
+                  <label htmlFor="lt-add-oee" className="form-label">OEE Target %</label>
                   <input
+                    id="lt-add-oee"
                     type="number"
                     step="0.1"
-                    min="50"
+                    min="0"
                     max="100"
                     value={newTarget.oeeTargetPct}
-                    onChange={(e) => setNewTarget({ ...newTarget, oeeTargetPct: e.target.value })}
+                    onChange={(e) => {
+                      setNewTarget({ ...newTarget, oeeTargetPct: e.target.value });
+                      if (formErrors.oeeTargetPct) setFormErrors((prev) => ({ ...prev, oeeTargetPct: "" }));
+                    }}
+                    aria-invalid={Boolean(formErrors.oeeTargetPct)}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
                   />
+                  {formErrors.oeeTargetPct && (
+                    <div role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                      {formErrors.oeeTargetPct}
+                    </div>
+                  )}
                 </div>
               </div>
 
+              {formErrors.targetQuantity && (
+                <div role="alert" style={{ color: "#DC2626", fontSize: "11px" }}>
+                  {formErrors.targetQuantity}
+                </div>
+              )}
+
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-                <Button variant="secondary" onClick={() => setIsModalOpen(false)}>
+                <Button variant="secondary" type="button" onClick={() => { setIsModalOpen(false); setFormErrors({}); }}>
                   Cancel
                 </Button>
                 <Button variant="primary" type="submit">
@@ -681,30 +737,60 @@ export function LineTargetsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Std Speed (UPH)</label>
+                  <label htmlFor="lt-edit-speed" className="form-label">Std Speed (UPH) *</label>
                   <input
+                    id="lt-edit-speed"
                     type="number"
-                    value={editingTarget.stdRunRate || 40000}
-                    onChange={(e) => setEditingTarget({ ...editingTarget, stdRunRate: Number(e.target.value) })}
+                    min="1"
+                    value={editingTarget.stdRunRate ?? ""}
+                    onChange={(e) => {
+                      setEditingTarget({ ...editingTarget, stdRunRate: e.target.value });
+                      if (editErrors.stdRunRate) setEditErrors((prev) => ({ ...prev, stdRunRate: "" }));
+                    }}
+                    aria-required="true"
+                    aria-invalid={Boolean(editErrors.stdRunRate)}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
                   />
+                  {editErrors.stdRunRate && (
+                    <div role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                      {editErrors.stdRunRate}
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <label className="form-label">OEE Target %</label>
+                  <label htmlFor="lt-edit-oee" className="form-label">OEE Target %</label>
                   <input
+                    id="lt-edit-oee"
                     type="number"
                     step="0.1"
-                    value={editingTarget.oeeTargetPct || 88.5}
-                    onChange={(e) => setEditingTarget({ ...editingTarget, oeeTargetPct: Number(e.target.value) })}
+                    min="0"
+                    max="100"
+                    value={editingTarget.oeeTargetPct ?? ""}
+                    onChange={(e) => {
+                      setEditingTarget({ ...editingTarget, oeeTargetPct: e.target.value });
+                      if (editErrors.oeeTargetPct) setEditErrors((prev) => ({ ...prev, oeeTargetPct: "" }));
+                    }}
+                    aria-invalid={Boolean(editErrors.oeeTargetPct)}
                     className="form-input"
                     style={{ backgroundColor: "#FFFFFF" }}
                   />
+                  {editErrors.oeeTargetPct && (
+                    <div role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                      {editErrors.oeeTargetPct}
+                    </div>
+                  )}
                 </div>
               </div>
 
+              {(editErrors.shift || editErrors.targetQuantity) && (
+                <div role="alert" style={{ color: "#DC2626", fontSize: "11px" }}>
+                  {editErrors.shift || editErrors.targetQuantity}
+                </div>
+              )}
+
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-                <Button variant="secondary" onClick={() => setEditingTarget(null)}>
+                <Button variant="secondary" type="button" onClick={() => { setEditingTarget(null); setEditErrors({}); }}>
                   Cancel
                 </Button>
                 <Button variant="primary" type="submit">

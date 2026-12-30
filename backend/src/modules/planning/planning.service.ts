@@ -673,6 +673,15 @@ export class PlanningService {
       if (isValidUuid(input?.skuId)) resolvedSkuId = input.skuId;
     }
 
+    // The plant must belong to this company (never trust a client-supplied plant id).
+    let demandPlantId: string | null = null;
+    if (input.plantId && isValidUuid(input.plantId)) {
+      const [ownPlant] = await db.select({ id: plants.id }).from(plants)
+        .where(and(eq(plants.tenantId, tid), eq(plants.id, input.plantId))).limit(1);
+      if (!ownPlant) throw new ValidationError("Selected plant was not found for this organization.");
+      demandPlantId = ownPlant.id;
+    }
+
     const recordCode = `DH-${randomUUID().slice(0, 6).toUpperCase()}`;
     const res = await pool.query(
       `INSERT INTO public.demand_history
@@ -682,7 +691,7 @@ export class PlanningService {
        RETURNING *`,
       [
         tid,
-        input.plantId && isValidUuid(input.plantId) ? input.plantId : null,
+        demandPlantId,
         recordCode,
         input.period ? String(input.period).trim() : null,
         resolvedSkuId,
@@ -1139,13 +1148,20 @@ export class PlanningService {
     const currentIso = getIsoWeekInfo(nowDate, timeZone);
     const currentWeekStartMs = isoWeekStartDate(currentIso.year, currentIso.week).getTime();
 
+    // F02: demand is read for the SELECTED PLANT only, so one plant's demand never feeds another
+    // plant's forecast. History rows saved without a plant are used only when the company has a
+    // single plant (then they can only belong to that plant).
+    const plantCountRes = await pool.query(`SELECT COUNT(*)::int AS n FROM public.plants WHERE tenant_id = $1::uuid`, [tenantId]);
+    const includeUnassignedHistory = Number(plantCountRes.rows[0]?.n) <= 1;
+
     // 1. Planner Demand History DB records for completed past weeks in plant timezone
     const dhRes = await pool.query(
       `SELECT period, actual_shipped_volume
          FROM public.demand_history
         WHERE tenant_id = $1::uuid
+          AND (plant_id = $4::uuid OR ($5::boolean AND plant_id IS NULL))
           AND (sku_id = ANY($2::uuid[]) OR ($3 <> '' AND UPPER(product_code) = UPPER($3)))`,
-      [tenantId, skuIdsFilter, targetCode]
+      [tenantId, skuIdsFilter, targetCode, resolvedPlant, includeUnassignedHistory]
     );
     const dhByWeek = new Map<string, { iso: ReturnType<typeof getIsoWeekInfo>; qty: number }>();
     for (const row of dhRes.rows) {
@@ -1167,7 +1183,13 @@ export class PlanningService {
         status: customerOrders.status,
       })
       .from(customerOrders)
-      .where(and(eq(customerOrders.tenantId, tenantId), inArray(customerOrders.skuId, skuIdsFilter)));
+      .where(
+        and(
+          eq(customerOrders.tenantId, tenantId),
+          eq(customerOrders.plantId, resolvedPlant),
+          inArray(customerOrders.skuId, skuIdsFilter)
+        )
+      );
 
     const coByWeek = new Map<string, { iso: ReturnType<typeof getIsoWeekInfo>; qty: number }>();
     for (const o of skuOrders) {

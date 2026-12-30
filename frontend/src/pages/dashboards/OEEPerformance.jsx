@@ -297,6 +297,12 @@ export function OEEPerformance() {
         />
       </div>
 
+      {liveOeeData?.dataIssue && (
+        <div role="alert" style={{ padding: "10px 14px", borderRadius: "8px", background: "rgba(245, 158, 11, 0.12)", border: "1px solid rgba(245, 158, 11, 0.4)", color: "var(--text-primary)", fontSize: "13px" }}>
+          OEE not shown — data needs checking: {liveOeeData?.dataIssue}
+        </div>
+      )}
+
       {/* Gauges & Historical Trend Area Chart */}
       <div className="grid-2">
         <Card>

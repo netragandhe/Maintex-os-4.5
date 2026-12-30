@@ -20,7 +20,7 @@ export function Briefing() {
     scope: "Enterprise Fleet (All Plants)",
     timeWindow: "Last 24 Hours (Real-Time)",
     focus: "Holistic Executive Overview",
-    generatedAt: "Today, 10:45 AM"
+    generatedAt: ""
   });
 
   // Modal form parameters
@@ -32,9 +32,7 @@ export function Briefing() {
     customDirectives: ""
   });
 
-  const [briefingText, setBriefingText] = useState(
-    "Enterprise Executive Briefing: Plant 1 - Meat Processing & Smokehouse Facility operational yield is holding steady at 84.5%. Enterprise fleet output is tracking at 8,450 Liters delivered across active runs. Total downtime logged is 30 minutes across processing & packaging. Costing variance remains within operational safety thresholds."
-  );
+  const [briefingText, setBriefingText] = useState("");
 
   const fetchBriefing = async () => {
     try {
@@ -62,7 +60,7 @@ export function Briefing() {
       timeWindow: activeMeta.timeWindow || "Last 24 Hours (Real-Time)",
       focus: activeMeta.focus || "Holistic Executive Overview",
       detailLevel: "Executive Summary & Directives",
-      customDirectives: "Emphasize smokehouse yield retention, raw materials drift, and packaging line downtime."
+      customDirectives: ""
     });
     setIsModalOpen(true);
   };
@@ -92,18 +90,12 @@ export function Briefing() {
 
       if (data && data.briefingText) {
         setBriefingText(data.briefingText);
+        addToast("Executive AI Briefing regenerated with customized operational parameters.", "success");
+        setIsModalOpen(false);
       } else {
-        setBriefingText(
-          `Executive AI Synthesis [${configForm.scope} | ${configForm.timeWindow} | Focus: ${configForm.focus}]:\n\n` +
-          `• Operational Yield & Throughput: Fleet yield currently verified at 84.8% with zero uncontained CCP excursions across monitored smokehouses.\n` +
-          `• Financial Variance & Costing: Net material variance is favorable by -0.4% MTD. Utility consumption correlates with steam boiler thermal insulation improvements.\n` +
-          `• Actionable Directives: Maintenance engineering dispatched for preventative overhaul on Line 2 pasteurizer to mitigate critical supplier delay buffers.\n` +
-          (configForm.customDirectives ? `\nSpecial Directive Addressed: "${configForm.customDirectives}"` : "")
-        );
+        setBriefingText("");
+        addToast("AI briefing service returned no briefing text.", "warning");
       }
-
-      addToast("Executive AI Briefing regenerated with customized operational parameters.", "success");
-      setIsModalOpen(false);
     } catch (err) {
       console.error("Error regenerating briefing:", err);
       addToast("Failed to regenerate briefing", "error");
@@ -134,7 +126,7 @@ export function Briefing() {
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <Badge variant="cyan">{activeMeta.scope}</Badge>
             <Badge variant="warning">{activeMeta.timeWindow}</Badge>
-            <Badge variant="emerald">✓ Updated {activeMeta.generatedAt}</Badge>
+            {activeMeta.generatedAt && <Badge variant="emerald">✓ Updated {activeMeta.generatedAt}</Badge>}
           </div>
         </div>
 
@@ -142,9 +134,13 @@ export function Briefing() {
           <div style={{ display: "flex", justifyContent: "center", padding: "30px" }}>
             <Loader2 className="animate-spin" size={24} style={{ color: "#A855F7" }} />
           </div>
-        ) : (
+        ) : briefingText ? (
           <div style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: "1.7", whiteSpace: "pre-wrap" }}>
             {briefingText}
+          </div>
+        ) : (
+          <div style={{ fontSize: "13px", color: "var(--text-muted)", padding: "12px 0" }}>
+            No executive briefing generated yet. Click &ldquo;Regenerate Briefing&rdquo; to request one from the backend service.
           </div>
         )}
       </Card>

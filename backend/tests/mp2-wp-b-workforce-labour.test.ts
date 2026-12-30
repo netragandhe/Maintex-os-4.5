@@ -260,7 +260,21 @@ describe("MP-2 WP-B: Qualifications (R08), Labour Constraints (R18), Shift Dispa
     expect(kpi.hoursPerCompletedBatch).toBe(4);
     expect(kpi.costPerCompletedBatch).toBe(100);
 
-    // Shift A requires 8h, has 4h scheduled -> shortage = 4h!
+    // R39: required staffing comes from the line's configured standard crew; without one the order
+    // is not counted and is reported instead of assuming a crew size.
+    const noCrew = await workforceService.getShiftStaffingForecast(tenantId, plantId);
+    const shANoCrew = noCrew.shifts.find((s: any) => s.shiftId === shiftAId);
+    expect(shANoCrew?.requiredHours).toBe(0);
+    expect(shANoCrew?.ordersWithoutCrewStandard).toBe(1);
+    expect(shANoCrew?.shiftDurationHours).toBe(8);
+    expect(noCrew.warnings.length).toBe(1);
+    await pool.query(
+      `INSERT INTO public.labour_standards (tenant_id, standard_id, line_id, line_name, standard_crew, status)
+       VALUES ($1::uuid, $2, $3, 'Packaging Line 1', 1, 'Active')`,
+      [tenantId, `LS-WPB-${suffix}`, line1Id]
+    );
+
+    // Shift A requires 8h x crew 1 = 8h, has 4h scheduled -> shortage = 4h!
     const forecast = await workforceService.getShiftStaffingForecast(tenantId, plantId);
     expect(forecast.hasShortage).toBe(true);
     const shA = forecast.shifts.find((s: any) => s.shiftId === shiftAId);

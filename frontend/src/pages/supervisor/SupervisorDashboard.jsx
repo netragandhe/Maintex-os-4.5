@@ -137,9 +137,8 @@ export function SupervisorDashboard() {
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px" }}>
         <div style={{ minWidth: "240px", flex: 1 }}>
-          <div style={{ color: "#B27E33", fontSize: "11px", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: "5px" }}>Operations Supervisor</div>
           <h1 style={{ fontSize: "clamp(22px, 4vw, 30px)", lineHeight: 1.15, margin: 0, fontWeight: 850, color: "var(--text-primary)", letterSpacing: "-0.5px" }}>
-            Dashboard
+            Supervisor Dashboard
           </h1>
           <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "4px 0 0 0" }}>
             Oversee shift lines, approvals, quality holds, and exceptions.
