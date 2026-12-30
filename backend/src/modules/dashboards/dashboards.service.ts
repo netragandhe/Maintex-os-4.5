@@ -13,6 +13,7 @@ import { pmShiftHandoffs, pmHbLogs, pmRecoveryPlans, pmExceptions } from "../../
 import { users } from "../../db/schema/users.js";
 import { calculateOEE } from "../../shared/engines/oeeEngine.js";
 import { isValidUuid, requireTenantId, requirePlantRef, resolvePlantId } from "../../shared/utils/tenantContext.js";
+import { assertLineSanitationClear } from "../../shared/utils/foodSafetyGates.js";
 import { notifyHandoff } from "../../shared/utils/notifyHandoff.js";
 import { computeOeeSince, startOfToday } from "../../shared/utils/oeeMetrics.js";
 import { authService } from "../auth/auth.service.js";
@@ -3871,6 +3872,11 @@ export class DashboardsService {
           err.statusCode = 400;
           throw err;
         }
+      }
+
+      // R21: Block starting operator job if line failed Pre-Op / sanitation clearance
+      if (targetRow.line_id) {
+        await assertLineSanitationClear(validTenant, { lineId: targetRow.line_id });
       }
 
       // Pause any other currently RUNNING job on the same line within the same tenant

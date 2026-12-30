@@ -10,6 +10,7 @@ import { auditLogs } from "../../db/schema/audit.js";
 import { eq, and, sql } from "drizzle-orm";
 import { CreateProductionOrderInput, UpdateProductionOrderInput, UpdateBatchStepInput, RecordOperatorEntryInput, LogDowntimeInput, RecordScrapLossInput, recordScrapLossSchema, RecordEquipmentUsageInput, recordEquipmentUsageSchema, RecordLabourInput, recordLabourSchema, CompleteBatchInput, completeBatchSchema, EvaluateCcpCheckInput, evaluateCcpCheckSchema, RecordBatchCcpCheckInput, recordBatchCcpCheckSchema } from "./production.schema.js";
 import { NotFoundError, ValidationError, ConflictError, BadRequestError, InsufficientInventoryError, ForbiddenError, BusinessRuleError, UnauthorizedError } from "../../shared/errors/AppError.js";
+import { assertLineSanitationClear } from "../../shared/utils/foodSafetyGates.js";
 import { verifySignature } from "../../shared/services/signature.service.js";
 import { normalizeUom } from "../../shared/utils/unitConverter.js";
 
@@ -991,6 +992,30 @@ export class ProductionService {
               `Invalid production order status transition from ${currentStatus} to ${nextStatus}. Allowed: [${allowedNext.join(", ") || "none"}].`
             );
           }
+          // R21: Sanitation clearance gate before starting production
+          if (["IN_PROGRESS", "RUNNING"].includes(nextStatus)) {
+            const effectiveLineId = input.lineId !== undefined ? input.lineId : existing.line_id;
+            await assertLineSanitationClear(tenantId, { lineId: effectiveLineId });
+          }
+          // R24: Prevent completing an order when mandatory routing steps are incomplete
+          if (["COMPLETED", "QA_PENDING"].includes(nextStatus)) {
+            const incompleteStepsRes = await client.query(
+              `SELECT pbs.step_name, pbs.sequence
+                 FROM public.processing_batch_steps pbs
+                 JOIN public.batches b ON b.id = pbs.processing_batch_id
+                WHERE b.tenant_id = $1::uuid
+                  AND b.production_order_id = $2::uuid
+                  AND UPPER(COALESCE(pbs.status, '')) NOT IN ('COMPLETED', 'DONE')
+                ORDER BY pbs.sequence ASC
+                LIMIT 1`,
+              [tenantId, existing.id]
+            ).catch(() => ({ rows: [] }));
+            if (incompleteStepsRes.rows[0]) {
+              throw new BusinessRuleError(
+                `Cannot complete Production Order '${existing.order_number}' (R24): mandatory routing step '${incompleteStepsRes.rows[0].step_name}' (sequence ${incompleteStepsRes.rows[0].sequence}) is not yet COMPLETED.`
+              );
+            }
+          }
         }
         updates.push(`status = $${idx++}`);
         values.push(nextStatus);
@@ -1582,6 +1607,31 @@ export class ProductionService {
       throw new BusinessRuleError(
         `Invalid Production Order status transition from '${fromStatus}' to '${toStatus}'.`
       );
+    }
+
+    // R21: Sanitation clearance gate before starting production on a line
+    if (["IN_PROGRESS", "RUNNING"].includes(toStatus) && !["IN_PROGRESS", "RUNNING"].includes(fromStatus)) {
+      await assertLineSanitationClear(validTenant, { lineId: order.lineId });
+    }
+
+    // R24: Prevent skipping mandatory routing steps before order completion
+    if (["COMPLETED", "QA_PENDING"].includes(toStatus) && !["COMPLETED", "QA_PENDING"].includes(fromStatus)) {
+      const incompleteStepsRes = await pool.query(
+        `SELECT pbs.step_name, pbs.sequence
+           FROM public.processing_batch_steps pbs
+           JOIN public.batches b ON b.id = pbs.processing_batch_id
+          WHERE b.tenant_id = $1::uuid
+            AND b.production_order_id = $2::uuid
+            AND UPPER(COALESCE(pbs.status, '')) NOT IN ('COMPLETED', 'DONE')
+          ORDER BY pbs.sequence ASC
+          LIMIT 1`,
+        [validTenant, order.id]
+      ).catch(() => ({ rows: [] }));
+      if (incompleteStepsRes.rows[0]) {
+        throw new BusinessRuleError(
+          `Cannot complete Production Order '${order.orderNumber}' (R24): mandatory routing step '${incompleteStepsRes.rows[0].step_name}' (sequence ${incompleteStepsRes.rows[0].sequence}) is not yet COMPLETED.`
+        );
+      }
     }
 
     const updateData: any = {
@@ -5508,6 +5558,9 @@ export class ProductionService {
 
       const batch = batchRes.rows[0];
 
+      // R21: Enforce sanitation clearance before starting recipe execution
+      await assertLineSanitationClear(tenantId, { batchId: batch.batchId });
+
       // 2. Validate Order Type (Must be PROCESSING batch)
       const orderTypeUpper = String(batch.orderType || "").trim().toUpperCase();
       if (orderTypeUpper !== "PROCESSING") {
@@ -5876,6 +5929,9 @@ export class ProductionService {
       }
 
       const batch = batchRes.rows[0];
+
+      // R21: Enforce sanitation clearance before starting recipe execution
+      await assertLineSanitationClear(tenantId, { batchId: batch.batchId });
 
       // 2. Validate Order Type (Must be PROCESSING batch)
       const orderTypeUpper = String(batch.orderType || "").trim().toUpperCase();
@@ -7230,6 +7286,23 @@ export class ProductionService {
         throw new NotFoundError(`Processing Batch Step "${trimmedStepId}" does not exist`);
       }
 
+      // R24: Enforce mandatory sequential routing steps — cannot skip prior incomplete step(s)
+      const priorIncompleteRes = await client.query(
+        `SELECT step_name, sequence, status
+           FROM public.processing_batch_steps
+          WHERE processing_batch_id = $1::uuid
+            AND sequence < $2
+            AND UPPER(COALESCE(status, '')) NOT IN ('COMPLETED', 'DONE')
+          ORDER BY sequence ASC
+          LIMIT 1`,
+        [batch.batchId, Number(stepRes.rows[0].sequence || 0)]
+      );
+      if (priorIncompleteRes.rows[0]) {
+        throw new BusinessRuleError(
+          `Cannot skip mandatory routing step (R24): step '${priorIncompleteRes.rows[0].step_name}' (sequence ${priorIncompleteRes.rows[0].sequence}) must be COMPLETED before recording parameters for '${stepRes.rows[0].stepName}'.`
+        );
+      }
+
       const step = stepRes.rows[0];
       if (String(step.processingBatchId) !== String(batch.batchId)) {
         throw new ValidationError(
@@ -7657,6 +7730,9 @@ export class ProductionService {
 
       const batch = batchRes.rows[0];
 
+      // R21: Enforce sanitation clearance before starting batch step processing
+      await assertLineSanitationClear(tenantId, { batchId: batch.batchId });
+
       // 2. Validate Order Type (Must be PROCESSING)
       const orderTypeUpper = String(batch.orderType || "").trim().toUpperCase();
       if (orderTypeUpper !== "PROCESSING") {
@@ -7716,6 +7792,23 @@ export class ProductionService {
       }
       if (step.plantId && effectivePlantId && String(step.plantId) !== String(effectivePlantId)) {
         throw new ValidationError("Plant mismatch on batch step");
+      }
+
+      // R24: Enforce mandatory sequential routing steps — cannot start step N while step < N is incomplete
+      const priorIncompleteStepRes = await client.query(
+        `SELECT step_name, sequence, status
+           FROM public.processing_batch_steps
+          WHERE processing_batch_id = $1::uuid
+            AND sequence < $2
+            AND UPPER(COALESCE(status, '')) NOT IN ('COMPLETED', 'DONE')
+          ORDER BY sequence ASC
+          LIMIT 1`,
+        [batch.batchId, Number(step.sequence || 0)]
+      );
+      if (priorIncompleteStepRes.rows[0]) {
+        throw new BusinessRuleError(
+          `Cannot skip mandatory routing step (R24): step '${priorIncompleteStepRes.rows[0].step_name}' (sequence ${priorIncompleteStepRes.rows[0].sequence}) must be COMPLETED before starting '${step.stepName}'.`
+        );
       }
 
       // 5. Prevent duplicate active timing record for this step

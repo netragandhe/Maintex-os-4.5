@@ -6,7 +6,7 @@ import { batches, productionOrders } from "../../db/schema/production.js";
 import { users } from "../../db/schema/users.js";
 import { eq, and, or, desc, asc, isNull, sql } from "drizzle-orm";
 import { RecordCcpCheckInput, QaBatchReleaseInput, CreateQualityHoldInput } from "./quality.schema.js";
-import { NotFoundError, UnauthorizedError, BusinessRuleError, ValidationError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { NotFoundError, UnauthorizedError, BusinessRuleError, ValidationError, ForbiddenError, ConflictError } from "../../shared/errors/AppError.js";
 import { authService } from "../auth/auth.service.js";
 import { verifySignature } from "../../shared/services/signature.service.js";
 import { evaluateCcpAgainstTenantSpecs } from "../../shared/services/ccpEvaluator.service.js";
@@ -1095,7 +1095,7 @@ export class QualityService {
       // 3. Release gate — evidence must support the release.
       if (disposition === "RELEASED") {
         const blockers: string[] = [];
-        if (!["COMPLETED", "QA_PENDING"].includes(batchStatus)) {
+        if (!["COMPLETED", "QA_PENDING", "PENDING_SECOND_APPROVAL"].includes(batchStatus)) {
           blockers.push(`batch is ${batch.status}; only completed batches can be released`);
         }
         const ccp = await client.query(
@@ -1154,9 +1154,129 @@ export class QualityService {
 
       await client.query("BEGIN");
       const batchPlant = batch.plant_id || plantId;
+      const signer = await this.resolveAuthenticatedSigner(client, tenantId, userId);
       let release: any = null;
 
-      if (disposition === "RELEASED" || disposition === "REJECTED") {
+      // R31: Dual-signature QA release rule — RELEASED requires two distinct authorized QA signers.
+      if (disposition === "RELEASED") {
+        const existingApprovalsRes = await client.query(
+          `SELECT id, approver_id, approver_name, approval_order, approved_at
+             FROM public.qa_release_approvals
+            WHERE tenant_id = $1::uuid AND batch_id = $2::uuid AND UPPER(disposition) = 'RELEASED'
+            ORDER BY approval_order ASC
+            FOR UPDATE`,
+          [tenantId, batch.id]
+        );
+        const existingApprovals = existingApprovalsRes.rows;
+
+        if (existingApprovals.some((a: any) => String(a.approver_id) === String(userId))) {
+          await client.query("ROLLBACK");
+          throw new ConflictError(
+            `Dual-signature QA release rule (R31): QA user '${signer.fullName}' has already signed batch ${batch.batch_number}. A second distinct authorized QA signer is required.`
+          );
+        }
+
+        if (existingApprovals.length === 0) {
+          await this.recordDigitalSignature(client, {
+            tenantId,
+            plantId: batchPlant,
+            userId: signer.id,
+            entityType: "QA_BATCH_RELEASE",
+            entityId: String(batch.id),
+            meaning: "QA_DISPOSITION_RELEASED_FIRST_APPROVAL",
+            comments: input.comments || `First QA release approval for batch ${batch.batch_number}`,
+          });
+
+          await client.query(
+            `INSERT INTO public.qa_release_approvals
+               (tenant_id, plant_id, batch_id, approver_id, approver_name, approver_role, approval_order, disposition, comments, signature_id)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, 1, 'RELEASED', $7, NULL)`,
+            [tenantId, isValidUuid(batchPlant) ? batchPlant : null, batch.id, signer.id, signer.fullName, userRole || "quality", input.comments || null]
+          );
+
+          await client.query(
+            `UPDATE public.batches SET status = 'PENDING_SECOND_APPROVAL', updated_at = NOW() WHERE id = $1 AND tenant_id = $2`,
+            [batch.id, tenantId]
+          );
+          await client.query(
+            `UPDATE public.qa_release_queue SET status = 'PENDING_SECOND_APPROVAL', updated_at = NOW() WHERE tenant_id = $1 AND batch_number = $2`,
+            [tenantId, batch.batch_number]
+          );
+
+          await client.query("COMMIT");
+          committed = true;
+
+          await logAuditTrail({
+            tenantId,
+            plantId: batchPlant,
+            userId,
+            action: "QA_BATCH_RELEASE_FIRST_APPROVAL",
+            entityType: "Batch",
+            entityId: batch.batch_number,
+            newValues: {
+              status: "PENDING_SECOND_APPROVAL",
+              approvalsCount: 1,
+              approvalsRequired: 2,
+              firstApprovedBy: signer.id,
+              firstApprovedByName: signer.fullName,
+              comments: input.comments || null,
+            },
+            ipAddress,
+          });
+          await this.appendQaAudit(tenantId, batchPlant, {
+            userName: signer.fullName,
+            actionText: `First QA release approval recorded for batch ${batch.batch_number} (1/2 signatures; awaiting second distinct QA signer)`,
+            entityType: "RELEASE",
+            entityId: batch.batch_number,
+          });
+
+          return {
+            status: "PENDING_SECOND_APPROVAL",
+            disposition: "PENDING_SECOND_APPROVAL",
+            approvalsCount: 1,
+            approvalsRequired: 2,
+            firstApprovedBy: signer.id,
+            firstApprovedByName: signer.fullName,
+            batchId: batch.id,
+            batchNumber: batch.batch_number,
+            message: `First QA release signature recorded for ${batch.batch_number}. A second distinct authorized QA signer is required to finalize release.`,
+          };
+        }
+
+        // Second distinct QA signer — finalize release!
+        const firstApprover = existingApprovals[0];
+        await this.recordDigitalSignature(client, {
+          tenantId,
+          plantId: batchPlant,
+          userId: signer.id,
+          entityType: "QA_BATCH_RELEASE",
+          entityId: String(batch.id),
+          meaning: "QA_DISPOSITION_RELEASED_FINAL_APPROVAL",
+          comments: input.comments || `Second/final QA release approval for batch ${batch.batch_number}`,
+        });
+
+        await client.query(
+          `INSERT INTO public.qa_release_approvals
+             (tenant_id, plant_id, batch_id, approver_id, approver_name, approver_role, approval_order, disposition, comments, signature_id)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, 2, 'RELEASED', $7, NULL)`,
+          [tenantId, isValidUuid(batchPlant) ? batchPlant : null, batch.id, signer.id, signer.fullName, userRole || "quality", input.comments || null]
+        );
+
+        const rel = await client.query(
+          `INSERT INTO public.qa_releases
+             (tenant_id, plant_id, batch_id, disposition, disposition_by, first_approved_by, second_approved_by, digital_signature_pin_used, certificate_of_analysis_url, comments)
+           VALUES ($1, $2, $3, 'RELEASED', $4, $5, $4, true, NULL, $6)
+           RETURNING *`,
+          [tenantId, batchPlant, batch.id, userId, firstApprover.approver_id, input.comments || null]
+        );
+        release = {
+          ...rel.rows[0],
+          approvalsCount: 2,
+          approvalsRequired: 2,
+          firstApprovedBy: firstApprover.approver_id,
+          secondApprovedBy: userId,
+        };
+      } else if (disposition === "REJECTED") {
         const rel = await client.query(
           `INSERT INTO public.qa_releases (tenant_id, plant_id, batch_id, disposition, disposition_by, digital_signature_pin_used, certificate_of_analysis_url, comments)
            VALUES ($1, $2, $3, $4, $5, true, NULL, $6)
@@ -1231,17 +1351,17 @@ export class QualityService {
         );
       }
 
-      const signer = await this.resolveAuthenticatedSigner(client, tenantId, userId);
-
-      await this.recordDigitalSignature(client, {
-        tenantId,
-        plantId: batchPlant,
-        userId: signer.id,
-        entityType: "QA_BATCH_RELEASE",
-        entityId: String(batch.id),
-        meaning: `QA_DISPOSITION_${disposition}`,
-        comments: input.comments || `Batch ${batch.batch_number} disposition: ${disposition}`,
-      });
+      if (disposition !== "RELEASED") {
+        await this.recordDigitalSignature(client, {
+          tenantId,
+          plantId: batchPlant,
+          userId: signer.id,
+          entityType: "QA_BATCH_RELEASE",
+          entityId: String(batch.id),
+          meaning: `QA_DISPOSITION_${disposition}`,
+          comments: input.comments || `Batch ${batch.batch_number} disposition: ${disposition}`,
+        });
+      }
 
       await client.query("COMMIT");
       committed = true;
@@ -1470,12 +1590,21 @@ export class QualityService {
     }
 
     const devNumber = input.deviationNumber || `DEV-${randomUUID().slice(0, 8).toUpperCase()}`;
+    let resolvedBatchId: string | null = isValidUuid(input.batchId) ? input.batchId : null;
+    if (!resolvedBatchId && input.batchNumber && isValidUuid(tenantId)) {
+      const bRes = await pool.query(
+        `SELECT id FROM public.batches WHERE tenant_id = $1::uuid AND LOWER(batch_number) = LOWER($2) LIMIT 1`,
+        [tenantId, String(input.batchNumber).trim()]
+      );
+      resolvedBatchId = bRes.rows[0]?.id || null;
+    }
 
     const [dev] = await db
       .insert(deviations)
       .values({
         tenantId: isValidUuid(tenantId) ? tenantId : null,
         plantId: isValidUuid(plantId) ? plantId : null,
+        batchId: resolvedBatchId,
         deviationNumber: devNumber,
         title: input.title || "Process Quality Deviation",
         description: input.description || "Process Excursion logged by QA",
@@ -1483,6 +1612,9 @@ export class QualityService {
         severity: input.severity || "MAJOR",
         status: "Open",
         holdId: input.holdId || "None",
+        owner: input.owner || input.assignedTo || null,
+        disposition: input.disposition || null,
+        rootCause: input.rootCause || input.notes || null,
         reportedBy: resolvedUserId,
         reportedByName: input.reportedByName || null,
       })
@@ -1491,6 +1623,7 @@ export class QualityService {
     return {
       ...dev,
       id: dev.deviationNumber || dev.id,
+      dbId: dev.id,
       deviationNumber: dev.deviationNumber || dev.id,
       holdId: dev.holdId || input.holdId || "None",
       status: "Open"
@@ -2218,7 +2351,45 @@ export class QualityService {
       .catch(() => null);
 
     if (status === "PASS") {
+      await pool.query(
+        `UPDATE public.preop_checks
+            SET passed = true, inspector_name = $2, updated_at = NOW()
+          WHERE tenant_id = $1::uuid
+            AND (line_id = $3::uuid OR LOWER(COALESCE(line_name, '')) = LOWER($4::text))`,
+        [tenantId, signer.fullName, ctx.lineId, ctx.lineName || ""]
+      ).catch(() => null);
       await this.syncLineReadinessStage(tenantId, { lineName: ctx.lineName || undefined, safety: "PASSED", sanitation: "PASSED" });
+      await pool.query(
+        `UPDATE public.line_readiness
+            SET status = 'READY', safety = 'PASSED', sanitation = 'PASSED', last_inspection = 'Just now', updated_at = NOW()
+          WHERE tenant_id = $1::uuid AND LOWER(line) = LOWER($2::text)`,
+        [tenantId, ctx.lineName || ""]
+      ).catch(() => null);
+    } else {
+      // R21: Failed Pre-Op must immediately lock line readiness so production cannot start until cleared.
+      const lrCheck = await pool.query(
+        `SELECT id FROM public.line_readiness WHERE tenant_id = $1::uuid AND LOWER(line) = LOWER($2::text) LIMIT 1`,
+        [tenantId, ctx.lineName || ""]
+      );
+      if (lrCheck.rows[0]) {
+        await pool.query(
+          `UPDATE public.line_readiness
+              SET status = 'BLOCKED', safety = 'FAILED', sanitation = 'FAILED', last_inspection = 'Pre-Op FAILED', updated_at = NOW()
+            WHERE id = $1 AND tenant_id = $2::uuid`,
+          [lrCheck.rows[0].id, tenantId]
+        );
+      } else {
+        const lineMeta = await pool.query(
+          `SELECT code FROM public.production_lines WHERE tenant_id = $1::uuid AND id = $2::uuid LIMIT 1`,
+          [tenantId, ctx.lineId]
+        );
+        await pool.query(
+          `INSERT INTO public.line_readiness
+             (tenant_id, line, line_code, status, safety, sanitation, mechanical, speed_target, last_inspection)
+           VALUES ($1::uuid, $2, $3, 'BLOCKED', 'FAILED', 'FAILED', 'PENDING', '500 BPM', 'Pre-Op FAILED')`,
+          [tenantId, ctx.lineName || "Line", lineMeta.rows[0]?.code || "LINE"]
+        ).catch(() => null);
+      }
     }
 
     await this.appendQaAudit(tenantId, plantId, {
@@ -5041,24 +5212,86 @@ export class QualityService {
   }
 
   async deleteDeviation(tenantId: string, id: string) {
-    const deleted = isValidUuid(id)
-      ? await db.delete(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).returning()
-      : await db.delete(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).returning();
+    const existingRows = isValidUuid(id)
+      ? await db.select().from(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).limit(1)
+      : await db.select().from(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).limit(1);
+    const existing = existingRows[0];
+    if (!existing) {
+      throw new NotFoundError(`Deviation ${id} not found.`);
+    }
+
+    // R30: Never allow deleting a deviation while a linked quality hold is still active.
+    if (existing.holdId && existing.holdId !== "None") {
+      const activeHold = await pool.query(
+        `SELECT hold_id FROM public.quality_holds
+          WHERE tenant_id = $1::uuid
+            AND (hold_id = $2 OR id::text = $2)
+            AND UPPER(COALESCE(status, '')) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+          LIMIT 1`,
+        [tenantId, existing.holdId]
+      );
+      if (activeHold.rows[0]) {
+        throw new ConflictError(
+          `Cannot delete deviation ${existing.deviationNumber}: linked quality hold ${activeHold.rows[0].hold_id} is still active. Disposition or release the hold through QA first.`
+        );
+      }
+    }
+
+    const deleted = await db
+      .delete(deviations)
+      .where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, existing.id)))
+      .returning();
     if (deleted.length === 0) {
       throw new NotFoundError(`Deviation ${id} not found.`);
     }
     return { success: true, message: `Deviation ${id} deleted successfully` };
   }
 
-  async updateDeviationStatus(tenantId: string, id: string, status: string, notes?: string) {
+  async updateDeviationStatus(
+    tenantId: string,
+    id: string,
+    status: string,
+    notes?: string,
+    extra?: { owner?: string; disposition?: string }
+  ) {
     const cleanStatus = String(status || "").trim().toUpperCase();
+    const patch: Record<string, any> = {
+      status: cleanStatus,
+      updatedAt: new Date(),
+    };
+    if (notes) patch.rootCause = notes;
+    if (extra?.owner !== undefined) patch.owner = extra.owner;
+    if (extra?.disposition !== undefined) patch.disposition = extra.disposition;
+
     const updated = isValidUuid(id)
-      ? await db.update(deviations).set({ status: cleanStatus, ...(notes ? { rootCause: notes } : {}), updatedAt: new Date() }).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).returning()
-      : await db.update(deviations).set({ status: cleanStatus, ...(notes ? { rootCause: notes } : {}), updatedAt: new Date() }).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).returning();
+      ? await db.update(deviations).set(patch).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).returning()
+      : await db.update(deviations).set(patch).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).returning();
     if (updated.length === 0) {
       throw new NotFoundError(`Deviation ${id} not found.`);
     }
-    return { success: true, data: updated[0], message: `Deviation ${id} updated to ${cleanStatus}` };
+
+    // R30: Cancelling a deviation MUST NOT lift or alter any linked active quality hold.
+    let activeHoldRetained = false;
+    if (cleanStatus === "CANCELLED" && updated[0].holdId && updated[0].holdId !== "None") {
+      const holdCheck = await pool.query(
+        `SELECT hold_id, status FROM public.quality_holds
+          WHERE tenant_id = $1::uuid
+            AND (hold_id = $2 OR id::text = $2)
+            AND UPPER(COALESCE(status, '')) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+          LIMIT 1`,
+        [tenantId, updated[0].holdId]
+      );
+      activeHoldRetained = holdCheck.rows.length > 0;
+    }
+
+    return {
+      success: true,
+      data: updated[0],
+      activeHoldRetained,
+      message: activeHoldRetained
+        ? `Deviation ${id} marked ${cleanStatus}; linked quality hold remains ACTIVE until QA explicitly dispositions it.`
+        : `Deviation ${id} updated to ${cleanStatus}`,
+    };
   }
 
   async getDeviationCategories(tenantId: string) {
