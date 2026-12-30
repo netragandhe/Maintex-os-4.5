@@ -315,8 +315,33 @@ export class PlanningController {
   // Purchase Requisitions (Raise PO)
   async createPurchaseRequisition(request: FastifyRequest, reply: FastifyReply) {
     const input = createPurchaseRequisitionSchema.parse(request.body ?? {});
-    const data = await planningService.createPurchaseRequisition(request.user.tenantId, request.user.plantId || "default-plant", input);
+    const data = await planningService.createPurchaseRequisition(
+      request.user.tenantId,
+      request.user.plantId || "default-plant",
+      input,
+      { userId: request.user.userId, email: request.user.email, role: request.user.role }
+    );
     return reply.status(201).send(formatSuccess(data, `Purchase Requisition ${data.reqNumber} generated successfully!`));
+  }
+
+  async approvePurchaseRequisition(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const data = await planningService.approvePurchaseRequisition(request.user.tenantId, request.params.id, {
+      userId: request.user.userId,
+      email: request.user.email,
+      role: request.user.role,
+    });
+    return reply.send(formatSuccess(data, `Purchase Requisition ${data.reqNumber} approved`));
+  }
+
+  async rejectPurchaseRequisition(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const body = (request.body as any) || {};
+    const data = await planningService.rejectPurchaseRequisition(
+      request.user.tenantId,
+      request.params.id,
+      body.reason || body.rejectionReason || "",
+      { userId: request.user.userId, email: request.user.email, role: request.user.role }
+    );
+    return reply.send(formatSuccess(data, `Purchase Requisition ${data.reqNumber} rejected`));
   }
 
   async listPurchaseRequisitions(request: FastifyRequest, reply: FastifyReply) {

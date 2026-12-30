@@ -36,6 +36,7 @@ import { INITIAL_PURCHASE_ORDERS, SUPPLIERS } from "../../data/mockPurchasing";
 import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import warehouseService from "../../services/warehouseService";
+import { RequisitionsPanel } from "./RequisitionsPanel";
 
 // Supplier categories for a meat processing plant. A supplier saved earlier with another category keeps it.
 const SUPPLIER_CATEGORIES = [
@@ -918,6 +919,12 @@ export function PurchasingSupplierHub() {
               colorVariant="cyan"
             />
           </div>
+
+          {/* Purchase Requisitions (R12 Approval & PO Conversion) */}
+          <RequisitionsPanel
+            suppliers={suppliers}
+            onPoCreated={() => fetchPurchasingData()}
+          />
 
           {/* Purchase Orders Table */}
           <Card style={{ padding: "18px", borderRadius: "14px" }}>

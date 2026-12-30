@@ -107,9 +107,17 @@ export const purchaseRequisitions = pgTable("purchase_requisitions", {
   quantity: numeric("quantity", { precision: 14, scale: 4 }).notNull(),
   uom: varchar("uom", { length: 50 }).notNull(),
   vendorName: varchar("vendor_name", { length: 255 }),
+  suggestedVendor: varchar("suggested_vendor", { length: 255 }),
+  unitPrice: numeric("unit_price", { precision: 14, scale: 4 }),
   estimatedCost: numeric("estimated_cost", { precision: 12, scale: 2 }),
   urgency: varchar("urgency", { length: 50 }).default("HIGH"),
-  status: varchar("status", { length: 50 }).default("PENDING_APPROVAL"), // "PENDING_APPROVAL", "PO_CREATED", "REJECTED"
+  status: varchar("status", { length: 50 }).default("PENDING_APPROVAL"), // "PENDING_APPROVAL", "APPROVED", "PO_CREATED", "REJECTED"
+  createdBy: uuid("created_by"),
+  approvedBy: uuid("approved_by"),
+  approvedAt: timestamp("approved_at"),
+  rejectedBy: uuid("rejected_by"),
+  rejectedAt: timestamp("rejected_at"),
+  rejectionReason: text("rejection_reason"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

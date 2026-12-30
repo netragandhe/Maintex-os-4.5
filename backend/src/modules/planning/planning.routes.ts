@@ -46,8 +46,12 @@ export async function planningRoutes(fastify: FastifyInstance) {
     if (
       request.method === "DELETE" ||
       url.endsWith("/approve") ||
+      url.endsWith("/reject") ||
       url.endsWith("/aps/publish")
     ) {
+      if (url.includes("/mrp/requisitions/") && String(request.user?.role || "").toLowerCase() === "warehouse") {
+        return;
+      }
       return planningDeleteAndApproveRoles(request, reply);
     }
     return planningRoles(request, reply);
@@ -126,6 +130,8 @@ export async function planningRoutes(fastify: FastifyInstance) {
   // Purchase Requisitions
   fastify.get("/mrp/requisitions", { schema: { tags: ["Planning & Demand"], summary: "List Purchase Requisitions" } }, planningController.listPurchaseRequisitions.bind(planningController));
   fastify.post("/mrp/requisitions", { schema: { tags: ["Planning & Demand"], summary: "Generate Purchase Requisition from MRP Shortage" } }, planningController.createPurchaseRequisition.bind(planningController));
+  fastify.post("/mrp/requisitions/:id/approve", { schema: { tags: ["Planning & Demand"], summary: "Approve Purchase Requisition (R12)" } }, planningController.approvePurchaseRequisition.bind(planningController));
+  fastify.post("/mrp/requisitions/:id/reject", { schema: { tags: ["Planning & Demand"], summary: "Reject Purchase Requisition (R12)" } }, planningController.rejectPurchaseRequisition.bind(planningController));
 
   // Shortage Expediting
   fastify.get("/mrp/expedited", { schema: { tags: ["Planning & Demand"], summary: "List Expedited Material Shortages" } }, planningController.listExpeditedShortages.bind(planningController));
