@@ -940,18 +940,57 @@ export function Staffing() {
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
               <div>
-                <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+                <label htmlFor="edit-shift-timing" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
                   Shift Timing
                 </label>
-                <select
-                  value={editShiftModal.shiftTiming}
-                  onChange={(e) => setEditShiftModal({ ...editShiftModal, shiftTiming: e.target.value })}
-                  className="input-field"
-                >
-                  <option value="06:00 - 14:30">06:00 - 14:30</option>
-                  <option value="14:30 - 22:30">14:30 - 22:30</option>
-                  <option value="22:30 - 06:30">22:30 - 06:30</option>
-                </select>
+                {(() => {
+                  const configuredTimings = plantShifts.map((ps) => ({
+                    key: ps.id || ps.name,
+                    value: ps.startTime && ps.endTime ? `${ps.startTime} - ${ps.endTime}` : ps.label,
+                    label: ps.label
+                  }));
+                  const currentTiming = editShiftModal.shiftTiming || "";
+                  const hasCurrentInConfigured = currentTiming
+                    ? configuredTimings.some((t) => t.value === currentTiming)
+                    : true;
+                  return (
+                    <>
+                      <select
+                        id="edit-shift-timing"
+                        value={currentTiming}
+                        onChange={(e) => setEditShiftModal({ ...editShiftModal, shiftTiming: e.target.value })}
+                        className="input-field"
+                        disabled={shiftsLoaded && configuredTimings.length === 0 && !currentTiming}
+                      >
+                        {configuredTimings.length === 0 ? (
+                          <>
+                            <option value="">No shifts configured - add them in Admin &gt; Shifts</option>
+                            {currentTiming && (
+                              <option value={currentTiming}>{currentTiming} (current)</option>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <option value="">Select configured shift timing</option>
+                            {configuredTimings.map((t) => (
+                              <option key={t.key} value={t.value}>
+                                {t.label}
+                              </option>
+                            ))}
+                            {!hasCurrentInConfigured && currentTiming && (
+                              <option value={currentTiming}>{currentTiming} (current)</option>
+                            )}
+                          </>
+                        )}
+                      </select>
+                      {shiftsLoaded && configuredTimings.length === 0 && (
+                        <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+                          No shifts configured - add them in Admin &gt; Shifts
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               <div>
