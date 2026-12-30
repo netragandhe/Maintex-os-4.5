@@ -90,33 +90,33 @@ export function CostingAnalytics() {
       <div className="grid-4">
         <StatCard
           title="Actual Cost Per Unit"
-          value={`$${(summary.costPerUnitUSD || 0).toFixed(2)}`}
+          value={summary.costPerUnitUSD != null || summary.costPerUnit != null ? `$${Number(summary.costPerUnitUSD ?? summary.costPerUnit ?? 0).toFixed(2)}` : "—"}
           unit="/ unit"
-          trend={{ value: `$${(summary.varianceUSD || 0).toFixed(2)}`, isPositive: (summary.varianceUSD || 0) <= 0, text: "vs budget" }}
+          trend={{ value: summary.varianceUSD != null ? `$${Number(summary.varianceUSD).toFixed(2)}` : "No variance data", isPositive: Number(summary.varianceUSD || 0) <= 0, text: "" }}
           icon={DollarSign}
           colorVariant="blue"
         />
         <StatCard
           title="Total Batch Actual Spend"
-          value={`$${(summary.totalBatchCostUSD || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+          value={summary.totalBatchCostUSD != null || summary.totalBatchCost != null ? `$${Number(summary.totalBatchCostUSD ?? summary.totalBatchCost ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "—"}
           unit="USD"
-          trend={{ value: `${summary.variancePercentage || 0}% Variance`, isPositive: (summary.variancePercentage || 0) <= 0, text: "absorbed" }}
+          trend={{ value: summary.variancePercentage != null ? `${summary.variancePercentage}% Variance` : "No batch cost data", isPositive: Number(summary.variancePercentage || 0) <= 0, text: "" }}
           icon={TrendingDown}
           colorVariant="amber"
         />
         <StatCard
           title="Raw & Packaging Material"
-          value={`$${(summary.materialCostUSD || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+          value={summary.materialCostUSD != null ? `$${Number(summary.materialCostUSD).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "—"}
           unit="USD"
-          trend={{ value: "ERP Invoices", isPositive: true, text: "material" }}
+          trend={{ value: "ERP Ledger", isPositive: true, text: "" }}
           icon={CheckCircle2}
           colorVariant="emerald"
         />
         <StatCard
           title="Downtime & Scrap Waste"
-          value={`$${(summary.wasteCostUSD || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
+          value={summary.wasteCostUSD != null ? `$${Number(summary.wasteCostUSD).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : "—"}
           unit="absorbed"
-          trend={{ value: "$0 over budget", isPositive: true, text: "waste impact" }}
+          trend={{ value: summary.wasteCostUSD != null ? "Live scrap ledger" : "No scrap recorded", isPositive: true, text: "" }}
           icon={AlertCircle}
           colorVariant="rose"
         />

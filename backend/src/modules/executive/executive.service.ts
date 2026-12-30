@@ -189,18 +189,29 @@ export class ExecutiveService {
    * Performance needs an ideal cycle time, which is not recorded, so OEE is only
    * reported when an ideal rate exists; otherwise OEE is N/A.
    */
-  private oeeParts(orders: Row[], downtime: Row[], goodUnits: number, scrapUnits: number) {
+  private oeeParts(orders: Row[], downtime: Row[], goodUnits: number, scrapUnits: number, idealUnitsPerMin?: number | null) {
     const runMin = this.runMinutes(orders);
     const dtMin = this.downtimeMinutes(downtime);
-    const availability = runMin > 0 ? Math.max(0, Math.min(100, ((runMin - Math.min(dtMin, runMin)) / runMin) * 100)) : null;
-    const quality = ratioPct(goodUnits, goodUnits + scrapUnits);
+    const operatingMin = Math.max(0, runMin - Math.min(dtMin, runMin));
+    const availability = runMin > 0 ? Math.max(0, Math.min(100, (operatingMin / runMin) * 100)) : null;
+    const totalUnits = goodUnits + scrapUnits;
+    const quality = ratioPct(goodUnits, totalUnits);
+    const rate = idealUnitsPerMin && idealUnitsPerMin > 0 ? idealUnitsPerMin : null;
+    const performance =
+      rate !== null && operatingMin > 0 && totalUnits > 0
+        ? Math.min(100, (totalUnits / (operatingMin * rate)) * 100)
+        : null;
+    const oee =
+      availability !== null && performance !== null && quality !== null
+        ? (availability / 100) * (performance / 100) * (quality / 100) * 100
+        : null;
     return {
       plannedRunMinutes: Math.round(runMin),
       downtimeMinutes: Math.round(dtMin),
       availabilityPercent: round(availability),
-      performancePercent: null as number | null,
+      performancePercent: round(performance),
       qualityPercent: round(quality),
-      oeePercent: null as number | null,
+      oeePercent: round(oee),
     };
   }
 
@@ -354,11 +365,30 @@ export class ExecutiveService {
     // 4. Scrap at product standard cost (no salvage recovery is recorded in the system).
     const scrapUnits = num(order?.scrap_quantity) * share;
     const scrapCost = scrapUnits * skuStdCost;
-    const overheadCost = 0;
-    missing.push("overhead allocation (not configured)");
 
-    const totalActualCost = rawMaterialCost + packagingCost + labourCost + machineCost + overheadCost + scrapCost;
-    const standardCostTarget = targetUnits * skuStdCost;
+    // R40: Read tenant overhead rate from tenants.settings (never fabricate $0 when unconfigured)
+    const tenantRow = (await q(`SELECT settings FROM public.tenants WHERE id = $1::uuid LIMIT 1`, [tId]).catch(() => []))[0];
+    const tenantSettings = (tenantRow?.settings && typeof tenantRow.settings === "object") ? tenantRow.settings : {};
+    const overheadRatePerHour = num(tenantSettings.overheadRatePerHour);
+    const overheadPerUnit = num(tenantSettings.overheadPerUnit);
+    const overheadConfigured = overheadRatePerHour > 0 || overheadPerUnit > 0;
+    let overheadCost: number | null = null;
+    if (overheadConfigured) {
+      const basisHours = labourHours + machineHours;
+      overheadCost = Number(
+        (overheadRatePerHour > 0 && basisHours > 0
+          ? basisHours * overheadRatePerHour
+          : actualUnits * overheadPerUnit
+        ).toFixed(2)
+      );
+    } else {
+      missing.push("overhead allocation (not configured)");
+    }
+
+    const totalActualCost = rawMaterialCost + packagingCost + labourCost + machineCost + (overheadCost ?? 0) + scrapCost;
+    // R40: Standard cost target uses actual equivalent output (actualUnits) when available, else planned targetUnits
+    const equivalentUnits = actualUnits > 0 ? actualUnits : targetUnits;
+    const standardCostTarget = equivalentUnits * skuStdCost;
     const varianceAmount = totalActualCost - standardCostTarget;
     const variancePercent = standardCostTarget > 0 ? Number(((varianceAmount / standardCostTarget) * 100).toFixed(1)) : 0;
 
@@ -383,6 +413,8 @@ export class ExecutiveService {
       machineRate,
       machineCost: Number(machineCost.toFixed(2)),
       overheadCost,
+      overheadConfigured,
+      overheadRatePerHour: overheadRatePerHour > 0 ? overheadRatePerHour : null,
       scrapUnits: Number(scrapUnits.toFixed(2)),
       scrapCost: Number(scrapCost.toFixed(2)),
       recoveryValue: 0,
@@ -392,6 +424,40 @@ export class ExecutiveService {
       variancePercent,
       status: standardCostTarget > 0 ? (varianceAmount > 0 ? "OVER_BUDGET" : "OPTIMAL") : "NO_STANDARD_COST",
       missingInputs: Array.from(new Set(missing)),
+    };
+  }
+
+  /** R40: Configure tenant overhead allocation rate in tenants.settings */
+  async updateCostConfig(
+    tenantId: string,
+    input: { overheadRatePerHour?: number; overheadPerUnit?: number },
+    userId?: string
+  ) {
+    const tId = requireTenantId(tenantId);
+    const rateHr = input.overheadRatePerHour !== undefined ? Number(input.overheadRatePerHour) : undefined;
+    const rateUnit = input.overheadPerUnit !== undefined ? Number(input.overheadPerUnit) : undefined;
+    if (rateHr !== undefined && (!Number.isFinite(rateHr) || rateHr < 0)) {
+      throw new ValidationError("overheadRatePerHour must be a non-negative number.");
+    }
+    if (rateUnit !== undefined && (!Number.isFinite(rateUnit) || rateUnit < 0)) {
+      throw new ValidationError("overheadPerUnit must be a non-negative number.");
+    }
+    const patch: Record<string, number> = {};
+    if (rateHr !== undefined) patch.overheadRatePerHour = rateHr;
+    if (rateUnit !== undefined) patch.overheadPerUnit = rateUnit;
+
+    const rows = await q(
+      `UPDATE public.tenants
+          SET settings = COALESCE(settings, '{}'::jsonb) || $2::jsonb,
+              updated_at = NOW()
+        WHERE id = $1::uuid
+        RETURNING settings`,
+      [tId, JSON.stringify(patch)]
+    );
+    await this.writeAudit(tId, userId, "UPDATE_COST_CONFIG", "Tenant", tId, patch);
+    return {
+      overheadRatePerHour: num(rows[0]?.settings?.overheadRatePerHour) || null,
+      overheadPerUnit: num(rows[0]?.settings?.overheadPerUnit) || null,
     };
   }
 
@@ -842,7 +908,7 @@ export class ExecutiveService {
       packaging: money(c.packagingCost, 2),
       labour: money(c.labourCost, 2),
       machineTime: money(c.machineCost, 2),
-      overhead: money(c.overheadCost, 2),
+      overhead: c.overheadCost === null || c.overheadCost === undefined ? "N/A" : money(c.overheadCost, 2),
       scrapRecovery: money(c.scrapCost, 2),
       total: money(c.totalActualCost, 2),
       standard: c.standardCostTarget > 0 ? money(c.standardCostTarget, 2) : "N/A",

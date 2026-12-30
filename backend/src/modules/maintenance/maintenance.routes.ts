@@ -1,6 +1,9 @@
 import { FastifyInstance } from "fastify";
 import { requirePolicyAction } from "../../config/rolePolicy.js";
 import { maintenanceController } from "./maintenance.controller.js";
+import { maintenanceService } from "./maintenance.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
+import { requireTenantId } from "../../shared/utils/tenantContext.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { requireModule } from "../../middleware/requireModule.js";
 import { ForbiddenError } from "../../shared/errors/AppError.js";
@@ -63,6 +66,19 @@ export async function maintenanceRoutes(fastify: FastifyInstance) {
   fastify.post("/pm-checklists/execute", { schema: { tags: ["Maintenance & CMMS"], summary: "Execute PM Checklist" } }, maintenanceController.executePMChecklist.bind(maintenanceController));
   fastify.post("/pm-checklists/draft", { schema: { tags: ["Maintenance & CMMS"], summary: "Save PM Checklist Draft" } }, maintenanceController.savePMChecklistDraft.bind(maintenanceController));
   fastify.post("/pm/execute", { schema: { tags: ["Maintenance & CMMS"], summary: "Execute PM" } }, maintenanceController.executePMChecklist.bind(maintenanceController));
+  fastify.get("/pm-executions", { schema: { tags: ["Maintenance & CMMS"], summary: "List PM Executions with Overdue Status (R36)" } }, async (req: any, reply) => {
+    const data = await maintenanceService.listPmExecutions(requireTenantId(req.user?.tenantId));
+    return reply.send(formatSuccess(data));
+  });
+  fastify.post("/pm-executions/trigger-due", { schema: { tags: ["Maintenance & CMMS"], summary: "Trigger Due PM Tasks Once per Due Date (R36)" } }, async (req: any, reply) => {
+    const body = (req.body || {}) as { asOfDate?: string };
+    const data = await maintenanceService.triggerDuePmTasks(requireTenantId(req.user?.tenantId), body.asOfDate);
+    return reply.send(formatSuccess(data, "Due PM tasks processed"));
+  });
+  fastify.post("/pm-executions/:id/complete", { schema: { tags: ["Maintenance & CMMS"], summary: "Complete PM Execution with Mandatory Evidence (R36)" } }, async (req: any, reply) => {
+    const data = await maintenanceService.completePmExecution(requireTenantId(req.user?.tenantId), req.params.id, req.body || {}, req.user?.userId);
+    return reply.send(formatSuccess(data, "PM execution completed"));
+  });
   fastify.get("/pm", { schema: { tags: ["Maintenance & CMMS"], summary: "List Preventive Maintenance" } }, maintenanceController.getPM.bind(maintenanceController));
   fastify.get("/calendar", { schema: { tags: ["Maintenance & CMMS"], summary: "List Maintenance Calendar Events" } }, maintenanceController.getCalendar.bind(maintenanceController));
   fastify.get("/notifications", { schema: { tags: ["Maintenance & CMMS"], summary: "List Maintenance Notifications" } }, maintenanceController.getNotifications.bind(maintenanceController));

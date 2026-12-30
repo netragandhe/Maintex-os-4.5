@@ -36,57 +36,26 @@ export function OEEPerformance() {
     let isMounted = true;
     async function loadOee() {
       try {
-        const res = await productionService.getOEE(selectedPlant?.id || "PLT-01", selectedPeriod);
-        if (res?.data && isMounted) {
-          setLiveOeeData(res.data);
+        const res = await productionService.getOEE(selectedPlant?.id, selectedPeriod);
+        const payload = res?.data !== undefined ? res.data : res;
+        if (payload && isMounted) {
+          setLiveOeeData(payload);
         }
       } catch (err) {
-        console.warn("Using default OEE mock data:", err.message);
+        console.warn("OEE load failed:", err.message);
       }
     }
     loadOee();
     return () => { isMounted = false; };
   }, [selectedPlant, selectedPeriod]);
 
-  const trendData =
-    selectedPeriod === "daily"
-      ? [
-          { label: "06:00", value: 84.2 },
-          { label: "07:00", value: 87.5 },
-          { label: "08:00", value: 86.4 },
-          { label: "09:00", value: 82.0 },
-          { label: "10:00", value: 89.1 },
-          { label: "11:00", value: 88.3 },
-          { label: "12:00", value: 85.9 },
-          { label: "13:00", value: 87.0 }
-        ]
-      : selectedPeriod === "weekly"
-      ? [
-          { label: "Mon", value: 83.1 },
-          { label: "Tue", value: 85.4 },
-          { label: "Wed", value: 88.0 },
-          { label: "Thu", value: 86.2 },
-          { label: "Fri", value: 87.4 },
-          { label: "Sat", value: 89.2 },
-          { label: "Sun", value: 86.4 }
-        ]
-      : [
-          { label: "Mar", value: 81.5 },
-          { label: "Apr", value: 83.2 },
-          { label: "May", value: 84.8 },
-          { label: "Jun", value: 85.5 },
-          { label: "Jul", value: 86.0 },
-          { label: "Aug", value: 86.4 }
-        ];
-
-  const sixBigLosses = [
-    { name: "1. Unplanned Equipment Breakdown", durationMin: 185, category: "Availability Loss", impactOEE: "-4.2%", color: "#EF4444" },
-    { name: "2. Setup & SKU Changeovers", durationMin: 45, category: "Availability Loss", impactOEE: "-1.8%", color: "#F59E0B" },
-    { name: "3. Idling & Micro-Stops (< 5 min)", durationMin: 28, category: "Performance Loss", impactOEE: "-1.2%", color: "#38BDF8" },
-    { name: "4. Reduced Speed Operation (580 vs 600 BPM)", durationMin: 18, category: "Performance Loss", impactOEE: "-0.8%", color: "#38BDF8" },
-    { name: "5. In-Process Scrap & Rejects (210 btls)", durationMin: 14, category: "Quality Loss", impactOEE: "-0.6%", color: "#10B981" },
-    { name: "6. Startup Yield Stabilization", durationMin: 8, category: "Quality Loss", impactOEE: "-0.3%", color: "#10B981" }
-  ];
+  const trendData = Array.isArray(liveOeeData?.hourlyTrend) ? liveOeeData.hourlyTrend : [];
+  const sixBigLosses = Array.isArray(liveOeeData?.sixBigLosses) ? liveOeeData.sixBigLosses : [];
+  const oeeVal = liveOeeData?.overallOEE ?? null;
+  const availVal = liveOeeData?.availability ?? null;
+  const perfVal = liveOeeData?.performance ?? null;
+  const qualVal = liveOeeData?.qualityRate ?? null;
+  const totalLossMin = sixBigLosses.reduce((s, l) => s + Number(l.durationMin || l.value || 0), 0);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -158,33 +127,33 @@ export function OEEPerformance() {
       <div className="grid-4">
         <StatCard
           title="Overall OEE"
-          value="86.4"
-          unit="%"
-          trend={{ value: "+2.1%", isPositive: true, text: "vs 85% benchmark" }}
+          value={oeeVal != null ? String(oeeVal) : "No data"}
+          unit={oeeVal != null ? "%" : ""}
+          trend={{ value: oeeVal != null ? "Live OEE" : "Insufficient inputs", isPositive: true, text: "" }}
           icon={Gauge}
           colorVariant="cyan"
         />
         <StatCard
           title="Availability (A)"
-          value="91.2"
-          unit="%"
-          trend={{ value: "-1.8%", isPositive: false, text: "downtime impact" }}
+          value={availVal != null ? String(availVal) : "No data"}
+          unit={availVal != null ? "%" : ""}
+          trend={{ value: availVal != null ? "Measured uptime" : "No runtime logged", isPositive: true, text: "" }}
           icon={Clock}
           colorVariant="amber"
         />
         <StatCard
           title="Performance (P)"
-          value="96.6"
-          unit="%"
-          trend={{ value: "+0.6%", isPositive: true, text: "580/600 BPM run rate" }}
+          value={perfVal != null ? String(perfVal) : "No data"}
+          unit={perfVal != null ? "%" : ""}
+          trend={{ value: perfVal != null ? "Actual vs ideal speed" : "No rated speed data", isPositive: true, text: "" }}
           icon={Zap}
           colorVariant="blue"
         />
         <StatCard
           title="Quality Rate (Q)"
-          value="98.1"
-          unit="%"
-          trend={{ value: "+0.4%", isPositive: true, text: "first pass yield" }}
+          value={qualVal != null ? String(qualVal) : "No data"}
+          unit={qualVal != null ? "%" : ""}
+          trend={{ value: qualVal != null ? "First pass yield" : "No output logged", isPositive: true, text: "" }}
           icon={CheckCircle2}
           colorVariant="emerald"
         />
@@ -202,10 +171,12 @@ export function OEEPerformance() {
                 Formula: OEE = Availability × Performance × Quality
               </p>
             </div>
-            <Badge variant="emerald">World Class Tier</Badge>
+            <Badge variant={oeeVal != null && oeeVal >= 85 ? "emerald" : "cyan"}>
+              {oeeVal != null ? `${oeeVal}% Measured` : "Awaiting Data"}
+            </Badge>
           </div>
 
-          <OEEGauges oee={86.4} availability={91.2} performance={96.6} quality={98.1} />
+          <OEEGauges oee={oeeVal ?? 0} availability={availVal ?? 0} performance={perfVal ?? 0} quality={qualVal ?? 0} />
         </Card>
 
         <Card>
@@ -215,11 +186,11 @@ export function OEEPerformance() {
                 {selectedPeriod === "daily" ? "Hourly OEE Progression" : selectedPeriod === "weekly" ? "7-Day Weekly OEE Trend" : "6-Month Historical OEE"}
               </h3>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                Continuously calculated from edge SCADA telemetry
+                Calculated from live production & downtime logs
               </p>
             </div>
             <span style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: "#38BDF8", fontWeight: 700 }}>
-              Mean: 86.4%
+              {oeeVal != null ? `Mean: ${oeeVal}%` : "No data"}
             </span>
           </div>
 
@@ -240,7 +211,7 @@ export function OEEPerformance() {
                 Detailed impact on scheduled shift availability and output
               </p>
             </div>
-            <Badge variant="rose">Total Loss: 298 mins</Badge>
+            <Badge variant="rose">Total Loss: {totalLossMin} mins</Badge>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>

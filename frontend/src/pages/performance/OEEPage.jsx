@@ -106,36 +106,36 @@ export function OEEPage() {
       >
         <StatCard
           title="Overall Efficiency"
-          value={`${oeeData?.overallOEE ?? 0}%`}
+          value={oeeData?.overallOEE != null ? `${oeeData.overallOEE}%` : "No data"}
           unit="Overall"
-          trend={{ value: oeeData?.overallOEE ? "Live plant efficiency" : "No live telemetry", isPositive: true, text: "" }}
+          trend={{ value: oeeData?.overallOEE != null ? "Live plant efficiency" : "Insufficient OEE inputs", isPositive: true, text: "" }}
           icon={Gauge}
           colorVariant="emerald"
           onClick={scrollToTable}
         />
         <StatCard
           title="Machine Uptime"
-          value={`${oeeData?.availability ?? 0}%`}
+          value={oeeData?.availability != null ? `${oeeData.availability}%` : "No data"}
           unit="Running Time"
-          trend={{ value: lineOEE[0]?.line ? `Line: ${lineOEE[0].line}` : "0 downtime logged", isPositive: (oeeData?.availability ?? 0) > 0, text: "" }}
+          trend={{ value: lineOEE[0]?.line ? `Line: ${lineOEE[0].line}` : "No runtime logged", isPositive: (oeeData?.availability ?? 0) > 0, text: "" }}
           icon={Activity}
           colorVariant="cyan"
           onClick={() => navigate("/production/downtime-loss")}
         />
         <StatCard
           title="Production Speed"
-          value={`${oeeData?.performance ?? 0}%`}
+          value={oeeData?.performance != null ? `${oeeData.performance}%` : "No data"}
           unit="Speed"
-          trend={{ value: "Target vs Actual speed", isPositive: true, text: "" }}
+          trend={{ value: oeeData?.performance != null ? "Target vs Actual speed" : "No rated speed data", isPositive: true, text: "" }}
           icon={TrendingUp}
           colorVariant="cyan"
           onClick={() => navigate("/production")}
         />
         <StatCard
           title="Good Quality Output"
-          value={`${oeeData?.qualityRate ?? 0}%`}
+          value={oeeData?.qualityRate != null ? `${oeeData.qualityRate}%` : "No data"}
           unit="Pass Rate"
-          trend={{ value: "Scrap & Rejects tracking", isPositive: true, text: "" }}
+          trend={{ value: oeeData?.qualityRate != null ? "Scrap & Rejects tracking" : "No output logged", isPositive: true, text: "" }}
           icon={ShieldCheck}
           colorVariant="emerald"
           onClick={() => navigate("/quality/ccp-checks")}

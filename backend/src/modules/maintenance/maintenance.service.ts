@@ -10,6 +10,7 @@ import { notifications } from "../../db/schema/common.js";
 import { eq, and, or, ne, inArray, sql, ilike, desc, isNotNull, isNull } from "drizzle-orm";
 import { CreateWorkOrderInput, UpdateWorkOrderStatusInput } from "./maintenance.schema.js";
 import { NotFoundError, ValidationError } from "../../shared/errors/AppError.js";
+import { logAuditTrail } from "../../middleware/auditContext.js";
 import { calculateReliability } from "../../shared/engines/mtbfEngine.js";
 import { isValidUuid, resolvePlantId, requireTenantId, requirePlantRef } from "../../shared/utils/tenantContext.js";
 
@@ -621,15 +622,24 @@ export class MaintenanceService {
       }
       const assetId = dt?.assetId || wo?.assetId;
       if (assetId) {
-        // Asset is operational again only if no other breakdown on it is still open.
+        // R35: Do NOT return equipment directly to OPERATIONAL on repair resolution;
+        // set PENDING_VERIFICATION until independent signOffWorkOrder completes.
         const open: any = await tx.execute(sql`SELECT 1 FROM downtime_logs WHERE tenant_id = ${tId} AND asset_id = ${assetId} AND end_time IS NULL AND id <> ${dt?.id || "00000000-0000-0000-0000-000000000000"} LIMIT 1`);
         if (!((open.rows || open).length)) {
-          await tx.update(assets).set({ status: "OPERATIONAL", updatedAt: endTime }).where(and(eq(assets.id, assetId), eq(assets.tenantId, tId)));
+          await tx.update(assets).set({ status: "PENDING_VERIFICATION", updatedAt: endTime }).where(and(eq(assets.id, assetId), eq(assets.tenantId, tId)));
         }
       }
     });
 
-    return { id: dt?.id || id, status: "Resolved", durationMinutes: duration, workOrderId: wo?.id || null, workOrderNumber: wo?.woNumber || null, resolvedAt: endTime };
+    return {
+      id: dt?.id || id,
+      status: "Resolved (Pending Sign-Off)",
+      assetStatus: "PENDING_VERIFICATION",
+      durationMinutes: duration,
+      workOrderId: wo?.id || null,
+      workOrderNumber: wo?.woNumber || null,
+      resolvedAt: endTime,
+    };
   }
 
   async deleteBreakdown(tenantId: string, id: string) {
@@ -2052,21 +2062,38 @@ export class MaintenanceService {
         .leftJoin(assets, eq(calibrations.assetId, assets.id))
         .where(eq(calibrations.tenantId, tenantId));
 
-      return records.map(({ cal, assetCode }) => ({
-        id: cal.id,
-        assetId: assetCode || cal.assetId,
-        dbAssetId: cal.assetId,
-        assetCode: assetCode,
-        instrumentName: cal.instrumentName,
-        name: cal.instrumentName,
-        certificateNumber: cal.certificateNumber,
-        certificate: cal.certificateNumber,
-        lastCalibration: cal.calibrationDate ? new Date(cal.calibrationDate).toISOString().substring(0, 10) : null,
-        nextDueDate: cal.nextDueDate ? new Date(cal.nextDueDate).toISOString().substring(0, 10) : null,
-        status: cal.status,
-        result: "PASS - Within Tolerance",
-        isUserCreated: true,
-      }));
+      const todayStr = new Date().toISOString().substring(0, 10);
+      return records.map(({ cal, assetCode }) => {
+        const nextDue = cal.nextDueDate ? new Date(cal.nextDueDate).toISOString().substring(0, 10) : null;
+        const rawStatus = String(cal.status || "VALID").toUpperCase();
+        const isOverdue = nextDue !== null && nextDue < todayStr && !["FAILED", "OUT_OF_TOLERANCE"].includes(rawStatus);
+        const effectiveStatus = isOverdue ? "OVERDUE" : rawStatus;
+        let derivedResult: string;
+        if (["FAILED", "OUT_OF_TOLERANCE", "REJECTED"].includes(effectiveStatus)) {
+          derivedResult = "FAIL - Out of Tolerance";
+        } else if (effectiveStatus === "OVERDUE" || effectiveStatus === "EXPIRED") {
+          derivedResult = "OVERDUE - Calibration Required";
+        } else if (["VALID", "CALIBRATED", "PASSED", "PASS", "COMPLETED"].includes(effectiveStatus)) {
+          derivedResult = "PASS";
+        } else {
+          derivedResult = effectiveStatus;
+        }
+        return {
+          id: cal.id,
+          assetId: assetCode || cal.assetId,
+          dbAssetId: cal.assetId,
+          assetCode: assetCode,
+          instrumentName: cal.instrumentName,
+          name: cal.instrumentName,
+          certificateNumber: cal.certificateNumber,
+          certificate: cal.certificateNumber,
+          lastCalibration: cal.calibrationDate ? new Date(cal.calibrationDate).toISOString().substring(0, 10) : null,
+          nextDueDate: nextDue,
+          status: effectiveStatus,
+          result: derivedResult,
+          isUserCreated: true,
+        };
+      });
     } catch (e: any) {
       console.error("listCalibrations error:", e.message);
       return [];
@@ -2595,7 +2622,7 @@ export class MaintenanceService {
   async getReliabilityMetrics(tenantId: string, plantId?: string) {
     if (!isValidUuid(tenantId)) {
       return {
-        plantOverall: { mttrHours: "0.0", mtbfHours: "720.0", downtimeHours: "0.0", availability: "100.0%", oee: "95.0%" },
+        plantOverall: { mttrHours: null, mtbfHours: null, downtimeHours: "0.0", availability: null, oee: null },
         byStage: [],
         repeatFailures: [],
       };
@@ -2709,8 +2736,8 @@ export class MaintenanceService {
         statusTier = "Acceptable";
       }
 
-      const mtbfVal = breakdownCount > 0 ? rel.mtbfHours : (Number(ast.mtbfHours) || 720);
-      const mttrVal = breakdownCount > 0 ? rel.mttrHours : (Number(ast.mttrHours) || 0);
+      const mtbfVal = breakdownCount > 0 ? rel.mtbfHours : (ast.mtbfHours ? Number(ast.mtbfHours) : null);
+      const mttrVal = breakdownCount > 0 ? rel.mttrHours : (ast.mttrHours ? Number(ast.mttrHours) : null);
 
       assetRanking.push({
         assetId: ast.assetCode,
@@ -3112,13 +3139,183 @@ export class MaintenanceService {
     }
     const note = String(input?.comments || input?.notes || input?.verification || "").trim();
     const now = new Date();
-    await db.execute(sql`
-      UPDATE work_orders
-         SET status = 'CLOSED', signed_off_by = ${signerUserId}::uuid, signed_off_at = ${now}::timestamp,
-             description = CASE WHEN ${note}::text = '' THEN description ELSE CONCAT(COALESCE(description, ''), E'\n[Sign-off]: ', ${note}::text) END,
-             updated_at = ${now}
-       WHERE id = ${wo.id} AND tenant_id = ${wo.tenantId}`);
-    return { ...(await this.findTenantWorkOrder(tenantId, wo.id)), signedOffBy: signerUserId, signedOffAt: now };
+    let assetReturnedToService = false;
+
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`
+        UPDATE work_orders
+           SET status = 'CLOSED', signed_off_by = ${signerUserId}::uuid, signed_off_at = ${now}::timestamp,
+               description = CASE WHEN ${note}::text = '' THEN description ELSE CONCAT(COALESCE(description, ''), E'\n[Sign-off]: ', ${note}::text) END,
+               updated_at = ${now}
+         WHERE id = ${wo.id} AND tenant_id = ${wo.tenantId}`);
+
+      // R35: Return equipment to OPERATIONAL ONLY after independent work-order sign-off
+      if (wo.assetId) {
+        const openDt: any = await tx.execute(sql`
+          SELECT 1 FROM downtime_logs
+           WHERE tenant_id = ${wo.tenantId} AND asset_id = ${wo.assetId} AND end_time IS NULL
+           LIMIT 1
+        `);
+        if (!((openDt.rows || openDt).length)) {
+          await tx
+            .update(assets)
+            .set({ status: "OPERATIONAL", updatedAt: now })
+            .where(and(eq(assets.id, wo.assetId), eq(assets.tenantId, wo.tenantId)));
+          assetReturnedToService = true;
+        }
+      }
+    });
+
+    await logAuditTrail({
+      tenantId: wo.tenantId,
+      plantId: wo.plantId || undefined,
+      userId: signerUserId,
+      action: assetReturnedToService ? "ASSET_RETURNED_TO_SERVICE" : "WORK_ORDER_SIGNED_OFF",
+      entityType: "WorkOrder",
+      entityId: wo.woNumber || wo.id,
+      newValues: { status: "CLOSED", signedOffBy: signerUserId, assetId: wo.assetId, assetReturnedToService, note },
+    });
+
+    return {
+      ...(await this.findTenantWorkOrder(tenantId, wo.id)),
+      signedOffBy: signerUserId,
+      signedOffAt: now,
+      assetReturnedToService,
+    };
+  }
+
+  // ── R36: Preventive Maintenance Trigger-Once Due Tasks, Overdue & Evidence Gate ─
+
+  async triggerDuePmTasks(tenantId: string, asOfDate?: string) {
+    const tId = requireTenantId(tenantId);
+    const cutoff = asOfDate ? String(asOfDate).slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+    const dueSchedules = await pool.query(
+      `SELECT id, plant_id, asset_id, title, interval_days, next_due_date
+         FROM public.pm_schedules
+        WHERE tenant_id = $1::uuid
+          AND COALESCE(is_active, true) = true
+          AND next_due_date IS NOT NULL
+          AND next_due_date::date <= $2::date`,
+      [tId, cutoff]
+    );
+
+    const triggered: any[] = [];
+    for (const sched of dueSchedules.rows) {
+      const dueDateStr = new Date(sched.next_due_date).toISOString().slice(0, 10);
+      const isOverdue = dueDateStr < cutoff;
+      const ins = await pool.query(
+        `INSERT INTO public.pm_executions (
+           tenant_id, plant_id, pm_schedule_id, asset_id, due_date, status
+         ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::date, $6)
+         ON CONFLICT (tenant_id, pm_schedule_id, due_date) DO NOTHING
+         RETURNING *`,
+        [tId, sched.plant_id || null, sched.id, sched.asset_id || null, dueDateStr, isOverdue ? "OVERDUE" : "DUE"]
+      );
+      if (ins.rows[0]) triggered.push(ins.rows[0]);
+    }
+
+    return {
+      asOfDate: cutoff,
+      schedulesChecked: dueSchedules.rows.length,
+      triggeredCount: triggered.length,
+      triggered,
+    };
+  }
+
+  async listPmExecutions(tenantId: string) {
+    const tId = requireTenantId(tenantId);
+    const { rows } = await pool.query(
+      `SELECT pe.*, ps.title AS schedule_title, ps.interval_days, a.asset_code, a.name AS asset_name
+         FROM public.pm_executions pe
+         LEFT JOIN public.pm_schedules ps ON ps.id = pe.pm_schedule_id
+         LEFT JOIN public.assets a ON a.id = pe.asset_id
+        WHERE pe.tenant_id = $1::uuid
+        ORDER BY pe.due_date ASC, pe.created_at DESC`,
+      [tId]
+    );
+    const today = new Date().toISOString().slice(0, 10);
+    return rows.map((r: any) => {
+      const dueStr = r.due_date ? new Date(r.due_date).toISOString().slice(0, 10) : null;
+      const isOverdue = String(r.status).toUpperCase() !== "COMPLETED" && dueStr !== null && dueStr < today;
+      return {
+        ...r,
+        dueDate: dueStr,
+        isOverdue,
+        displayStatus: isOverdue ? "OVERDUE" : r.status,
+      };
+    });
+  }
+
+  async completePmExecution(
+    tenantId: string,
+    executionId: string,
+    input: { evidenceNotes?: string; evidenceUrl?: string; checklistResults?: any[] },
+    userId?: string
+  ) {
+    const tId = requireTenantId(tenantId);
+    if (!isValidUuid(executionId)) throw new ValidationError("Valid PM execution ID is required.");
+    const notes = String(input.evidenceNotes || "").trim();
+    const url = String(input.evidenceUrl || "").trim();
+    if (!notes && !url) {
+      throw new ValidationError("PM completion evidence (evidenceNotes or evidenceUrl) is required (R36).");
+    }
+
+    const existingRes = await pool.query(
+      `SELECT pe.*, ps.interval_days
+         FROM public.pm_executions pe
+         LEFT JOIN public.pm_schedules ps ON ps.id = pe.pm_schedule_id
+        WHERE pe.id = $1::uuid AND pe.tenant_id = $2::uuid
+        LIMIT 1`,
+      [executionId, tId]
+    );
+    const exec = existingRes.rows[0];
+    if (!exec) throw new NotFoundError("PM Execution", `PM execution '${executionId}' not found.`);
+
+    const freqDays = Math.max(1, Number(exec.interval_days || 30));
+    const nextDue = new Date(Date.now() + freqDays * 86400000).toISOString().slice(0, 10);
+
+    const { rows } = await pool.query(
+      `UPDATE public.pm_executions
+          SET status = 'COMPLETED',
+              completed_at = NOW(),
+              completed_by = $3::uuid,
+              evidence_notes = $4,
+              evidence_url = $5,
+              checklist_results = $6::jsonb,
+              next_due_date = $7::date,
+              updated_at = NOW()
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+        RETURNING *`,
+      [
+        executionId,
+        tId,
+        isValidUuid(userId) ? userId : null,
+        notes || null,
+        url || null,
+        JSON.stringify(Array.isArray(input.checklistResults) ? input.checklistResults : []),
+        nextDue,
+      ]
+    );
+
+    await pool.query(
+      `UPDATE public.pm_schedules
+          SET next_due_date = $3::date, last_performed_date = NOW(), status = 'SCHEDULED'
+        WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+      [exec.pm_schedule_id, tId, nextDue]
+    ).catch(() => {});
+
+    await logAuditTrail({
+      tenantId: tId,
+      plantId: exec.plant_id || undefined,
+      userId: isValidUuid(userId) ? userId : undefined,
+      action: "PM_EXECUTION_COMPLETED",
+      entityType: "PmExecution",
+      entityId: executionId,
+      newValues: { status: "COMPLETED", evidenceNotes: notes, evidenceUrl: url, nextDueDate: nextDue },
+    });
+
+    return rows[0];
   }
 
   async addWorkOrderComment(tenantId: string, id: string, input: any, author?: string) {

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Clock,
   Users,
@@ -16,20 +16,47 @@ import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
+import apiClient from "../../services/apiClient";
 
 export function LabourHoursPage() {
   const { employees, logLabourHours } = useCMMS();
   const { addToast } = useApp();
+  const [liveKpi, setLiveKpi] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get("/workforce/labour-kpi")
+      .then((res) => {
+        if (active) setLiveKpi(res?.data?.data || res?.data || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState({
-    employeeId: "EMP-01",
+    employeeId: "",
     hours: 8,
     type: "Regular (Direct)",
-    task: "Packaging Line 1 Shift Run"
+    task: ""
   });
 
-  const totalMonthlyHours = (employees || []).reduce((s, e) => s + (e.hoursWorkedMonth || 0), 0);
+  const totalMonthlyHours = liveKpi?.totalActualHours != null
+    ? Number(liveKpi.totalActualHours)
+    : (employees || []).reduce((s, e) => s + (Number(e.hoursWorkedMonth) || 0), 0);
+  const activeEmpCount = liveKpi?.employeeCount || (employees || []).length;
+  const avgHoursPerOp = activeEmpCount > 0 && totalMonthlyHours > 0
+    ? `${(totalMonthlyHours / activeEmpCount).toFixed(1)} hrs`
+    : "—";
+  const directRatio = liveKpi?.directAllocationPercent != null
+    ? `${liveKpi.directAllocationPercent}%`
+    : (totalMonthlyHours > 0 ? "100%" : "—");
+  const overtimeRatio = liveKpi?.overtimePercent != null
+    ? `${liveKpi.overtimePercent}%`
+    : "—";
 
   const handleAddSubmit = (e) => {
     e.preventDefault();
@@ -68,25 +95,25 @@ export function LabourHoursPage() {
       <div className="grid-3" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "16px" }}>
         <StatCard
           title="Direct Production Hours"
-          value="88.5%"
+          value={directRatio}
           unit="Direct Allocation"
-          trend={{ value: "Target: > 85%", isPositive: true, text: "" }}
+          trend={{ value: totalMonthlyHours > 0 ? "Live attendance data" : "No labour logged yet", isPositive: true, text: "" }}
           icon={Clock}
           colorVariant="emerald"
         />
         <StatCard
           title="Overtime Ratio"
-          value="3.2%"
+          value={overtimeRatio}
           unit="OT Rate"
-          trend={{ value: "Within 5% corporate budget", isPositive: true, text: "" }}
+          trend={{ value: overtimeRatio !== "—" ? "From attendance records" : "No overtime recorded", isPositive: true, text: "" }}
           icon={TrendingUp}
           colorVariant="emerald"
         />
         <StatCard
           title="Avg Hours / Operator"
-          value="168 hrs"
+          value={avgHoursPerOp}
           unit="Monthly Avg"
-          trend={{ value: "Full-time nominal load", isPositive: true, text: "" }}
+          trend={{ value: `${activeEmpCount} active staff`, isPositive: true, text: "" }}
           icon={Users}
           colorVariant="blue"
         />

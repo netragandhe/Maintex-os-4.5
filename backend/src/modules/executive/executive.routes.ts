@@ -1,5 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { executiveController } from "./executive.controller.js";
+import { executiveService } from "./executive.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
+import { requireTenantId } from "../../shared/utils/tenantContext.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { requireModule } from "../../middleware/requireModule.js";
@@ -20,6 +23,10 @@ export async function executiveRoutes(fastify: FastifyInstance) {
   fastify.post("/enterprise/kpis/audit", { schema: { tags: ["Executive"], summary: "Initiate Plant Performance Audit" } }, executiveController.initiatePlantAudit.bind(executiveController));
 
   fastify.get("/finance/manufacturing", { schema: { tags: ["Executive"], summary: "Get Manufacturing Cost Intelligence" } }, executiveController.getManufacturingCosts.bind(executiveController));
+  fastify.put("/cost-config", { schema: { tags: ["Executive"], summary: "Configure Tenant Overhead Cost Rate (R40)" } }, async (req: any, reply) => {
+    const data = await executiveService.updateCostConfig(requireTenantId(req.user?.tenantId), req.body || {}, req.user?.userId);
+    return reply.send(formatSuccess(data, "Overhead cost configuration updated"));
+  });
   fastify.get("/finance/variance", { schema: { tags: ["Executive"], summary: "Get Cost Variance Breakdown" } }, executiveController.getCostVariance.bind(executiveController));
   fastify.post("/finance/variance/validate", { schema: { tags: ["Executive"], summary: "Validate Manufacturing Variance Targets" } }, executiveController.validateVarianceTargets.bind(executiveController));
 

@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { pool } from "../../config/database.js";
-import { NotFoundError, ValidationError } from "../../shared/errors/AppError.js";
+import { BusinessRuleError, ForbiddenError, NotFoundError, ValidationError } from "../../shared/errors/AppError.js";
 import { requireTenantId, resolvePlantId } from "../../shared/utils/tenantContext.js";
 import { notifyHandoff } from "../../shared/utils/notifyHandoff.js";
 
@@ -1106,6 +1106,26 @@ export class CIService {
     const timestamp = new Date().toISOString().substring(0, 16).replace("T", " ");
     const userName = userContext?.userName || "Lead CI Engineer";
 
+    // R42: Evidence gate — cannot confirm a root cause without at least 1 documented ci_rca_evidence record
+    if (validationStatus === "Confirmed Root Cause") {
+      const hypLookup = await pool.query(
+        `SELECT rca_id FROM ci_rca_hypotheses WHERE id = $1 LIMIT 1`,
+        [id]
+      );
+      const rcaId = hypLookup.rows[0]?.rca_id;
+      const evdCountRes = rcaId
+        ? await pool.query(
+            `SELECT COUNT(*)::int AS cnt FROM ci_rca_evidence WHERE rca_id = $1`,
+            [rcaId]
+          )
+        : { rows: [{ cnt: 0 }] };
+      if (Number(evdCountRes.rows[0]?.cnt || 0) === 0) {
+        throw new BusinessRuleError(
+          "RCA evidence gate (R42): cannot confirm Root Cause without at least one documented RCA evidence record attached to this investigation."
+        );
+      }
+    }
+
     const res = await pool.query(
       `UPDATE ci_rca_hypotheses SET
         validation_status = $1,
@@ -1324,10 +1344,15 @@ export class CIService {
 
     const isAlreadyVerified = existing.status === "Verified" || existing.status === "Verified & Closed";
     if (isAlreadyVerified && data.status && data.status !== existing.status) {
-      throw new Error("Verified & Closed actions cannot be reopened directly. Use Effectiveness Verification if Not Effective.");
+      throw new BusinessRuleError("Verified & Closed actions cannot be reopened directly. Use Effectiveness Verification if Not Effective.");
     }
-    if ((data.status === "Verified" || data.status === "Verified & Closed") && existing.effectiveness_result !== "Effective" && data.effectivenessResult !== "Effective") {
-      throw new Error("Action cannot be marked Verified & Closed without completing Effectiveness Verification.");
+    const targetStatusNorm = String(data.status || "").trim().toLowerCase();
+    const isClosingStatus = ["closed", "verified", "verified & closed"].includes(targetStatusNorm);
+    if (isClosingStatus && (existing.effectiveness_result !== "Effective" || !existing.verified_by)) {
+      throw new BusinessRuleError("CAPA closure gate (R43): action cannot be closed or marked Verified without independent Effectiveness Verification.");
+    }
+    if (data.effectivenessResult !== undefined && data.effectivenessResult !== existing.effectiveness_result) {
+      throw new BusinessRuleError("CAPA effectiveness (R43): effectiveness must be recorded via the independent Verify Effectiveness endpoint.");
     }
 
     const fields: string[] = [];
@@ -1411,10 +1436,11 @@ export class CIService {
 
     const isAlreadyVerified = existing.status === "Verified" || existing.status === "Verified & Closed";
     if (isAlreadyVerified && status !== existing.status) {
-      throw new Error("Verified & Closed actions cannot be reopened directly.");
+      throw new BusinessRuleError("Verified & Closed actions cannot be reopened directly.");
     }
-    if ((status === "Verified" || status === "Verified & Closed") && existing.effectiveness_result !== "Effective") {
-      throw new Error("Cannot mark Verified & Closed without Effectiveness Verification.");
+    const targetNorm = String(status || "").trim().toLowerCase();
+    if (["closed", "verified", "verified & closed"].includes(targetNorm) && (existing.effectiveness_result !== "Effective" || !existing.verified_by)) {
+      throw new BusinessRuleError("CAPA closure gate (R43): cannot close CAPA without independent Effectiveness Verification.");
     }
 
     const setParts = ["status = $1"];
@@ -1458,8 +1484,31 @@ export class CIService {
   ): Promise<CapaActionEntity> {
     await assertCiOwned("capa", id, userContext?.tenantId);
     await this.ensureCapaColumns();
+
+    const notesTrimmed = String(verificationNotes || "").trim();
+    if (!notesTrimmed) {
+      throw new ValidationError("CAPA verification evidence notes are required (R43).");
+    }
+
+    const existingRes = await pool.query("SELECT * FROM ci_capa_actions WHERE id = $1 LIMIT 1", [id]);
+    if (existingRes.rows.length === 0) throw new NotFoundError(`CAPA Action ${id} not found`);
+    const existing = existingRes.rows[0];
+
+    const verifierIdentity = String(userContext?.userName || userContext?.userId || "").trim();
+    if (!verifierIdentity) {
+      throw new ValidationError("Verifier identity is required for CAPA effectiveness verification.");
+    }
+    const ownerNorm = String(existing.owner || "").trim().toLowerCase();
+    const creatorNorm = String(existing.created_by || "").trim().toLowerCase();
+    const verifierNorm = verifierIdentity.toLowerCase();
+    if ((ownerNorm && verifierNorm === ownerNorm) || (creatorNorm && verifierNorm === creatorNorm)) {
+      throw new ForbiddenError(
+        "Segregation of duties (R43): the CAPA owner or creator cannot self-verify CAPA effectiveness."
+      );
+    }
+
     const timestamp = new Date().toISOString().substring(0, 16).replace("T", " ");
-    const userName = userContext?.userName || "Lead CI Engineer";
+    const userName = verifierIdentity;
     const isEffective = String(effectivenessResult).toLowerCase() === "effective" || String(effectivenessResult).toLowerCase().includes("verified");
     const nextStatus = isEffective ? "Verified & Closed" : (returnStatus === "Open" ? "Open" : "In Progress");
     const normalizedResult = isEffective ? "Effective" : "Not Effective";
@@ -1473,7 +1522,7 @@ export class CIService {
         verified_at = $5
        WHERE id = $6 AND ($7::uuid IS NULL OR tenant_id = $7::uuid)
        RETURNING *`,
-      [nextStatus, normalizedResult, verificationNotes || null, userName, timestamp, id, userContext?.tenantId || null]
+      [nextStatus, normalizedResult, notesTrimmed, userName, timestamp, id, userContext?.tenantId || null]
     );
     if (res.rows.length === 0) throw new NotFoundError(`CAPA Action ${id} not found`);
 
