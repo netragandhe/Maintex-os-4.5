@@ -3381,7 +3381,7 @@ export class MasterDataService {
           createdBy: r.created_by || "System",
           date: r.created_at ? new Date(r.created_at).toISOString().substring(0, 10) : "",
           changes: `Batch ${Number(r.batch_size || 0).toLocaleString()} ${r.batch_uom || "Units"} (Yield ${Number(r.yield_percent || 0).toFixed(2)}%)`,
-          approvedBy: r.approval_status === "Approved" ? "QA / Engineering" : "-",
+          approvedBy: r.approval_status === "Approved" ? (r.approved_by || r.created_by || "-") : "-",
         });
         versionsBySku.set(String(r.sku_id), list);
       }

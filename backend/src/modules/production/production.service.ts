@@ -12,7 +12,7 @@ import { CreateProductionOrderInput, UpdateProductionOrderInput, UpdateBatchStep
 import { NotFoundError, ValidationError, ConflictError, BadRequestError, InsufficientInventoryError, ForbiddenError, BusinessRuleError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { assertLineSanitationClear } from "../../shared/utils/foodSafetyGates.js";
 import { verifySignature } from "../../shared/services/signature.service.js";
-import { normalizeUom } from "../../shared/utils/unitConverter.js";
+import { normalizeUom, convertQuantity } from "../../shared/utils/unitConverter.js";
 
 const ORDER_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
   PLANNED: ["RELEASED", "CANCELLED"],
@@ -365,6 +365,10 @@ export class ProductionService {
           pl.name as "line",
           po.order_type as "orderType",
           po.bom_id as "bomId",
+          po.bom_snapshot as "bomSnapshot",
+          po.sop_document_id as "sopDocumentId",
+          po.sop_version as "sopVersion",
+          po.shift_id as "shiftId",
           po.recipe_id as "recipeId",
           po.routing_id as "routingId",
           po.recipe,
@@ -443,6 +447,10 @@ export class ProductionService {
           pl.name as "line",
           po.order_type as "orderType",
           po.bom_id as "bomId",
+          po.bom_snapshot as "bomSnapshot",
+          po.sop_document_id as "sopDocumentId",
+          po.sop_version as "sopVersion",
+          po.shift_id as "shiftId",
           po.recipe_id as "recipeId",
           po.routing_id as "routingId",
           po.recipe,
@@ -799,31 +807,109 @@ export class ProductionService {
         throw new ValidationError("planned_end must be greater than planned_start");
       }
 
-      // 12. Creator, Status, Priority
+      // 12. Creator, Status, Priority, Immutable BOM Snapshot (R06), SOP Revision Binding (R07), Shift Assignment (R20)
       const createdBy = input.createdBy || input.created_by || userId || null;
       const status = input.status || "PLANNED";
       const priority = input.priority || "NORMAL";
       const notes = input.notes || null;
+      const shiftId = isValidUuid(input.shiftId || input.shift_id) ? String(input.shiftId || input.shift_id) : null;
 
-      // 13. Insert order into PostgreSQL with parent_production_order_id, aps_schedule_id, bom_id, recipe_id, routing_id, routing_code, recipe, bom
+      // R06: Capture immutable BOM snapshot at order creation so future BOM revisions never mutate historical orders
+      let bomSnapshot: any = null;
+      if (finalBomId && isValidUuid(finalBomId)) {
+        const bomMetaRes = await client.query(
+          `SELECT id, bom_number, name, version, batch_size, batch_uom, yield_percent, approval_status
+             FROM public.boms WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+          [finalBomId, tenantId]
+        );
+        if (bomMetaRes.rows[0]) {
+          const bMeta = bomMetaRes.rows[0];
+          const bItemsRes = await client.query(
+            `SELECT bi.component_sku_id, s.sku_code, s.name AS component_name, bi.quantity, bi.uom, bi.scrap_percentage, bi.sequence
+               FROM public.bom_items bi
+               LEFT JOIN public.skus s ON s.id = bi.component_sku_id
+              WHERE bi.bom_id = $1::uuid
+              ORDER BY bi.sequence ASC`,
+            [finalBomId]
+          );
+          bomSnapshot = {
+            bomId: bMeta.id,
+            bomNumber: bMeta.bom_number,
+            name: bMeta.name,
+            version: bMeta.version || "v1.0",
+            batchSize: Number(bMeta.batch_size || 1),
+            batchUom: bMeta.batch_uom || uom,
+            yieldPercent: Number(bMeta.yield_percent || 100),
+            approvalStatus: bMeta.approval_status || "Draft",
+            capturedAt: new Date().toISOString(),
+            items: bItemsRes.rows.map((it: any) => {
+              const rawQty = Number(it.quantity || 0);
+              const rawUom = it.uom || "KG";
+              const kgQty = convertQuantity(rawQty, rawUom, "KG");
+              return {
+                componentSkuId: it.component_sku_id,
+                skuCode: it.sku_code,
+                componentName: it.component_name,
+                quantity: rawQty,
+                uom: rawUom,
+                quantityKg: kgQty.compatible ? Number(kgQty.convertedQuantity.toFixed(6)) : null,
+                scrapPercentage: Number(it.scrap_percentage || 0),
+                sequence: it.sequence,
+              };
+            }),
+          };
+        }
+      }
+
+      // R07: Pin effective PUBLISHED SOP document revision onto this production order
+      let sopDocumentId: string | null = null;
+      let sopVersion: string | null = null;
+      const requestedSopId = input.sopDocumentId || input.sop_document_id;
+      const requestedSopCode = input.sopCode || input.sop_code;
+      if (requestedSopId && isValidUuid(requestedSopId)) {
+        const docRes = await client.query(
+          `SELECT id, version, status FROM public.documents WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+          [requestedSopId, tenantId]
+        );
+        if (docRes.rows[0]) {
+          sopDocumentId = docRes.rows[0].id;
+          sopVersion = docRes.rows[0].version;
+        }
+      } else if (requestedSopCode) {
+        const docRes = await client.query(
+          `SELECT id, version FROM public.documents
+            WHERE tenant_id = $1::uuid AND LOWER(doc_code) = LOWER($2) AND UPPER(status) = 'PUBLISHED'
+            ORDER BY revision_number DESC LIMIT 1`,
+          [tenantId, String(requestedSopCode).trim()]
+        );
+        if (docRes.rows[0]) {
+          sopDocumentId = docRes.rows[0].id;
+          sopVersion = docRes.rows[0].version;
+        }
+      }
+
+      // 13. Insert order into PostgreSQL with immutable bom_snapshot, sop_document_id, sop_version, and shift_id
       const insertRes = await client.query(`
         INSERT INTO public.production_orders (
           tenant_id, company_id, plant_id, parent_production_order_id, aps_schedule_id, order_number, sku_id,
-          bom_id, recipe_id, routing_id, recipe, bom, routing_code, line_id,
+          bom_id, bom_snapshot, sop_document_id, sop_version, shift_id,
+          recipe_id, routing_id, recipe, bom, routing_code, line_id,
           order_type, uom, target_quantity, produced_quantity, scrap_quantity,
           status, priority, planned_start, planned_end, created_by, notes,
           created_at, updated_at
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
-          $8, $9, $10, $11, $12, $13, $14,
-          $15, $16, $17, '0.00', '0.00',
-          $18, $19, $20, $21, $22, $23,
+          $8, $9::jsonb, $10, $11, $12,
+          $13, $14, $15, $16, $17, $18,
+          $19, $20, $21, '0.00', '0.00',
+          $22, $23, $24, $25, $26, $27,
           NOW(), NOW()
         )
         RETURNING id;
       `, [
         tenantId, companyId, resolvedPlantId, resolvedParentId, resolvedApsScheduleId, orderNumber, skuId,
-        finalBomId, finalRecipeId, finalRoutingId, finalRecipe, finalBom, finalRoutingCode, lineId,
+        finalBomId, bomSnapshot ? JSON.stringify(bomSnapshot) : null, sopDocumentId, sopVersion, shiftId,
+        finalRecipeId, finalRoutingId, finalRecipe, finalBom, finalRoutingCode, lineId,
         orderType, uom, String(qty),
         status, priority, plannedStart.toISOString(), plannedEnd.toISOString(), createdBy, notes
       ]);

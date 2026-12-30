@@ -8,6 +8,9 @@ export const machineTelemetry = pgTable("machine_telemetry", {
   plantId: varchar("plant_id", { length: 100 }).default("PLT-01").notNull(),
   assetId: varchar("asset_id", { length: 100 }).notNull(),
   assetCode: varchar("asset_code", { length: 100 }).notNull(),
+  eventId: varchar("event_id", { length: 120 }),
+  sequenceNumber: integer("sequence_number"),
+  unit: varchar("unit", { length: 40 }),
   timestamp: timestamp("timestamp", { withTimezone: true }).defaultNow().notNull(),
   status: varchar("status", { length: 50 }).default("RUNNING").notNull(), // "RUNNING", "STOPPED", "IDLE", "MAINTENANCE"
   productionCount: integer("production_count").default(0).notNull(),
