@@ -22,6 +22,7 @@ import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { StatCard } from "../../components/common/StatCard";
+import { Modal } from "../../components/common/Modal";
 import { useCI } from "../../context/CIContext";
 import { useApp } from "../../context/AppContext";
 import ciService from "../../services/ciService";
@@ -45,12 +46,13 @@ export function VerifiedSolutions() {
 
   const [searchTerm, setSearchTerm] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [formErrors, setFormErrors] = useState({});
 
   const defaultAsset = availableAssets[0] || { id: "", name: "" };
 
-  const [newSolution, setNewSolution] = useState({
-    assetId: defaultAsset.id,
-    assetName: defaultAsset.name,
+  const makeEmptySolution = () => ({
+    assetId: availableAssets[0]?.id || "",
+    assetName: availableAssets[0]?.name || "",
     failureMode: "",
     symptom: "",
     rootCause: "",
@@ -59,28 +61,42 @@ export function VerifiedSolutions() {
     sourceRcaId: investigations[0]?.id || ""
   });
 
+  const [newSolution, setNewSolution] = useState(makeEmptySolution);
+
+  const closeAddModal = () => {
+    setIsModalOpen(false);
+    setNewSolution(makeEmptySolution());
+    setFormErrors({});
+  };
+
   const handleAddSubmit = async (e) => {
     e.preventDefault();
-    if (!newSolution.failureMode.trim() || !newSolution.solutionSteps.trim()) {
-      addToast("Please provide failure mode and solution steps.", "warning");
+    const errs = {};
+    if (!newSolution.failureMode.trim()) errs.failureMode = "Failure mode is required.";
+    if (!newSolution.symptom.trim()) errs.symptom = "Observed symptom is required.";
+    if (!newSolution.rootCause.trim()) errs.rootCause = "Validated root cause is required.";
+    if (!newSolution.solutionSteps.trim()) errs.solutionSteps = "Solution steps are required.";
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      addToast("Please fill in all required fields.", "warning");
       return;
     }
+    setFormErrors({});
 
-    await createVerifiedSolution({
-      ...newSolution,
-      verifiedBy: currentUser?.name || currentUser?.email || "Quality Engineering"
-    });
-    setNewSolution({
-      assetId: availableAssets[0]?.id || "",
-      assetName: availableAssets[0]?.name || "",
-      failureMode: "",
-      symptom: "",
-      rootCause: "",
-      solutionSteps: "",
-      partsUsed: "",
-      sourceRcaId: investigations[0]?.id || ""
-    });
-    setIsModalOpen(false);
+    try {
+      await createVerifiedSolution({
+        ...newSolution,
+        failureMode: newSolution.failureMode.trim(),
+        symptom: newSolution.symptom.trim(),
+        rootCause: newSolution.rootCause.trim(),
+        solutionSteps: newSolution.solutionSteps.trim(),
+        partsUsed: newSolution.partsUsed.trim(),
+        verifiedBy: currentUser?.name || currentUser?.email || "Quality Engineering"
+      });
+      closeAddModal();
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to publish verified solution.", "error");
+    }
   };
 
   const handleExportCSV = () => {
@@ -319,144 +335,184 @@ export function VerifiedSolutions() {
       </Card>
 
       {/* PUBLISH SOLUTION MODAL */}
-      {isModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIsModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: "560px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <FileCheck size={18} color="#C89547" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
-                  Publish Verified Solution
-                </h2>
-              </div>
-              <button onClick={() => setIsModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
-              </button>
+      <Modal
+        isOpen={isModalOpen}
+        onClose={closeAddModal}
+        title="Publish Verified Solution"
+        maxWidth="560px"
+      >
+        <form noValidate onSubmit={handleAddSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="ci-vs-asset" className="form-label">Target Asset</label>
+              <select
+                id="ci-vs-asset"
+                value={newSolution.assetId}
+                onChange={(e) => {
+                  const sel = availableAssets.find((a) => a.id === e.target.value);
+                  setNewSolution({
+                    ...newSolution,
+                    assetId: e.target.value,
+                    assetName: sel?.name || e.target.value
+                  });
+                }}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                {availableAssets.length > 0 ? (
+                  availableAssets.map((ast) => (
+                    <option key={ast.id} value={ast.id}>
+                      {ast.id} — {ast.name}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">Select Machine</option>
+                )}
+              </select>
             </div>
 
-            <form onSubmit={handleAddSubmit} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label">Target Asset</label>
-                  <select
-                    value={newSolution.assetId}
-                    onChange={(e) => {
-                      const sel = availableAssets.find((a) => a.id === e.target.value);
-                      setNewSolution({
-                        ...newSolution,
-                        assetId: e.target.value,
-                        assetName: sel?.name || e.target.value
-                      });
-                    }}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    {availableAssets.length > 0 ? (
-                      availableAssets.map((ast) => (
-                        <option key={ast.id} value={ast.id}>
-                          {ast.id} — {ast.name}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="">Select Machine</option>
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label">Source RCA Investigation</label>
-                  <select
-                    value={newSolution.sourceRcaId}
-                    onChange={(e) => setNewSolution({ ...newSolution, sourceRcaId: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="">Direct Verification</option>
-                    {investigations.map((inv) => (
-                      <option key={inv.id} value={inv.id}>{inv.id} — {inv.title.substring(0, 20)}...</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="form-label">Failure Mode *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Pneumatic Actuator Slow Divert on Temperature Plunge"
-                  value={newSolution.failureMode}
-                  onChange={(e) => setNewSolution({ ...newSolution, failureMode: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label">Observed Symptom</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Divert valve chatter, CCP warning"
-                    value={newSolution.symptom}
-                    onChange={(e) => setNewSolution({ ...newSolution, symptom: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-
-                <div>
-                  <label className="form-label">Validated Root Cause</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Particulate fouling in pilot regulator"
-                    value={newSolution.rootCause}
-                    onChange={(e) => setNewSolution({ ...newSolution, rootCause: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="form-label">Standardized Solution Steps *</label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="1. Isolate air line. 2. Clean regulator screen in ultrasonic bath. 3. Replace pilot seal ring..."
-                  value={newSolution.solutionSteps}
-                  onChange={(e) => setNewSolution({ ...newSolution, solutionSteps: e.target.value })}
-                  className="form-textarea"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div>
-                <label className="form-label">Parts / Consumables Used</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Pneumatic Seal Kit SKU-SP-4402, Loctite 243"
-                  value={newSolution.partsUsed}
-                  onChange={(e) => setNewSolution({ ...newSolution, partsUsed: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-                <Button variant="secondary" onClick={() => setIsModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit">
-                  Publish to Knowledge Base
-                </Button>
-              </div>
-            </form>
+            <div>
+              <label htmlFor="ci-vs-rca" className="form-label">Source RCA Investigation</label>
+              <select
+                id="ci-vs-rca"
+                value={newSolution.sourceRcaId}
+                onChange={(e) => setNewSolution({ ...newSolution, sourceRcaId: e.target.value })}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                <option value="">Direct Verification</option>
+                {investigations.map((inv) => (
+                  <option key={inv.id} value={inv.id}>{inv.id} — {inv.title.substring(0, 20)}...</option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="ci-vs-mode" className="form-label">Failure Mode *</label>
+            <input
+              id="ci-vs-mode"
+              type="text"
+              required
+              aria-required="true"
+              aria-invalid={Boolean(formErrors.failureMode)}
+              aria-describedby={formErrors.failureMode ? "ci-vs-mode-err" : undefined}
+              placeholder="e.g. Pneumatic Actuator Slow Divert on Temperature Plunge"
+              value={newSolution.failureMode}
+              onChange={(e) => {
+                setNewSolution({ ...newSolution, failureMode: e.target.value });
+                if (formErrors.failureMode) setFormErrors((prev) => ({ ...prev, failureMode: "" }));
+              }}
+              className="form-input"
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+            {formErrors.failureMode && (
+              <div id="ci-vs-mode-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {formErrors.failureMode}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="ci-vs-symptom" className="form-label">Observed Symptom *</label>
+              <input
+                id="ci-vs-symptom"
+                type="text"
+                required
+                aria-required="true"
+                aria-invalid={Boolean(formErrors.symptom)}
+                aria-describedby={formErrors.symptom ? "ci-vs-symptom-err" : undefined}
+                placeholder="e.g. Divert valve chatter, CCP warning"
+                value={newSolution.symptom}
+                onChange={(e) => {
+                  setNewSolution({ ...newSolution, symptom: e.target.value });
+                  if (formErrors.symptom) setFormErrors((prev) => ({ ...prev, symptom: "" }));
+                }}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+              {formErrors.symptom && (
+                <div id="ci-vs-symptom-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                  {formErrors.symptom}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="ci-vs-root" className="form-label">Validated Root Cause *</label>
+              <input
+                id="ci-vs-root"
+                type="text"
+                required
+                aria-required="true"
+                aria-invalid={Boolean(formErrors.rootCause)}
+                aria-describedby={formErrors.rootCause ? "ci-vs-root-err" : undefined}
+                placeholder="e.g. Particulate fouling in pilot regulator"
+                value={newSolution.rootCause}
+                onChange={(e) => {
+                  setNewSolution({ ...newSolution, rootCause: e.target.value });
+                  if (formErrors.rootCause) setFormErrors((prev) => ({ ...prev, rootCause: "" }));
+                }}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+              {formErrors.rootCause && (
+                <div id="ci-vs-root-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                  {formErrors.rootCause}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="ci-vs-steps" className="form-label">Standardized Solution Steps *</label>
+            <textarea
+              id="ci-vs-steps"
+              rows={3}
+              required
+              aria-required="true"
+              aria-invalid={Boolean(formErrors.solutionSteps)}
+              aria-describedby={formErrors.solutionSteps ? "ci-vs-steps-err" : undefined}
+              placeholder="1. Isolate air line. 2. Clean regulator screen in ultrasonic bath. 3. Replace pilot seal ring..."
+              value={newSolution.solutionSteps}
+              onChange={(e) => {
+                setNewSolution({ ...newSolution, solutionSteps: e.target.value });
+                if (formErrors.solutionSteps) setFormErrors((prev) => ({ ...prev, solutionSteps: "" }));
+              }}
+              className="form-textarea"
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+            {formErrors.solutionSteps && (
+              <div id="ci-vs-steps-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {formErrors.solutionSteps}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="ci-vs-parts" className="form-label">Parts / Consumables Used</label>
+            <input
+              id="ci-vs-parts"
+              type="text"
+              placeholder="e.g. Pneumatic Seal Kit SKU-SP-4402, Loctite 243"
+              value={newSolution.partsUsed}
+              onChange={(e) => setNewSolution({ ...newSolution, partsUsed: e.target.value })}
+              className="form-input"
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
+            <Button variant="secondary" type="button" onClick={closeAddModal}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit">
+              Publish to Knowledge Base
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

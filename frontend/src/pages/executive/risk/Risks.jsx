@@ -119,12 +119,12 @@ export function Risks() {
 
   const handleAdd = async (e) => {
     e.preventDefault();
-    if (!newTitle) return;
+    if (!newTitle.trim()) return;
 
     try {
       setSubmitting(true);
       const res = await executiveService.addRisk({
-        title: newTitle,
+        title: newTitle.trim(),
         prob: newProb,
         impact: newImpact,
         owner: "Executive Committee"

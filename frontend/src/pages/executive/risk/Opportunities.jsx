@@ -60,7 +60,7 @@ export function Opportunities() {
     setSelectedOpp(opp);
     setAuthForm({
       officer: signedInName,
-      approvedCapex: opp.costToImplement ? opp.costToImplement.replace(/[^0-9.]/g, "") : "",
+      approvedCapex: opp.costToImplement != null ? String(opp.costToImplement).replace(/[^0-9.]/g, "") : "",
       targetQuarter: "Q4 2026",
       priority: "High ROI Fast-Track",
       directives: `Approved for execution. Allocate initial CAPEX funding and coordinate with plant maintenance engineering.`

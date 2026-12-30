@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { usePlanning } from "../../../context/PlanningContext";
 import { useMasterData } from "../../../context/MasterDataContext";
 import { useApp } from "../../../context/AppContext";
+import { usePlantShifts } from "../../../hooks/usePlantShifts";
 import planningService from "../../../services/planningService";
 import { Card } from "../../../components/common/Card";
 import { Button } from "../../../components/common/Button";
@@ -31,6 +32,7 @@ import {
 export function APSScheduler() {
   const { schedules = [], addScheduleEntry, rescheduleOrder, calculateChangeover } = usePlanning();
   const { skus = [], lines = [] } = useMasterData();
+  const { shifts: plantShifts = [], shiftsLoaded } = usePlantShifts();
   const { addToast } = useApp();
 
   const [viewMode, setViewMode] = useState("timeline"); // 'timeline' | 'table'
@@ -347,12 +349,23 @@ export function APSScheduler() {
           {/* Timeline Grid */}
           <div style={{ minWidth: "900px", border: "1px solid var(--border-subtle)", borderRadius: "10px", overflow: "hidden" }}>
             {/* Shifts Header */}
-            <div style={{ display: "grid", gridTemplateColumns: "220px repeat(3, 1fr)", backgroundColor: "var(--bg-card-subtle)", borderBottom: "1px solid var(--border-subtle)", padding: "10px 14px", fontSize: "12px", fontWeight: 800, color: "var(--text-primary)" }}>
-              <div>Work Center / Line</div>
-              <div style={{ textAlign: "center", borderLeft: "1px solid var(--border-subtle)" }}>Shift A (06:00 - 14:30)</div>
-              <div style={{ textAlign: "center", borderLeft: "1px solid var(--border-subtle)" }}>Shift B (14:30 - 23:00)</div>
-              <div style={{ textAlign: "center", borderLeft: "1px solid var(--border-subtle)" }}>Shift C (23:00 - 06:00)</div>
-            </div>
+            {plantShifts.length > 0 ? (
+              <div style={{ display: "grid", gridTemplateColumns: `220px repeat(${plantShifts.length}, 1fr)`, backgroundColor: "var(--bg-card-subtle)", borderBottom: "1px solid var(--border-subtle)", padding: "10px 14px", fontSize: "12px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <div>Work Center / Line</div>
+                {plantShifts.map((s) => (
+                  <div key={s.id || s.name} style={{ textAlign: "center", borderLeft: "1px solid var(--border-subtle)" }}>
+                    {s.label}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", backgroundColor: "var(--bg-card-subtle)", borderBottom: "1px solid var(--border-subtle)", padding: "10px 14px", fontSize: "12px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <div>Work Center / Line</div>
+                <div style={{ textAlign: "center", borderLeft: "1px solid var(--border-subtle)", color: "var(--text-muted)", fontWeight: 600 }}>
+                  {shiftsLoaded ? "No shifts configured - add them in Admin > Shifts" : "Loading shifts..."}
+                </div>
+              </div>
+            )}
 
             {/* Line Tracks */}
             {availableLines.map((line) => {

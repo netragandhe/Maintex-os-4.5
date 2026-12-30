@@ -27,10 +27,14 @@ import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 
 import dashboardService from "../../services/dashboardService";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function Staffing() {
   const { addToast } = useApp();
   const { lines: masterLines = [] } = useMasterData();
+  const { shifts: plantShifts = [], shiftsLoaded } = usePlantShifts();
+  const exportPrefix = String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_");
 
   const [shifts, setShifts] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -271,7 +275,7 @@ export function Staffing() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Shift_Schedules_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${exportPrefix}_Shift_Schedules_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Shift schedule roster exported to CSV.", "info");
   };
@@ -743,10 +747,23 @@ export function Staffing() {
                 value={newShift.shiftTiming}
                 onChange={(e) => setNewShift({ ...newShift, shiftTiming: e.target.value })}
                 className="input-field"
+                disabled={shiftsLoaded && plantShifts.length === 0}
               >
-                <option value="06:00 - 14:30">06:00 - 14:30 (Day)</option>
-                <option value="14:30 - 22:30">14:30 - 22:30 (Evening)</option>
-                <option value="22:30 - 06:30">22:30 - 06:30 (Night)</option>
+                {plantShifts.length === 0 ? (
+                  <option value="">No shifts configured - add them in Admin &gt; Shifts</option>
+                ) : (
+                  <>
+                    <option value="">Select configured shift timing</option>
+                    {plantShifts.map((ps) => {
+                      const timing = ps.startTime && ps.endTime ? `${ps.startTime} - ${ps.endTime}` : ps.label;
+                      return (
+                        <option key={ps.id || ps.name} value={timing}>
+                          {ps.label}
+                        </option>
+                      );
+                    })}
+                  </>
+                )}
               </select>
             </div>
 

@@ -6,6 +6,7 @@ import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
 import { StatCard } from "../../components/common/StatCard";
+import { Modal } from "../../components/common/Modal";
 import { productionService } from "../../services/productionService";
 import { masterDataService } from "../../services/masterDataService";
 import planningService from "../../services/planningService";
@@ -40,12 +41,15 @@ export function ProductionOrders() {
   const [activeTab, setActiveTab] = useState("PACKAGING"); // PACKAGING | PROCESSING | LINKAGE
   const [orders, setOrders] = useState(ctxOrders || []);
   const [processingBatches, setProcessingBatches] = useState([]);
+  const [countMeta, setCountMeta] = useState(null);
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [selectedBatchForLink, setSelectedBatchForLink] = useState(null);
   const [targetPackagingOrderId, setTargetPackagingOrderId] = useState("");
+  const [orderErrors, setOrderErrors] = useState({});
+  const [batchErrors, setBatchErrors] = useState({});
 
-  const [batchFormData, setBatchFormData] = useState({
+  const emptyBatchForm = () => ({
     batchNumber: "",
     productionOrderId: "",
     skuId: "",
@@ -54,6 +58,20 @@ export function ProductionOrders() {
     uom: "",
     recipeVersion: "v1.0"
   });
+
+  const [batchFormData, setBatchFormData] = useState(emptyBatchForm);
+
+  const closeBatchModal = () => {
+    setIsBatchModalOpen(false);
+    setBatchFormData(emptyBatchForm());
+    setBatchErrors({});
+  };
+
+  const closeLinkModal = () => {
+    setIsLinkModalOpen(false);
+    setSelectedBatchForLink(null);
+    setTargetPackagingOrderId("");
+  };
 
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -112,9 +130,25 @@ export function ProductionOrders() {
     lineId: "",
     targetQuantity: "",
     plannedStartDate: new Date().toISOString().substring(0, 10),
+    plannedEndDate: new Date().toISOString().substring(0, 10),
     priority: "NORMAL",
     status: "SCHEDULED"
   });
+
+  const closeOrderModal = () => {
+    setIsModalOpen(false);
+    setOrderErrors({});
+    setFormData({
+      orderNumber: "",
+      skuId: "",
+      lineId: "",
+      targetQuantity: "",
+      plannedStartDate: new Date().toISOString().substring(0, 10),
+      plannedEndDate: new Date().toISOString().substring(0, 10),
+      priority: "NORMAL",
+      status: "SCHEDULED"
+    });
+  };
 
   // Fetch production orders from backend API (strictly tenant-scoped; clear when empty)
   const fetchOrders = useCallback(async () => {
@@ -143,16 +177,31 @@ export function ProductionOrders() {
     }
   }, []);
 
+  const fetchCountMeta = useCallback(async () => {
+    try {
+      const res = await planningService.getDashboardSummary();
+      const payload = res?.data || res;
+      if (payload?.countMeta?.productionOrders) {
+        setCountMeta(payload.countMeta.productionOrders);
+      }
+    } catch {
+      // Optional metadata banner; orders table remains authoritative
+    }
+  }, []);
+
   useEffect(() => {
     fetchOrders();
     fetchProcessingBatches();
+    fetchCountMeta();
     const interval = setInterval(() => {
       fetchOrders();
       fetchProcessingBatches();
+      fetchCountMeta();
     }, 4000);
     const handleFocus = () => {
       fetchOrders();
       fetchProcessingBatches();
+      fetchCountMeta();
     };
     window.addEventListener("focus", handleFocus);
     return () => {
@@ -175,14 +224,32 @@ export function ProductionOrders() {
 
   const handleCreateBatch = async (e) => {
     e.preventDefault();
+    const errs = {};
     if (!batchFormData.productionOrderId) {
-      addToast("Please select a Production Order for this batch.", "warning");
+      errs.productionOrderId = "Please select a linked production order.";
+    }
+    if (!String(batchFormData.batchNumber || "").trim()) {
+      errs.batchNumber = "Batch number is required.";
+    }
+    const vol = Number(batchFormData.targetVolume);
+    if (!batchFormData.targetVolume || !Number.isFinite(vol) || vol <= 0) {
+      errs.targetVolume = "Target batch quantity must be greater than 0.";
+    }
+    if (Object.keys(errs).length > 0) {
+      setBatchErrors(errs);
+      addToast("Please fix the highlighted batch fields.", "warning");
       return;
     }
+    setBatchErrors({});
     try {
-      const res = await planningService.createProcessingBatch(batchFormData);
+      const res = await planningService.createProcessingBatch({
+        ...batchFormData,
+        batchNumber: String(batchFormData.batchNumber).trim(),
+        tankNumber: String(batchFormData.tankNumber || "").trim(),
+        targetVolume: vol
+      });
       addToast(res?.message || "Processing Batch created successfully in PostgreSQL DB!", "success");
-      setIsBatchModalOpen(false);
+      closeBatchModal();
       await fetchProcessingBatches();
     } catch (err) {
       addToast(extractApiError(err, "Failed to create processing batch."), "error");
@@ -198,7 +265,7 @@ export function ProductionOrders() {
     try {
       const res = await planningService.linkProcessingBatch(selectedBatchForLink.id, targetPackagingOrderId);
       addToast(res?.message || "Batch successfully linked to Packaging Order!", "success");
-      setIsLinkModalOpen(false);
+      closeLinkModal();
       await fetchProcessingBatches();
       await fetchOrders();
     } catch (err) {
@@ -291,12 +358,15 @@ export function ProductionOrders() {
     const currentLines = dbLines.length > 0 ? dbLines : availableLines;
     const firstSkuVal = currentSkus[0]?.id || currentSkus[0]?.skuId || "";
     const firstLineVal = currentLines[0]?.id || currentLines[0]?.lineId || "";
+    const todayStr = new Date().toISOString().substring(0, 10);
+    setOrderErrors({});
     setFormData({
       orderNumber: "",
       skuId: firstSkuVal,
       lineId: firstLineVal,
       targetQuantity: "",
-      plannedStartDate: new Date().toISOString().substring(0, 10),
+      plannedStartDate: todayStr,
+      plannedEndDate: todayStr,
       priority: "NORMAL",
       status: "SCHEDULED"
     });
@@ -305,11 +375,25 @@ export function ProductionOrders() {
 
   const handleCreateOrder = async (e) => {
     e.preventDefault();
+    const errs = {};
+    const qtyNum = Number(formData.targetQuantity);
+    const uomStr = String(selectedSku?.uom || "Units").toLowerCase();
+    const requiresWhole = /\b(pack|packs|unit|units|case|cases|ea|each|box|boxes|tray|trays|pouch|pouches)\b/.test(uomStr);
 
-    if (!formData.targetQuantity || Number(formData.targetQuantity) <= 0) {
-      addToast("Target Quantity must be greater than 0.", "warning");
+    if (!formData.targetQuantity || !Number.isFinite(qtyNum) || qtyNum <= 0) {
+      errs.targetQuantity = "Target quantity must be greater than 0.";
+    } else if (requiresWhole && !Number.isInteger(qtyNum)) {
+      errs.targetQuantity = `Quantity must be a whole number for ${selectedSku?.uom || "units"}.`;
+    }
+    if (formData.plannedEndDate && formData.plannedStartDate && formData.plannedEndDate < formData.plannedStartDate) {
+      errs.plannedEndDate = "Planned end date must be on or after the start date.";
+    }
+    if (Object.keys(errs).length > 0) {
+      setOrderErrors(errs);
+      addToast("Please correct the highlighted order fields.", "warning");
       return;
     }
+    setOrderErrors({});
 
     setIsSubmitting(true);
 
@@ -319,62 +403,51 @@ export function ProductionOrders() {
       lineId: formData.lineId || selectedLine?.id || selectedLine?.lineId,
       orderType: activeTab === "PROCESSING" ? "PROCESSING" : "PACKAGING",
       uom: selectedSku?.uom || "Units",
-      quantity: Number(formData.targetQuantity),
-      targetQuantity: Number(formData.targetQuantity),
+      quantity: qtyNum,
+      targetQuantity: qtyNum,
       plannedStart: `${formData.plannedStartDate}T06:00:00Z`,
-      plannedEnd: `${formData.plannedStartDate}T18:00:00Z`,
+      plannedEnd: `${formData.plannedEndDate || formData.plannedStartDate}T18:00:00Z`,
       priority: formData.priority || "NORMAL"
-    };
-
-    const newPO = {
-      id: `PO-${Date.now()}`,
-      orderNumber: payload.orderNumber,
-      productCode: selectedSku?.skuCode || selectedSku?.code || selectedSku?.skuId || "SKU-PROD",
-      productName: selectedSku?.name || selectedSku?.productName || "Finished Goods",
-      producedQuantity: 0,
-      targetQuantity: payload.targetQuantity,
-      unit: selectedSku?.uom || "—",
-      status: formData.status || "SCHEDULED",
-      line: selectedLine?.name || selectedLine?.lineName || "—",
-      plant: selectedLine?.plantName || "—",
-      startTime: `${formData.plannedStartDate} 06:00`,
-      estimatedEndTime: `${formData.plannedStartDate} 18:00`,
-      skuId: payload.skuId,
-      lineId: payload.lineId
     };
 
     try {
       const created = await productionService.createOrder(payload);
-      const finalPO = created?.order || created || newPO;
-      setOrders((prev) => [finalPO, ...prev]);
-      if (setCtxOrders) setCtxOrders((prev) => [finalPO, ...(prev || [])]);
+      const finalPO = created?.order || created;
+      if (finalPO) {
+        setOrders((prev) => [finalPO, ...prev]);
+        if (setCtxOrders) setCtxOrders((prev) => [finalPO, ...(prev || [])]);
+      }
       addToast(
-        `Production Order ${payload.orderNumber} successfully created and released to MES! (API Connected)`,
+        `Production Order ${finalPO?.orderNumber || payload.orderNumber || ""} successfully created and released to MES! (API Connected)`,
         "success"
       );
+      closeOrderModal();
       await fetchOrders();
+      await fetchCountMeta();
     } catch (err) {
-      // Never show a locally-invented order as saved: the record only exists if the API stored it.
+      // Never show a locally-invented order as saved; keep the user's input on failure.
       const reason = err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || "Unknown error";
-      addToast(`Production Order ${newPO.orderNumber} was NOT saved: ${reason}`, "error");
+      addToast(`Production Order was NOT saved: ${reason}`, "error");
     } finally {
       setIsSubmitting(false);
-      setIsModalOpen(false);
     }
   };
 
   // Export CSV handler
   const handleExportCSV = () => {
     addToast("Exporting Production Orders to CSV...", "info");
-    let csv = "Order Number,Product Name,Product Code,Line,Target Quantity,Produced Quantity,Progress %,Planned Start,Status\n";
+    const stagePeriodNote = countMeta
+      ? `# Stage: ${countMeta.stage || "All"} | Period: ${countMeta.period || "All"} | Exported Rows: ${filteredOrders.length}\n`
+      : `# Exported Rows: ${filteredOrders.length}\n`;
+    let csv = stagePeriodNote + "Order Number,Product Name,Product Code,Line,Target Quantity,Produced Quantity,Progress %,Planned Start,Status\n";
     filteredOrders.forEach((po) => {
       const target = Number(po.targetQuantity) || 1;
       const produced = Number(po.producedQuantity) || 0;
       const pct = Math.min(100, Math.round((produced / target) * 100));
       const pName = typeof po.productName === "string" ? po.productName : po.sku?.name || "Product";
       const pCode = typeof po.productCode === "string" ? po.productCode : po.sku?.skuCode || "SKU";
-      const pLine = typeof po.line === "object" ? po.line?.name || "Line 1" : po.line || "Line 1";
-      const start = po.startTime ? String(po.startTime).substring(0, 10) : po.plannedStart ? String(po.plannedStart).substring(0, 10) : "2026-08-31";
+      const pLine = typeof po.line === "object" ? po.line?.name || "Not mapped" : po.line || "Not mapped";
+      const start = po.startTime ? String(po.startTime).substring(0, 10) : po.plannedStart ? String(po.plannedStart).substring(0, 10) : "";
       csv += `"${po.orderNumber || po.id}","${pName}","${pCode}","${pLine}",${po.targetQuantity || 0},${produced},${pct}%,"${start}","${po.status || "SCHEDULED"}"\n`;
     });
 
@@ -384,7 +457,7 @@ export function ProductionOrders() {
     a.href = url;
     a.download = `Production_Orders_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
-    addToast("Production Orders CSV downloaded successfully!", "success");
+    addToast(`Exported ${filteredOrders.length} production order(s) to CSV.`, "success");
   };
 
   return (
@@ -396,7 +469,12 @@ export function ProductionOrders() {
             <h1 style={{ fontSize: "clamp(18px, 4vw, 24px)", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.3px", lineHeight: 1.2 }}>
               Supply Planning Production Orders
             </h1>
-            <Badge variant="amber">{totalOrders} TOTAL ORDERS</Badge>
+            <Badge variant="amber">{filteredOrders.length} SHOWN / {totalOrders} TOTAL</Badge>
+            {countMeta && (
+              <Badge variant="neutral">
+                {countMeta.stage || "Production Orders"} • {countMeta.period || "All"}
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -840,83 +918,129 @@ export function ProductionOrders() {
       </Card>
 
       {/* CREATE PROCESSING BATCH MODAL */}
-      {isBatchModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIsBatchModalOpen(false)} style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(38, 22, 3, 0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "16px" }}>
-          <div className="modal-content" style={{ backgroundColor: "#FFFFFF", borderRadius: "14px", width: "100%", maxWidth: "500px", padding: "24px" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
-              <h3 style={{ fontSize: "18px", fontWeight: 800, margin: 0 }}>Create Bulk Processing Batch</h3>
-              <button onClick={() => setIsBatchModalOpen(false)} style={{ border: "none", background: "none", cursor: "pointer" }}><X size={20} /></button>
-            </div>
-            <form onSubmit={handleCreateBatch} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Linked Production Order *</label>
-                <select
-                  className="form-select"
-                  value={batchFormData.productionOrderId}
-                  onChange={(e) => {
-                    const po = orders.find((o) => String(o.id) === String(e.target.value));
-                    setBatchFormData({
-                      ...batchFormData,
-                      productionOrderId: e.target.value,
-                      skuId: po?.skuId || batchFormData.skuId,
-                      uom: po?.uom || batchFormData.uom,
-                      targetVolume: batchFormData.targetVolume || (po?.targetQuantity ? Number(po.targetQuantity) : ""),
-                    });
-                  }}
-                  required
-                >
-                  <option value="">
-                    {orders.length > 0 ? "-- Select Production Order --" : "-- No Production Orders Available --"}
-                  </option>
-                  {orders.map((po) => (
-                    <option key={po.id} value={po.id}>
-                      {po.orderNumber} ({po.skuCode || po.productName || "SKU"} · {po.status})
-                    </option>
-                  ))}
-                </select>
+      <Modal
+        isOpen={isBatchModalOpen}
+        onClose={closeBatchModal}
+        title="Create Bulk Processing Batch"
+        maxWidth="500px"
+      >
+        <form noValidate onSubmit={handleCreateBatch} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div>
+            <label htmlFor="po-batch-order" className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Linked Production Order *</label>
+            <select
+              id="po-batch-order"
+              className="form-select"
+              value={batchFormData.productionOrderId}
+              onChange={(e) => {
+                const po = orders.find((o) => String(o.id) === String(e.target.value));
+                setBatchFormData({
+                  ...batchFormData,
+                  productionOrderId: e.target.value,
+                  skuId: po?.skuId || batchFormData.skuId,
+                  uom: po?.uom || batchFormData.uom,
+                  targetVolume: batchFormData.targetVolume || (po?.targetQuantity ? Number(po.targetQuantity) : ""),
+                });
+                if (batchErrors.productionOrderId) setBatchErrors((prev) => ({ ...prev, productionOrderId: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(batchErrors.productionOrderId)}
+              aria-describedby={batchErrors.productionOrderId ? "po-batch-order-err" : undefined}
+              required
+            >
+              <option value="">
+                {orders.length > 0 ? "-- Select Production Order --" : "-- No Production Orders Available --"}
+              </option>
+              {orders.map((po) => (
+                <option key={po.id} value={po.id}>
+                  {po.orderNumber} ({po.skuCode || po.productName || "SKU"} · {po.status})
+                </option>
+              ))}
+            </select>
+            {batchErrors.productionOrderId && (
+              <div id="po-batch-order-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {batchErrors.productionOrderId}
               </div>
-              <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Batch Number</label>
-                <input className="form-input" value={batchFormData.batchNumber} onChange={(e) => setBatchFormData({ ...batchFormData, batchNumber: e.target.value })} required />
-              </div>
-              <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Assigned Processing Equipment / Vessel</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Enter vessel / tank identifier"
-                  value={batchFormData.tankNumber}
-                  onChange={(e) => setBatchFormData({ ...batchFormData, tankNumber: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Target Batch Quantity</label>
-                <input type="number" className="form-input" value={batchFormData.targetVolume} onChange={(e) => setBatchFormData({ ...batchFormData, targetVolume: Number(e.target.value) })} required />
-              </div>
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-                <Button variant="secondary" onClick={() => setIsBatchModalOpen(false)}>Cancel</Button>
-                <Button variant="primary" type="submit">Create Batch in DB</Button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+          <div>
+            <label htmlFor="po-batch-num" className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Batch Number *</label>
+            <input
+              id="po-batch-num"
+              className="form-input"
+              value={batchFormData.batchNumber}
+              onChange={(e) => {
+                setBatchFormData({ ...batchFormData, batchNumber: e.target.value });
+                if (batchErrors.batchNumber) setBatchErrors((prev) => ({ ...prev, batchNumber: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(batchErrors.batchNumber)}
+              aria-describedby={batchErrors.batchNumber ? "po-batch-num-err" : undefined}
+              required
+            />
+            {batchErrors.batchNumber && (
+              <div id="po-batch-num-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {batchErrors.batchNumber}
+              </div>
+            )}
+          </div>
+          <div>
+            <label htmlFor="po-batch-tank" className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Assigned Processing Equipment / Vessel</label>
+            <input
+              id="po-batch-tank"
+              type="text"
+              className="form-input"
+              placeholder="Enter vessel / tank identifier"
+              value={batchFormData.tankNumber}
+              onChange={(e) => setBatchFormData({ ...batchFormData, tankNumber: e.target.value })}
+            />
+          </div>
+          <div>
+            <label htmlFor="po-batch-vol" className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Target Batch Quantity *</label>
+            <input
+              id="po-batch-vol"
+              type="number"
+              min="0.01"
+              step="any"
+              className="form-input"
+              value={batchFormData.targetVolume}
+              onChange={(e) => {
+                setBatchFormData({ ...batchFormData, targetVolume: e.target.value });
+                if (batchErrors.targetVolume) setBatchErrors((prev) => ({ ...prev, targetVolume: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(batchErrors.targetVolume)}
+              aria-describedby={batchErrors.targetVolume ? "po-batch-vol-err" : undefined}
+              required
+            />
+            {batchErrors.targetVolume && (
+              <div id="po-batch-vol-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {batchErrors.targetVolume}
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
+            <Button variant="secondary" type="button" onClick={closeBatchModal}>Cancel</Button>
+            <Button variant="primary" type="submit">Create Batch in DB</Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* LINK BATCH TO PACKAGING ORDER MODAL */}
-      {isLinkModalOpen && selectedBatchForLink && (
-        <div className="modal-backdrop" onClick={() => setIsLinkModalOpen(false)} style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(38, 22, 3, 0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "16px" }}>
-          <div className="modal-content" style={{ backgroundColor: "#FFFFFF", borderRadius: "14px", width: "100%", maxWidth: "500px", padding: "24px" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
-              <h3 style={{ fontSize: "18px", fontWeight: 800, margin: 0 }}>Link Batch to Packaging Order</h3>
-              <button onClick={() => setIsLinkModalOpen(false)} style={{ border: "none", background: "none", cursor: "pointer" }}><X size={20} /></button>
-            </div>
+      <Modal
+        isOpen={Boolean(isLinkModalOpen && selectedBatchForLink)}
+        onClose={closeLinkModal}
+        title="Link Batch to Packaging Order"
+        maxWidth="500px"
+      >
+        {selectedBatchForLink && (
+          <>
             <div style={{ fontSize: "13px", marginBottom: "16px", color: "var(--text-secondary)" }}>
-              Link Processing Batch <strong>{selectedBatchForLink.batchNumber}</strong> ({selectedBatchForLink.tankNumber}) to a child Packaging Line Order:
+              Link Processing Batch <strong>{selectedBatchForLink.batchNumber}</strong> ({selectedBatchForLink.tankNumber || "Unassigned"}) to a child Packaging Line Order:
             </div>
             <form onSubmit={handleLinkBatch} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Select Packaging Line Order</label>
-                <select className="form-input" value={targetPackagingOrderId} onChange={(e) => setTargetPackagingOrderId(e.target.value)} required>
+                <label htmlFor="po-link-target" className="form-label" style={{ fontSize: "12px", fontWeight: 700 }}>Select Packaging Line Order</label>
+                <select id="po-link-target" className="form-input" value={targetPackagingOrderId} onChange={(e) => setTargetPackagingOrderId(e.target.value)} required>
                   <option value="">-- Choose Packaging Order --</option>
                   {orders.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -926,230 +1050,211 @@ export function ProductionOrders() {
                 </select>
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-                <Button variant="secondary" onClick={() => setIsLinkModalOpen(false)}>Cancel</Button>
+                <Button variant="secondary" type="button" onClick={closeLinkModal}>Cancel</Button>
                 <Button variant="primary" type="submit">Save Linkage in DB</Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
 
       {/* CREATE PRODUCTION ORDER MODAL */}
-      {isModalOpen && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setIsModalOpen(false)}
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(38, 22, 3, 0.6)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 1000,
-            padding: "16px"
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              backgroundColor: "#FFFFFF",
-              borderRadius: "14px",
-              width: "100%",
-              maxWidth: "560px",
-              maxHeight: "90vh",
-              overflowY: "auto",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.18)",
-              border: "1px solid var(--border-subtle)"
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={closeOrderModal}
+        title="Release New Production Order"
+        maxWidth="560px"
+      >
+        <form noValidate onSubmit={handleCreateOrder} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div>
+            <label htmlFor="po-order-number" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+              Production Order Reference Number
+            </label>
+            <input
+              id="po-order-number"
+              type="text"
+              placeholder="Leave blank to let the system assign one"
+              value={formData.orderNumber}
+              onChange={(e) => setFormData({ ...formData, orderNumber: e.target.value })}
+              className="form-input"
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px", flexWrap: "wrap", gap: "10px" }}>
+              <label htmlFor="po-sku-select" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+                Master SKU Selection (Single Source of Truth) *
+              </label>
+              <span style={{ fontSize: "10px", color: "#8C5B23", fontWeight: 700 }}>
+                ● Central Master Catalog ({availableSkus.length} SKUs)
+              </span>
+            </div>
+            <select
+              id="po-sku-select"
+              value={formData.skuId}
+              onChange={(e) => setFormData({ ...formData, skuId: e.target.value })}
+              className="form-input"
+              style={{ backgroundColor: "#FFFFFF" }}
+            >
+              {availableSkus.map((s) => (
+                <option key={s.skuId || s.id} value={s.skuId || s.id}>
+                  {s.skuCode} — {s.name} ({s.uom})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedSku && (
             <div
               style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "16px 20px",
-                borderBottom: "1px solid var(--border-subtle)",
-                backgroundColor: "var(--bg-card-subtle)"
+                backgroundColor: "rgba(200, 149, 71, 0.08)",
+                border: "1px dashed #C89547",
+                borderRadius: "8px",
+                padding: "10px 12px",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                gap: "10px",
+                fontSize: "11px"
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Factory size={18} color="#B27E33" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
-                  Release New Production Order
-                </h2>
+              <div>
+                <span style={{ color: "var(--text-muted)" }}>Product Code:</span>
+                <div style={{ fontWeight: 800, color: "#8C5B23", fontFamily: "var(--font-mono)", marginTop: "2px" }}>
+                  {selectedSku.skuCode || selectedSku.skuId}
+                </div>
               </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}
+              <div>
+                <span style={{ color: "var(--text-muted)" }}>Product Name:</span>
+                <div style={{ fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
+                  {selectedSku.name || selectedSku.productName}
+                </div>
+              </div>
+              <div>
+                <span style={{ color: "var(--text-muted)" }}>UOM:</span>
+                <div style={{ fontWeight: 800, color: "var(--text-primary)", marginTop: "2px" }}>
+                  {selectedSku.uom || "Units"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="po-line-select" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+                Assigned Work Center / Line *
+              </label>
+              <select
+                id="po-line-select"
+                value={formData.lineId}
+                onChange={(e) => setFormData({ ...formData, lineId: e.target.value })}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
               >
-                <X size={18} />
-              </button>
+                {availableLines.map((l) => (
+                  <option key={l.lineId || l.id} value={l.lineId || l.id}>
+                    {l.lineCode || l.code ? `${l.lineCode || l.code} — ` : ""}{l.name || l.lineName}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleCreateOrder} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
-              {/* Order Number */}
-              <div>
-                <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
-                  Production Order Reference Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="Leave blank to let the system assign one"
-                  value={formData.orderNumber}
-                  onChange={(e) => setFormData({ ...formData, orderNumber: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              {/* Centralized Master SKU Selection */}
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" , flexWrap: "wrap", gap: "10px" }}>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-                    Master SKU Selection (Single Source of Truth) *
-                  </label>
-                  <span style={{ fontSize: "10px", color: "#8C5B23", fontWeight: 700 }}>
-                    ● Central Master Catalog ({availableSkus.length} SKUs)
-                  </span>
-                </div>
-                <select
-                  value={formData.skuId}
-                  onChange={(e) => setFormData({ ...formData, skuId: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                >
-                  {availableSkus.map((s) => (
-                    <option key={s.skuId || s.id} value={s.skuId || s.id}>
-                      {s.skuCode} — {s.name} ({s.uom})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Resolved SKU Details Preview Card */}
-              {selectedSku && (
-                <div
-                  style={{
-                    backgroundColor: "rgba(200, 149, 71, 0.08)",
-                    border: "1px dashed #C89547",
-                    borderRadius: "8px",
-                    padding: "10px 12px",
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
-                    gap: "10px",
-                    fontSize: "11px"
-                  }}
-                >
-                  <div>
-                    <span style={{ color: "var(--text-muted)" }}>Product Code:</span>
-                    <div style={{ fontWeight: 800, color: "#8C5B23", fontFamily: "var(--font-mono)", marginTop: "2px" }}>
-                      {selectedSku.skuCode || selectedSku.skuId}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ color: "var(--text-muted)" }}>Product Name:</span>
-                    <div style={{ fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
-                      {selectedSku.name || selectedSku.productName}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ color: "var(--text-muted)" }}>UOM:</span>
-                    <div style={{ fontWeight: 800, color: "var(--text-primary)", marginTop: "2px" }}>
-                      {selectedSku.uom || "Units"}
-                    </div>
-                  </div>
+            <div>
+              <label htmlFor="po-target-qty" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+                Target Planned Output ({selectedSku?.uom || "Units"}) *
+              </label>
+              <input
+                id="po-target-qty"
+                type="number"
+                min="1"
+                step="any"
+                required
+                aria-required="true"
+                aria-invalid={Boolean(orderErrors.targetQuantity)}
+                aria-describedby={orderErrors.targetQuantity ? "po-target-qty-err" : undefined}
+                value={formData.targetQuantity}
+                onChange={(e) => {
+                  setFormData({ ...formData, targetQuantity: e.target.value });
+                  if (orderErrors.targetQuantity) setOrderErrors((prev) => ({ ...prev, targetQuantity: "" }));
+                }}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+              {orderErrors.targetQuantity && (
+                <div id="po-target-qty-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                  {orderErrors.targetQuantity}
                 </div>
               )}
-
-              {/* Assigned Line / Work Center from Master Lines */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
-                    Assigned Work Center / Line *
-                  </label>
-                  <select
-                    value={formData.lineId}
-                    onChange={(e) => setFormData({ ...formData, lineId: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    {availableLines.map((l) => (
-                      <option key={l.lineId || l.id} value={l.lineId || l.id}>
-                        {l.lineCode || l.code ? `${l.lineCode || l.code} — ` : ""}{l.name || l.lineName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
-                    Target Planned Output ({selectedSku?.uom || "Units"}) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={formData.targetQuantity}
-                    onChange={(e) => setFormData({ ...formData, targetQuantity: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-              </div>
-
-              {/* Date & Priority */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
-                    Planned Start Date
-                  </label>
-                  <input
-                    type="date"
-                    value={formData.plannedStartDate}
-                    onChange={(e) => setFormData({ ...formData, plannedStartDate: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-
-                <div>
-                  <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
-                    Initial Status
-                  </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="SCHEDULED">Scheduled</option>
-                    <option value="RUNNING">Running</option>
-                    <option value="PAUSED">Paused</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Form Buttons */}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-                <Button variant="secondary" type="button" onClick={() => setIsModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit" icon={Plus} disabled={isSubmitting}>
-                  {isSubmitting ? "Releasing..." : "Release Production Order"}
-                </Button>
-              </div>
-            </form>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="po-start-date" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+                Planned Start Date
+              </label>
+              <input
+                id="po-start-date"
+                type="date"
+                value={formData.plannedStartDate}
+                onChange={(e) => setFormData({ ...formData, plannedStartDate: e.target.value })}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="po-end-date" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+                Planned End Date
+              </label>
+              <input
+                id="po-end-date"
+                type="date"
+                value={formData.plannedEndDate}
+                onChange={(e) => {
+                  setFormData({ ...formData, plannedEndDate: e.target.value });
+                  if (orderErrors.plannedEndDate) setOrderErrors((prev) => ({ ...prev, plannedEndDate: "" }));
+                }}
+                aria-invalid={Boolean(orderErrors.plannedEndDate)}
+                aria-describedby={orderErrors.plannedEndDate ? "po-end-date-err" : undefined}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+              {orderErrors.plannedEndDate && (
+                <div id="po-end-date-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                  {orderErrors.plannedEndDate}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="po-init-status" className="form-label" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "4px" }}>
+              Initial Status
+            </label>
+            <select
+              id="po-init-status"
+              value={formData.status}
+              onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+              className="form-input"
+              style={{ backgroundColor: "#FFFFFF" }}
+            >
+              <option value="SCHEDULED">Scheduled</option>
+              <option value="RUNNING">Running</option>
+              <option value="PAUSED">Paused</option>
+            </select>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
+            <Button variant="secondary" type="button" onClick={closeOrderModal}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" icon={Plus} disabled={isSubmitting}>
+              {isSubmitting ? "Releasing..." : "Release Production Order"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

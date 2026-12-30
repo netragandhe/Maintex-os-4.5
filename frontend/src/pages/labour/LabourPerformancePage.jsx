@@ -21,6 +21,7 @@ import { BarChart } from "../../components/charts/BarChart";
 import { useApp } from "../../context/AppContext";
 import { INITIAL_EMPLOYEES } from "../../data/mockLabour";
 import dashboardService from "../../services/dashboardService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function LabourPerformancePage() {
   const { addToast } = useApp();
@@ -95,7 +96,7 @@ export function LabourPerformancePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Productivity_Report_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Productivity_Report_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Workforce productivity benchmark exported to CSV.", "info");
   };

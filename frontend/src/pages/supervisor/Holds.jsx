@@ -36,6 +36,37 @@ export function Holds() {
     reason: "",
     severity: "HIGH",
   });
+  const [createErrors, setCreateErrors] = useState({});
+  const [releaseError, setReleaseError] = useState("");
+  const [reworkError, setReworkError] = useState("");
+  const [noteError, setNoteError] = useState("");
+
+  const closeCreateModal = () => {
+    setCreateForm({ batchNumber: "", reason: "", severity: "HIGH" });
+    setCreateErrors({});
+    setIsCreateModalOpen(false);
+  };
+  const closeNoteModal = () => {
+    setNoteText("");
+    setNoteError("");
+    setIsNoteModalOpen(false);
+  };
+  const closeReleaseModal = () => {
+    setSupervisorPin("");
+    setReleaseCertified(true);
+    setReleaseError("");
+    setIsReleaseModalOpen(false);
+  };
+  const closeReworkModal = () => {
+    setReworkForm({
+      protocol: "Rework",
+      destination: masterLines[0]?.name || masterLines[0]?.lineCode || masterLines[0]?.code || "",
+      instructions: "",
+      pin: "",
+    });
+    setReworkError("");
+    setIsReworkModalOpen(false);
+  };
 
   useEffect(() => {
     if (masterLines.length > 0) {
@@ -64,16 +95,23 @@ export function Holds() {
 
   const handleCreateHold = async (e) => {
     e.preventDefault();
+    const errs = {};
+    if (!createForm.batchNumber.trim()) errs.batchNumber = "Batch / Lot number is required.";
+    if (!createForm.reason.trim()) errs.reason = "Quarantine reason is required.";
+    if (Object.keys(errs).length > 0) {
+      setCreateErrors(errs);
+      return;
+    }
+    setCreateErrors({});
     setIsSubmitting(true);
     try {
-      const res = await dashboardService.createSupervisorHold(createForm);
-      addToast(res.message || `Quarantine Hold for ${createForm.batchNumber} created successfully.`, "success");
-      setIsCreateModalOpen(false);
-      setCreateForm({
-        batchNumber: "",
-        reason: "",
-        severity: "HIGH",
+      const res = await dashboardService.createSupervisorHold({
+        ...createForm,
+        batchNumber: createForm.batchNumber.trim(),
+        reason: createForm.reason.trim(),
       });
+      addToast(res.message || `Quarantine Hold for ${createForm.batchNumber} created successfully.`, "success");
+      closeCreateModal();
       await fetchHolds();
     } catch (err) {
       addToast(`Error creating quality hold: ${err.message}`, "danger");
@@ -108,9 +146,11 @@ export function Holds() {
       return;
     }
     if (!supervisorPin || supervisorPin.includes("*") || supervisorPin.trim().length < 4) {
+      setReleaseError("Enter a valid 4+ character Supervisor Digital Security PIN.");
       addToast("Please enter a valid 4+ character Supervisor Digital Security PIN.", "warning");
       return;
     }
+    setReleaseError("");
 
     try {
       const res = await dashboardService.authorizeSupervisorHoldRelease(activeHold.id, {
@@ -119,7 +159,7 @@ export function Holds() {
       });
       addToast(res.message || `Batch ${activeHold.batch} released from Quality Hold.`, "success");
       await fetchHolds();
-      setIsReleaseModalOpen(false);
+      closeReleaseModal();
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || "Invalid Supervisor PIN or release authorization failed.", "danger");
     }
@@ -129,9 +169,11 @@ export function Holds() {
     e.preventDefault();
     if (!activeHold) return;
     if (!reworkForm.pin || reworkForm.pin.includes("*") || reworkForm.pin.trim().length < 4) {
+      setReworkError("Enter a valid 4+ character Supervisor Rework PIN.");
       addToast("Please enter a valid 4+ character Supervisor Rework PIN.", "warning");
       return;
     }
+    setReworkError("");
 
     try {
       const res = await dashboardService.requestSupervisorHoldRework(activeHold.id, {
@@ -143,7 +185,7 @@ export function Holds() {
       });
       addToast(res.message || `Batch ${activeHold.batch} authorized for Rework Loop (${reworkForm.protocol}).`, "warning");
       await fetchHolds();
-      setIsReworkModalOpen(false);
+      closeReworkModal();
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || "Invalid Supervisor PIN or rework authorization failed.", "danger");
     }
@@ -168,12 +210,17 @@ export function Holds() {
   const handleSaveNote = async (e) => {
     e.preventDefault();
     if (!activeHold) return;
+    if (!noteText.trim()) {
+      setNoteError("Investigation note cannot be empty or whitespace only.");
+      return;
+    }
+    setNoteError("");
 
     try {
-      const res = await dashboardService.addSupervisorHoldNote(activeHold.id, { noteText });
+      const res = await dashboardService.addSupervisorHoldNote(activeHold.id, { noteText: noteText.trim() });
       await fetchHolds();
       addToast(res.message || `QA Investigation remark attached to ${activeHold.batch || activeHold.id}.`, "info");
-      setIsNoteModalOpen(false);
+      closeNoteModal();
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || "Failed to attach investigation remark.", "danger");
     }
@@ -330,13 +377,13 @@ export function Holds() {
       {/* Place Quarantine Hold Modal */}
       <Modal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        onClose={closeCreateModal}
         title="Place Quality Quarantine Hold"
         subtitle="Initiate quality quarantine containment protocol"
         maxWidth="500px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsCreateModalOpen(false)}>
+            <Button variant="secondary" onClick={closeCreateModal}>
               Cancel
             </Button>
             <Button variant="primary" icon={Send} onClick={handleCreateHold} disabled={isSubmitting}>
@@ -345,33 +392,41 @@ export function Holds() {
           </>
         }
       >
-        <form onSubmit={handleCreateHold} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <form onSubmit={handleCreateHold} noValidate style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div>
-            <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+            <label htmlFor="sup-hold-batch" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
               Batch / Lot Number
             </label>
             <input
+              id="sup-hold-batch"
               type="text"
               value={createForm.batchNumber}
-              onChange={(e) => setCreateForm({ ...createForm, batchNumber: e.target.value })}
+              onChange={(e) => { setCreateForm({ ...createForm, batchNumber: e.target.value }); if (createErrors.batchNumber) setCreateErrors((p) => ({ ...p, batchNumber: undefined })); }}
+              aria-invalid={Boolean(createErrors.batchNumber)}
+              aria-describedby={createErrors.batchNumber ? "sup-hold-batch-err" : undefined}
               placeholder="e.g. BAT-2026-0890"
               className="input-field"
               required
             />
+            {createErrors.batchNumber && <div id="sup-hold-batch-err" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{createErrors.batchNumber}</div>}
           </div>
 
           <div>
-            <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+            <label htmlFor="sup-hold-reason" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
               Quarantine / Hold Reason
             </label>
             <input
+              id="sup-hold-reason"
               type="text"
               value={createForm.reason}
-              onChange={(e) => setCreateForm({ ...createForm, reason: e.target.value })}
-              placeholder="e.g. Pasteurizer thermal excursion < 83.1°C"
+              onChange={(e) => { setCreateForm({ ...createForm, reason: e.target.value }); if (createErrors.reason) setCreateErrors((p) => ({ ...p, reason: undefined })); }}
+              aria-invalid={Boolean(createErrors.reason)}
+              aria-describedby={createErrors.reason ? "sup-hold-reason-err" : undefined}
+              placeholder="e.g. Temperature excursion below critical limit"
               className="input-field"
               required
             />
+            {createErrors.reason && <div id="sup-hold-reason-err" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{createErrors.reason}</div>}
           </div>
 
           <div>
@@ -399,13 +454,13 @@ export function Holds() {
       {/* Investigation Note Modal */}
       <Modal
         isOpen={isNoteModalOpen}
-        onClose={() => setIsNoteModalOpen(false)}
+        onClose={closeNoteModal}
         title="QA Investigation Remark"
         subtitle={`Hold ID: ${activeHold?.holdCode || activeHold?.id} (${activeHold?.batch})`}
         maxWidth="480px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsNoteModalOpen(false)}>
+            <Button variant="secondary" onClick={closeNoteModal}>
               Cancel
             </Button>
             <Button variant="primary" icon={Send} onClick={handleSaveNote}>
@@ -414,19 +469,23 @@ export function Holds() {
           </>
         }
       >
-        <form onSubmit={handleSaveNote} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+        <form onSubmit={handleSaveNote} noValidate style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div>
-            <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+            <label htmlFor="sup-hold-note" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
               Supervisor Investigation Details
             </label>
             <textarea
+              id="sup-hold-note"
               value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
+              onChange={(e) => { setNoteText(e.target.value); if (noteError) setNoteError(""); }}
+              aria-invalid={Boolean(noteError)}
+              aria-describedby={noteError ? "sup-hold-note-err" : undefined}
               placeholder="Record root cause investigation, microbiology re-test results, or thermal validation..."
               className="input-field"
               rows={4}
               required
             />
+            {noteError && <div id="sup-hold-note-err" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{noteError}</div>}
           </div>
         </form>
       </Modal>
@@ -434,13 +493,13 @@ export function Holds() {
       {/* ─── MODAL 1: Authorize Final QA Release ─── */}
       <Modal
         isOpen={isReleaseModalOpen}
-        onClose={() => setIsReleaseModalOpen(false)}
+        onClose={closeReleaseModal}
         title="Authorize Final QA Release"
         subtitle={`Batch: ${activeHold?.batch} — Unlock Finished Goods for Shipping`}
         maxWidth="500px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsReleaseModalOpen(false)}>
+            <Button variant="secondary" onClick={closeReleaseModal}>
               Cancel
             </Button>
             <Button variant="success" icon={ShieldCheck} onClick={handleConfirmReleaseSubmit}>
@@ -470,11 +529,13 @@ export function Holds() {
             <input
               type="password"
               value={supervisorPin}
-              onChange={(e) => setSupervisorPin(e.target.value)}
-              placeholder="Enter Supervisor Security PIN (e.g. 1234)"
+              onChange={(e) => { setSupervisorPin(e.target.value); if (releaseError) setReleaseError(""); }}
+              aria-invalid={Boolean(releaseError)}
+              placeholder="Enter Supervisor Security PIN"
               className="input-field"
               required
             />
+            {releaseError && <div role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{releaseError}</div>}
           </div>
 
           <div style={{ fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.4 }}>
@@ -486,13 +547,13 @@ export function Holds() {
       {/* ─── MODAL 2: Route Batch to Rework Loop ─── */}
       <Modal
         isOpen={isReworkModalOpen}
-        onClose={() => setIsReworkModalOpen(false)}
+        onClose={closeReworkModal}
         title="Route Batch to Rework Loop"
         subtitle={`Batch: ${activeHold?.batch} — Corrective Reprocessing Protocol`}
         maxWidth="500px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsReworkModalOpen(false)}>
+            <Button variant="secondary" onClick={closeReworkModal}>
               Cancel
             </Button>
             <Button variant="warning" icon={RefreshCw} onClick={handleConfirmReworkSubmit}>
@@ -552,11 +613,13 @@ export function Holds() {
             <input
               type="password"
               value={reworkForm.pin}
-              onChange={(e) => setReworkForm({ ...reworkForm, pin: e.target.value })}
-              placeholder="Enter Supervisor Rework PIN (e.g. 1234)"
+              onChange={(e) => { setReworkForm({ ...reworkForm, pin: e.target.value }); if (reworkError) setReworkError(""); }}
+              aria-invalid={Boolean(reworkError)}
+              placeholder="Enter Supervisor Rework PIN"
               className="input-field"
               required
             />
+            {reworkError && <div role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{reworkError}</div>}
           </div>
 
           <div style={{ fontSize: "12px", color: "var(--text-secondary)", padding: "10px", backgroundColor: "rgba(245, 158, 11, 0.08)", borderRadius: "6px" }}>

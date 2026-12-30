@@ -16,6 +16,7 @@ import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { useApp } from "../../context/AppContext";
 import qualityService from "../../services/qualityService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function AuditTrail() {
   const { addToast } = useApp();
@@ -62,7 +63,7 @@ export function AuditTrail() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `MaintenX_QA_Audit_Trail_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute("download", `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_QA_Audit_Trail_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

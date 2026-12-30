@@ -22,6 +22,7 @@ import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
 import { TRAINING_PROGRAMS } from "../../data/mockLabour";
 import dashboardService from "../../services/dashboardService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function Training() {
   const { addToast } = useApp();
@@ -135,7 +136,7 @@ export function Training() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Training_Records_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Training_Records_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Training records exported to CSV.", "info");
   };

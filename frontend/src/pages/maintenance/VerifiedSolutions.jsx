@@ -17,6 +17,7 @@ import { Card } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
+import { Modal } from "../../components/common/Modal";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useNavigate } from "react-router-dom";
@@ -43,6 +44,21 @@ export function VerifiedSolutions() {
   const [rootCause, setRootCause] = useState("");
   const [repairNotes, setRepairNotes] = useState("");
   const [verifiedBy, setVerifiedBy] = useState("Senior Reliability Engineer");
+  const [formErrors, setFormErrors] = useState({});
+
+  const resetAddForm = () => {
+    setSymptom("");
+    setAssetType("Packaging / Rotary Filler");
+    setRootCause("");
+    setRepairNotes("");
+    setVerifiedBy("Senior Reliability Engineer");
+    setFormErrors({});
+  };
+
+  const closeAddModal = () => {
+    setIsAddModalOpen(false);
+    resetAddForm();
+  };
 
   const filteredSolutions = (solutions || []).filter((sol) => {
     if (!searchQuery.trim()) return true;
@@ -58,17 +74,25 @@ export function VerifiedSolutions() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!symptom.trim() || !rootCause.trim()) return;
+    const errs = {};
+    if (!symptom.trim()) errs.symptom = "Problem / symptom is required.";
+    if (!rootCause.trim()) errs.rootCause = "Root cause analysis is required.";
+    if (!repairNotes.trim()) errs.repairNotes = "Repair procedure steps are required.";
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      return;
+    }
+    setFormErrors({});
     const solPayload = {
-      problemSymptom: symptom,
-      symptom,
+      problemSymptom: symptom.trim(),
+      symptom: symptom.trim(),
       assetType,
-      applicableMachines: ["FM-001", "CP-102"],
-      failureCode: "MEC-004",
+      applicableMachines: [],
+      failureCode: "",
       failureCategory: "Mechanical",
-      rootCause,
+      rootCause: rootCause.trim(),
       diagnosticSteps: ["1. Mount vibration sensor", "2. Check laser alignment offset"],
-      repairProcedure: repairNotes.split("\n"),
+      repairProcedure: repairNotes.split("\n").map((s) => s.trim()).filter(Boolean),
       partsRequired: [],
       toolsRequired: ["Laser Aligner", "Torque Wrench"],
       testAndVerification: "30-min trial run at full BPM line speed.",
@@ -85,10 +109,7 @@ export function VerifiedSolutions() {
     }
 
     addToast(`Verified Solution ${newSol?.id || ""} saved to database!`, "success");
-    setIsAddModalOpen(false);
-    setSymptom("");
-    setRootCause("");
-    setRepairNotes("");
+    closeAddModal();
   };
 
   return (
@@ -209,7 +230,7 @@ export function VerifiedSolutions() {
                     <Badge variant="cyan">{sol.failureCode}</Badge>
                   </div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", fontFamily: "var(--font-mono)" }}>
-                    {sol.id} • Applicable: {sol.applicableMachines?.join(", ") || "Rotary Equipment"}
+                    {sol.id}{sol.applicableMachines?.length ? ` • Applicable: ${sol.applicableMachines.join(", ")}` : ""}
                   </span>
                 </div>
               </div>
@@ -297,70 +318,98 @@ export function VerifiedSolutions() {
       )}
 
       {/* Add Verified Solution Modal */}
-      {isAddModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIsAddModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: "580px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
-              <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
-                Add to Verified Solutions Library
-              </h2>
-              <button onClick={() => setIsAddModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px", maxHeight: "80vh", overflowY: "auto" }}>
-              <div>
-                <label className="form-label">Problem / Symptom *</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Excessive Vibration on Main Spindle Drive"
-                  value={symptom}
-                  onChange={(e) => setSymptom(e.target.value)}
-                  required
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={closeAddModal}
+        title="Add to Verified Solutions Library"
+        maxWidth="580px"
+      >
+        <form noValidate onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div>
+            <label htmlFor="vs-symptom" className="form-label">Problem / Symptom *</label>
+            <input
+              id="vs-symptom"
+              type="text"
+              className="form-input"
+              placeholder="e.g. Excessive Vibration on Main Spindle Drive"
+              value={symptom}
+              onChange={(e) => {
+                setSymptom(e.target.value);
+                if (formErrors.symptom) setFormErrors((prev) => ({ ...prev, symptom: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(formErrors.symptom)}
+              aria-describedby={formErrors.symptom ? "vs-symptom-err" : undefined}
+              required
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+            {formErrors.symptom && (
+              <div id="vs-symptom-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {formErrors.symptom}
               </div>
-
-              <div>
-                <label className="form-label">Root Cause Analysis *</label>
-                <textarea
-                  className="form-textarea"
-                  rows={3}
-                  placeholder="Explain the causal defect mechanism discovered..."
-                  value={rootCause}
-                  onChange={(e) => setRootCause(e.target.value)}
-                  required
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div>
-                <label className="form-label">Repair Procedure Steps *</label>
-                <textarea
-                  className="form-textarea"
-                  rows={4}
-                  placeholder="Enter step-by-step instructions (one per line)..."
-                  value={repairNotes}
-                  onChange={(e) => setRepairNotes(e.target.value)}
-                  required
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-                <Button variant="secondary" onClick={() => setIsAddModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit" icon={CheckCircle2}>
-                  Publish Solution
-                </Button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="vs-root-cause" className="form-label">Root Cause Analysis *</label>
+            <textarea
+              id="vs-root-cause"
+              className="form-textarea"
+              rows={3}
+              placeholder="Explain the causal defect mechanism discovered..."
+              value={rootCause}
+              onChange={(e) => {
+                setRootCause(e.target.value);
+                if (formErrors.rootCause) setFormErrors((prev) => ({ ...prev, rootCause: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(formErrors.rootCause)}
+              aria-describedby={formErrors.rootCause ? "vs-root-cause-err" : undefined}
+              required
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+            {formErrors.rootCause && (
+              <div id="vs-root-cause-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {formErrors.rootCause}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="vs-repair-notes" className="form-label">Repair Procedure Steps *</label>
+            <textarea
+              id="vs-repair-notes"
+              className="form-textarea"
+              rows={4}
+              placeholder="Enter step-by-step instructions (one per line)..."
+              value={repairNotes}
+              onChange={(e) => {
+                setRepairNotes(e.target.value);
+                if (formErrors.repairNotes) setFormErrors((prev) => ({ ...prev, repairNotes: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(formErrors.repairNotes)}
+              aria-describedby={formErrors.repairNotes ? "vs-repair-notes-err" : undefined}
+              required
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+            {formErrors.repairNotes && (
+              <div id="vs-repair-notes-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {formErrors.repairNotes}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
+            <Button variant="secondary" type="button" onClick={closeAddModal}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit" icon={CheckCircle2}>
+              Publish Solution
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

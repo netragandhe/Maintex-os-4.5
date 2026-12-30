@@ -28,7 +28,7 @@ import { useApp } from "../../context/AppContext";
 
 export function Asset360Page() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const assetIdParam = searchParams.get("id") || "FM-001";
+  const assetIdParam = searchParams.get("id") || "";
 
   const {
     assets,
@@ -49,11 +49,19 @@ export function Asset360Page() {
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
 
   // Active Asset
-  const currentAsset = assets.find((a) => a.id === assetIdParam) || assets[0];
+  const currentAsset = (assetIdParam ? assets.find((a) => a.id === assetIdParam) : null) || assets[0] || null;
 
   const handleAssetSelect = (newId) => {
     setSearchParams({ id: newId });
   };
+
+  if (!currentAsset) {
+    return (
+      <div style={{ padding: "40px", textAlign: "center", color: "var(--text-muted)" }}>
+        No registered assets found. Register an asset first to view Asset 360°.
+      </div>
+    );
+  }
 
   // Associated Data
   const assetWOs = workOrders.filter((w) => w.assetId === currentAsset?.id);
@@ -152,7 +160,7 @@ export function Asset360Page() {
             </div>
             <div>
               <span style={{ color: "var(--text-muted)" }}>Line & Bay:</span>
-              <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{currentAsset.line}</div>
+              <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{currentAsset.line || "Not mapped"}</div>
             </div>
             <div>
               <span style={{ color: "var(--text-muted)" }}>Manufacturer:</span>
@@ -597,19 +605,9 @@ export function Asset360Page() {
               </Button>
             </div>
 
-            <AreaChart
-              data={[
-                { label: "00:00", value: 1.8 },
-                { label: "04:00", value: 1.9 },
-                { label: "08:00", value: 2.1 },
-                { label: "12:00", value: 2.4 },
-                { label: "16:00", value: 2.2 },
-                { label: "20:00", value: currentAsset.vibration || 2.1 }
-              ]}
-              height={200}
-              color="#38BDF8"
-              unit="mm/s"
-            />
+            <div role="img" aria-label="Asset telemetry chart, no historical series recorded yet" style={{ height: "200px", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              No historical telemetry data recorded yet. Current vibration: {currentAsset.vibration ?? "No data"}
+            </div>
           </div>
         )}
       </Card>

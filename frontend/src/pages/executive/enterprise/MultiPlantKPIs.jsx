@@ -9,6 +9,7 @@ import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 
 import { executiveService } from "../../../services/executiveService";
+import { NO_DATA_LABEL } from "../../../utils/metricFormat";
 
 export function MultiPlantKPIs() {
   const { addToast } = useApp();
@@ -122,9 +123,9 @@ export function MultiPlantKPIs() {
       </div>
 
       <div className="grid-3">
-        <StatCard title="Overall Plant Efficiency" value={summary.avgOee || "0%"} description="Target: 85%" icon={Gauge} color="#38BDF8" />
-        <StatCard title="Quality Pass Rate" value={summary.avgFpy || "0%"} description="Target: 98%" icon={CheckCircle} color="#10B981" />
-        <StatCard title="Worker Efficiency" value={summary.labourEfficiency || "0%"} icon={TrendingUp} color="#A855F7" />
+        <StatCard title="Overall Plant Efficiency" value={summary.avgOee && summary.avgOee !== "—" ? summary.avgOee : NO_DATA_LABEL} description="Target: 85%" icon={Gauge} color="#38BDF8" />
+        <StatCard title="Quality Pass Rate" value={summary.avgFpy && summary.avgFpy !== "—" ? summary.avgFpy : NO_DATA_LABEL} description="Target: 98%" icon={CheckCircle} color="#10B981" />
+        <StatCard title="Worker Efficiency" value={summary.labourEfficiency && summary.labourEfficiency !== "—" ? summary.labourEfficiency : NO_DATA_LABEL} icon={TrendingUp} color="#A855F7" />
       </div>
 
       <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>

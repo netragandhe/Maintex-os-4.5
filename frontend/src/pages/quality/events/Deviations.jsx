@@ -6,6 +6,7 @@ import {
 import { Card } from "../../../components/common/Card";
 import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
+import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { qualityService } from "../../../services/qualityService";
 import { useNavigate } from "react-router-dom";
@@ -27,10 +28,20 @@ export function Deviations() {
   const [formCategory, setFormCategory] = useState("");
   const [formSeverity, setFormSeverity] = useState("MAJOR");
   const [formHoldId, setFormHoldId] = useState("");
+  const [devErrors, setDevErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [showAddCatModal, setShowAddCatModal] = useState(false);
   const [newCatData, setNewCatData] = useState({ name: "", code: "", description: "" });
   const [savingCat, setSavingCat] = useState(false);
+
+  const closeCreateModal = () => {
+    setShowCreateModal(false);
+    setFormTitle("");
+    setFormDesc("");
+    setFormSeverity("MAJOR");
+    setFormHoldId("");
+    setDevErrors({});
+  };
 
   const [categories, setCategories] = useState([]);
 
@@ -93,24 +104,29 @@ export function Deviations() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!formDesc || !formTitle) return;
+    const errs = {};
+    if (!formTitle.trim()) errs.title = "Deviation title is required.";
+    if (!formDesc.trim()) errs.desc = "Description is required.";
+    if (Object.keys(errs).length > 0) {
+      setDevErrors(errs);
+      return;
+    }
+    setDevErrors({});
 
     setSubmitting(true);
     try {
       const payload = {
-        title: formTitle,
-        description: formDesc,
+        title: formTitle.trim(),
+        description: formDesc.trim(),
         category: formCategory,
         severity: formSeverity,
-        holdId: formHoldId || "None"
+        holdId: formHoldId.trim() || "None"
       };
 
       await qualityService.reportDeviation(payload);
       await fetchDeviations();
       addToast("Quality deviation logged successfully.", "success");
-      setFormTitle("");
-      setFormDesc("");
-      setShowCreateModal(false);
+      closeCreateModal();
     } catch (err) {
       console.error(err);
       addToast("Error reporting deviation to backend.", "error");
@@ -480,60 +496,37 @@ export function Deviations() {
       </Card>
 
       {/* Modal: Report New Deviation */}
-      {showCreateModal && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(30, 20, 10, 0.5)",
-          backdropFilter: "blur(4px)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 1000,
-          padding: "20px"
-        }}>
-          <div style={{
-            backgroundColor: "#FFFFFF",
-            borderRadius: "20px",
-            border: "1px solid #E8DDCF",
-            width: "100%",
-            maxWidth: "560px",
-            boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-            overflow: "hidden"
-          }}>
-            <div style={{ padding: "20px 24px", borderBottom: "1px solid #E8DDCF", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FAF8F5" , flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "rgba(200, 149, 71, 0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <AlertTriangle size={18} color="#C89547" />
-                </div>
-                <h3 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                  Report Quality Excursion / Deviation
-                </h3>
-              </div>
-              <button 
-                onClick={() => setShowCreateModal(false)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
+      <Modal
+        isOpen={showCreateModal}
+        onClose={closeCreateModal}
+        title="Report Quality Excursion / Deviation"
+        maxWidth="560px"
+      >
+            <form noValidate onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                <label htmlFor="dev-title" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
                   Deviation Title / Short Description *
                 </label>
-                <input 
+                <input
+                  id="dev-title"
                   type="text"
                   placeholder="e.g. Smokehouse #2 temperature dip"
                   value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
+                  onChange={(e) => {
+                    setFormTitle(e.target.value);
+                    if (devErrors.title) setDevErrors((prev) => ({ ...prev, title: "" }));
+                  }}
+                  aria-required="true"
+                  aria-invalid={Boolean(devErrors.title)}
+                  aria-describedby={devErrors.title ? "dev-title-err" : undefined}
+                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", boxSizing: "border-box" }}
                   required
                 />
+                {devErrors.title && (
+                  <div id="dev-title-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                    {devErrors.title}
+                  </div>
+                )}
               </div>
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
@@ -616,21 +609,33 @@ export function Deviations() {
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                <label htmlFor="dev-desc" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
                   Excursion Detailed Description *
                 </label>
                 <textarea
+                  id="dev-desc"
                   placeholder="Detail exact sensor readings, duration, operator observations, affected pallets..."
                   value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
+                  onChange={(e) => {
+                    setFormDesc(e.target.value);
+                    if (devErrors.desc) setDevErrors((prev) => ({ ...prev, desc: "" }));
+                  }}
+                  aria-required="true"
+                  aria-invalid={Boolean(devErrors.desc)}
+                  aria-describedby={devErrors.desc ? "dev-desc-err" : undefined}
                   rows={4}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
+                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", boxSizing: "border-box" }}
                   required
                 />
+                {devErrors.desc && (
+                  <div id="dev-desc-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                    {devErrors.desc}
+                  </div>
+                )}
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-                <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
+                <Button type="button" variant="outline" onClick={closeCreateModal}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={submitting}>
@@ -638,9 +643,7 @@ export function Deviations() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* Modal: View Deviation Details */}
       {selectedDeviation && (

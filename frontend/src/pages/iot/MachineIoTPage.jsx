@@ -29,7 +29,7 @@ export function MachineIoTPage() {
   const { addToast, setIsQuickActionOpen } = useApp();
   const navigate = useNavigate();
 
-  const [selectedMachine, setSelectedMachine] = useState("FM-001");
+  const [selectedMachine, setSelectedMachine] = useState(assets[0]?.id || "");
   const [telemetryHistory, setTelemetryHistory] = useState([]);
 
   // Push new point when telemetry updates
@@ -42,7 +42,7 @@ export function MachineIoTPage() {
     }
   }, [iotTelemetry, isLiveTelemetryStreaming]);
 
-  const targetAsset = assets.find((a) => a.id === selectedMachine) || assets[0];
+  const targetAsset = assets.find((a) => a.id === selectedMachine) || assets[0] || null;
 
   const isVibAlert = iotTelemetry.vibration > 3.0;
   const isTempAlert = iotTelemetry.temperature > 72.0;
@@ -110,7 +110,7 @@ export function MachineIoTPage() {
             <div>
               <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Active Edge Node:</span>
               <div style={{ fontWeight: 800, fontSize: "15px", color: "#FFFFFF" }}>
-                {targetAsset.name} ({targetAsset.id})
+                {targetAsset ? `${targetAsset.name} (${targetAsset.id})` : "No assets registered"}
               </div>
             </div>
           </div>
@@ -314,7 +314,8 @@ export function MachineIoTPage() {
               variant="ghost"
               size="sm"
               icon={ExternalLink}
-              onClick={() => navigate(`/assets/360?id=${targetAsset.id}`)}
+              disabled={!targetAsset}
+              onClick={() => targetAsset && navigate(`/assets/360?id=${targetAsset.id}`)}
             >
               Asset 360
             </Button>

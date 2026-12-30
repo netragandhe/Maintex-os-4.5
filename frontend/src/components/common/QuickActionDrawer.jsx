@@ -8,6 +8,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { useRole } from "../../context/RoleContext";
 import { useException } from "../../context/ExceptionContext";
+import maintenanceService from "../../services/maintenanceService";
 
 export function QuickActionDrawer() {
   const { isQuickActionOpen, setIsQuickActionOpen, addToast, quickActionForm, setQuickActionForm, quickActionMeta, setQuickActionMeta } = useApp();
@@ -19,6 +20,9 @@ export function QuickActionDrawer() {
 
   const [activeForm, setActiveForm] = useState(null); // 'work_order' | 'breakdown' | 'exception'
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [eligibleTechnicians, setEligibleTechnicians] = useState([]);
+  const [categoryFailureCodes, setCategoryFailureCodes] = useState([]);
+  const [loadingCodes, setLoadingCodes] = useState(false);
 
   React.useEffect(() => {
     if (isQuickActionOpen && quickActionForm) {
@@ -30,6 +34,16 @@ export function QuickActionDrawer() {
     }
   }, [isQuickActionOpen, quickActionForm, setQuickActionForm, setQuickActionMeta]);
 
+  React.useEffect(() => {
+    if (!isQuickActionOpen) return;
+    maintenanceService.getTechnicians()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setEligibleTechnicians(list);
+      })
+      .catch(() => setEligibleTechnicians([]));
+  }, [isQuickActionOpen]);
+
   // ─── ASSET SOURCE: Merge Live PostgreSQL DB (MasterDataContext & CMMSContext) ───
   const assets = useMemo(() => {
     const mergedMap = new Map();
@@ -37,9 +51,9 @@ export function QuickActionDrawer() {
       id: a.dbId || a.id || a.assetCode || a.assetId,
       code: a.assetCode || a.assetId || a.id,
       name: a.name,
-      department: a.department || a.lineName || a.type || "Packaging",
-      line: a.lineName || a.line || a.department || "Line 1",
-      plant: a.plantId || a.plant || "Plant 1",
+      department: a.department || a.lineName || a.type || "",
+      line: a.lineName || a.line || "Not mapped",
+      plant: a.plantId || a.plant || "",
       status: a.status || "Operational",
       type: a.type || "",
       _raw: a,
@@ -57,19 +71,14 @@ export function QuickActionDrawer() {
     return Array.from(mergedMap.values());
   }, [masterAssets, cmmsAssets]);
 
-  // ─── TECHNICIAN SOURCE: Live PostgreSQL DB staff/employees ───
+  // ─── TECHNICIAN SOURCE: Active maintenance users from GET /maintenance/technicians ───
   const technicians = useMemo(() => {
-    if (masterEmployees && masterEmployees.length > 0) {
-      return masterEmployees
-        .filter((e) => e.name)
-        .map((e) => ({
-          id: e.id || e.employeeId,
-          name: e.name,
-          label: `${e.name}${e.role || e.designation ? ` (${e.role || e.designation})` : ""}`,
-        }));
-    }
-    return [];
-  }, [masterEmployees]);
+    return eligibleTechnicians.map((t) => ({
+      id: t.id,
+      name: t.name,
+      label: `${t.name}${t.email ? ` (${t.email})` : ""}`,
+    }));
+  }, [eligibleTechnicians]);
 
   // Current logged-in user name for "Reported By" / "Created By"
   const currentUserName = currentRole?.user?.name || null;
@@ -85,8 +94,8 @@ export function QuickActionDrawer() {
   // ─── BREAKDOWN FORM STATES ───
   const [bdAssetId, setBdAssetId] = useState("");
   const [bdCategory, setBdCategory] = useState("Mechanical");
-  const [bdFailureCode, setBdFailureCode] = useState("MEC-001");
-  const [bdSeverity, setBdSeverity] = useState("Critical");
+  const [bdFailureCode, setBdFailureCode] = useState("");
+  const [bdSeverity, setBdSeverity] = useState("High");
   const [bdTechnicianId, setBdTechnicianId] = useState("");
   const [bdSymptom, setBdSymptom] = useState("");
 
@@ -97,23 +106,32 @@ export function QuickActionDrawer() {
   const [excOwner, setExcOwner] = useState("");
   const [excDescription, setExcDescription] = useState("");
 
-  // Failure Codes list
-  const failureCodesList = useMemo(() => {
-    if (cmmsFailureCodes && cmmsFailureCodes.length > 0) {
-      return cmmsFailureCodes.map((fc) => ({
-        code: fc.code || fc.id,
-        name: fc.name || fc.description || fc.code,
-      }));
-    }
-    return [
-      { code: "MEC-001", name: "Bearing Seizure / Mechanical Fault" },
-      { code: "ELE-002", name: "Drive Inverter Trip / Power Loss" },
-      { code: "PNE-003", name: "Pressure Regulator Drop / Leak" },
-      { code: "SEN-004", name: "Photoelectric Sensor Drift" },
-      { code: "JAM-005", name: "Infeed Conveyor Jam" },
-      { code: "PRC-006", name: "Thermal Pasteurization Out of Spec" },
-    ];
-  }, [cmmsFailureCodes]);
+  // Load Failure Codes filtered by category from GET /maintenance/failure-codes?category=...
+  React.useEffect(() => {
+    if (!isQuickActionOpen) return;
+    let active = true;
+    setLoadingCodes(true);
+    maintenanceService.getFailureCodes(bdCategory)
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setCategoryFailureCodes(
+          list.map((fc) => ({
+            code: fc.code || fc.id,
+            name: fc.name || fc.description || fc.symptom || fc.code,
+          }))
+        );
+      })
+      .catch(() => {
+        if (active) setCategoryFailureCodes([]);
+      })
+      .finally(() => {
+        if (active) setLoadingCodes(false);
+      });
+    return () => { active = false; };
+  }, [isQuickActionOpen, bdCategory]);
+
+  const failureCodesList = categoryFailureCodes;
 
   // Sync default IDs when lists load or quickActionMeta overrides assetId
   React.useEffect(() => {
@@ -197,6 +215,11 @@ export function QuickActionDrawer() {
       return;
     }
 
+    const isCritical = bdSeverity === "Critical";
+    if (isCritical && !window.confirm("Critical severity will halt the line and mark the asset as DOWN. Continue?")) {
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const asset = assets.find((a) => a.id === bdAssetId);
@@ -208,12 +231,12 @@ export function QuickActionDrawer() {
         assetName: asset?.name || bdAssetId,
         plant: asset?.plant || "",
         department: asset?.department || "",
-        line: asset?.line || "",
-        failureCode: bdFailureCode,
+        line: asset?.line && asset.line !== "Not mapped" ? asset.line : null,
+        failureCode: bdFailureCode || undefined,
         failureCategory: bdCategory,
         severity: bdSeverity,
         symptom: bdSymptom.trim(),
-        technician: technicianName,
+        technician: technician?.id || undefined,
         reportedBy: currentUserName,
         // Loss and cost are measured later from downtime/loss records, never estimated here.
       };
@@ -221,7 +244,12 @@ export function QuickActionDrawer() {
       const newBD = await reportBreakdown(bdPayload);
       const displayId = newBD?.id || newBD?.dbId || "Logged";
 
-      addToast(`🚨 Breakdown ${displayId} logged! ${technicianName} dispatched.`, "error");
+      addToast(
+        isCritical
+          ? `Breakdown ${displayId} logged! Line halted and ${technicianName} dispatched.`
+          : `Breakdown ${displayId} logged! ${technicianName} dispatched.`,
+        isCritical ? "error" : "info"
+      );
       setIsQuickActionOpen(false);
       setActiveForm(null);
       setBdSymptom("");
@@ -648,7 +676,7 @@ export function QuickActionDrawer() {
                 id="qa-bd-category"
                 className="form-select"
                 value={bdCategory}
-                onChange={(e) => setBdCategory(e.target.value)}
+                onChange={(e) => { setBdCategory(e.target.value); setBdFailureCode(""); }}
                 style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid var(--border-subtle)", background: "var(--bg-input)" }}
               >
                 <option value="Mechanical">Mechanical</option>
@@ -662,7 +690,7 @@ export function QuickActionDrawer() {
 
             <div className="form-group">
               <label htmlFor="qa-bd-code" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
-                Failure Code
+                Failure Code (Optional)
               </label>
               <select
                 id="qa-bd-code"
@@ -671,6 +699,13 @@ export function QuickActionDrawer() {
                 onChange={(e) => setBdFailureCode(e.target.value)}
                 style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid var(--border-subtle)", background: "var(--bg-input)" }}
               >
+                <option value="">
+                  {loadingCodes
+                    ? "Loading codes..."
+                    : failureCodesList.length === 0
+                      ? "No codes configured"
+                      : "None / Select failure code"}
+                </option>
                 {failureCodesList.map((fc) => (
                   <option key={fc.code} value={fc.code}>
                     {fc.code} — {fc.name}
@@ -741,7 +776,9 @@ export function QuickActionDrawer() {
               Cancel
             </Button>
             <Button variant="danger" type="submit" icon={isSubmitting ? Loader2 : AlertOctagon} disabled={isSubmitting}>
-              {isSubmitting ? "Halting Line & Logging..." : "Halt Line & Dispatch"}
+              {isSubmitting
+                ? (bdSeverity === "Critical" ? "Halting Line & Logging..." : "Logging Breakdown...")
+                : (bdSeverity === "Critical" ? "Halt Line & Dispatch" : "Log Breakdown & Dispatch")}
             </Button>
           </div>
         </form>

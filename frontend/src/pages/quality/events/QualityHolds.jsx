@@ -36,13 +36,54 @@ export function QualityHolds() {
   const [formLot, setFormLot] = useState("");
   const [formReason, setFormReason] = useState("");
   const [formSeverity, setFormSeverity] = useState("HIGH");
+  const [formErrors, setFormErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
   // Review State
   const [reviewAction, setReviewAction] = useState("RELEASE");
   const [reviewNotes, setReviewNotes] = useState("");
   const [releasePin, setReleasePin] = useState("");
+  const [reviewErrors, setReviewErrors] = useState({});
   const [submittingReview, setSubmittingReview] = useState(false);
+
+  const resetCreateForm = () => {
+    setFormBatch("");
+    setFormLot("");
+    setFormReason("");
+    setFormSeverity("HIGH");
+    setFormErrors({});
+  };
+
+  const closeCreateModal = () => {
+    resetCreateForm();
+    setShowCreateModal(false);
+  };
+
+  const resetReviewForm = () => {
+    setReviewAction("RELEASE");
+    setReviewNotes("");
+    setReleasePin("");
+    setReviewErrors({});
+  };
+
+  const closeReviewModal = () => {
+    resetReviewForm();
+    setShowReviewModal(false);
+    setSelectedHold(null);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (showReviewModal) closeReviewModal();
+      else if (showCreateModal) closeCreateModal();
+      else if (selectedHold) setSelectedHold(null);
+    };
+    if (showCreateModal || showReviewModal || selectedHold) {
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }
+  }, [showCreateModal, showReviewModal, selectedHold]);
 
   const fetchHolds = async () => {
     setLoading(true);
@@ -66,10 +107,15 @@ export function QualityHolds() {
     e.preventDefault();
     const cleanLot = formLot.trim();
     const cleanReason = formReason.trim();
-    if (!cleanLot || !cleanReason) {
-      addToast("Lot number and hold reason are required.", "warning");
+    const nextErrors = {};
+    if (!cleanLot) nextErrors.lot = "Lot number is required (cannot be whitespace only).";
+    if (!cleanReason) nextErrors.reason = "Reason for quarantine hold is required (cannot be whitespace only).";
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      addToast("Please fix the highlighted fields.", "warning");
       return;
     }
+    setFormErrors({});
 
     setSubmitting(true);
     try {
@@ -83,10 +129,7 @@ export function QualityHolds() {
       await qualityService.placeHold(payload);
       await fetchHolds();
       addToast("Quality Quarantine Hold created.", "success");
-      setFormLot("");
-      setFormBatch("");
-      setFormReason("");
-      setShowCreateModal(false);
+      closeCreateModal();
     } catch (err) {
       console.error(err);
       addToast(err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to place hold", "error");
@@ -116,16 +159,17 @@ export function QualityHolds() {
     const cleanNotes = reviewNotes.trim();
     const cleanPin = releasePin.trim();
 
+    const nextReviewErrors = {};
     if (isRelease) {
-      if (!cleanNotes) {
-        addToast("Please enter release justification notes.", "warning");
-        return;
-      }
-      if (!/^\d{4,6}$/.test(cleanPin)) {
-        addToast("Please enter your 4–6 digit electronic signature PIN to release this hold.", "warning");
-        return;
-      }
+      if (!cleanNotes) nextReviewErrors.notes = "Release justification notes are required.";
+      if (!/^\d{4,6}$/.test(cleanPin)) nextReviewErrors.pin = "Enter a 4–6 digit electronic signature PIN.";
     }
+    if (Object.keys(nextReviewErrors).length > 0) {
+      setReviewErrors(nextReviewErrors);
+      addToast("Please fix the highlighted fields.", "warning");
+      return;
+    }
+    setReviewErrors({});
 
     setSubmittingReview(true);
     try {
@@ -142,10 +186,7 @@ export function QualityHolds() {
 
       await fetchHolds();
       addToast(`Hold ${selectedHold.id} updated: ${isRelease ? "Released (e-signed)" : reviewAction}.`, "success");
-      setShowReviewModal(false);
-      setSelectedHold(null);
-      setReviewNotes("");
-      setReleasePin("");
+      closeReviewModal();
     } catch (err) {
       console.error(err);
       addToast(
@@ -495,20 +536,23 @@ export function QualityHolds() {
                 </h3>
               </div>
               <button 
-                onClick={() => setShowCreateModal(false)}
+                type="button"
+                aria-label="Close"
+                onClick={closeCreateModal}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleCreate} style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
+            <form onSubmit={handleCreate} noValidate style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                  <label htmlFor="qh-batch" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
                     Batch ID (optional)
                   </label>
                   <input 
+                    id="qh-batch"
                     type="text"
                     placeholder="e.g. BAT-2026-0890"
                     value={formBatch}
@@ -518,25 +562,30 @@ export function QualityHolds() {
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                  <label htmlFor="qh-lot" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
                     Lot Number *
                   </label>
                   <input 
+                    id="qh-lot"
                     type="text"
                     placeholder="Enter lot number"
                     value={formLot}
-                    onChange={(e) => setFormLot(e.target.value)}
-                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
+                    onChange={(e) => { setFormLot(e.target.value); if (formErrors.lot) setFormErrors((p) => ({ ...p, lot: undefined })); }}
+                    aria-invalid={Boolean(formErrors.lot)}
+                    aria-describedby={formErrors.lot ? "qh-lot-error" : undefined}
+                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: `1px solid ${formErrors.lot ? "#DC2626" : "#E8DDCF"}`, fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
                     required
                   />
+                  {formErrors.lot && <div id="qh-lot-error" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{formErrors.lot}</div>}
                 </div>
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                <label htmlFor="qh-severity" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
                   Severity Level
                 </label>
                 <select
+                  id="qh-severity"
                   value={formSeverity}
                   onChange={(e) => setFormSeverity(e.target.value)}
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", outline: "none", boxSizing: "border-box" }}
@@ -548,24 +597,28 @@ export function QualityHolds() {
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                <label htmlFor="qh-reason" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
                   Reason for Quarantine Hold *
                 </label>
                 <textarea
+                  id="qh-reason"
                   placeholder="Detail exact trigger, out-of-spec readings, suspected foreign material, sensor alarm..."
                   value={formReason}
-                  onChange={(e) => setFormReason(e.target.value)}
+                  onChange={(e) => { setFormReason(e.target.value); if (formErrors.reason) setFormErrors((p) => ({ ...p, reason: undefined })); }}
+                  aria-invalid={Boolean(formErrors.reason)}
+                  aria-describedby={formErrors.reason ? "qh-reason-error" : undefined}
                   rows={3}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
+                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: `1px solid ${formErrors.reason ? "#DC2626" : "#E8DDCF"}`, fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
                   required
                 />
+                {formErrors.reason && <div id="qh-reason-error" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{formErrors.reason}</div>}
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-                <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
+                <Button type="button" variant="outline" onClick={closeCreateModal}>
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" disabled={submitting || !formLot.trim() || !formReason.trim()}>
+                <Button type="submit" variant="primary" disabled={submitting}>
                   {submitting ? "Placing Hold..." : "Apply Quarantine Hold"}
                 </Button>
               </div>
@@ -609,18 +662,16 @@ export function QualityHolds() {
                 </h3>
               </div>
               <button 
-                onClick={() => {
-                  setShowReviewModal(false);
-                  setSelectedHold(null);
-                  setReleasePin("");
-                }}
+                type="button"
+                aria-label="Close"
+                onClick={closeReviewModal}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
               >
                 <X size={20} />
               </button>
             </div>
 
-            <form onSubmit={handleReviewSubmit} style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
+            <form onSubmit={handleReviewSubmit} noValidate style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
               <div style={{ padding: "12px 16px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>
                 <div style={{ fontSize: "13px", fontWeight: 700, color: "#2B1D11" }}>Batch: {selectedHold.batch} | Lot: {selectedHold.lotNumber}</div>
                 <div style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px" }}>Trigger Reason: {selectedHold.reason}</div>
@@ -658,39 +709,45 @@ export function QualityHolds() {
                   {reviewAction === "RELEASE" ? "QA Release Justification *" : "QA Authorization Notes"}
                 </label>
                 <textarea
+                  id="qh-review-notes"
                   placeholder="Enter lab verification reference number, secondary test results..."
                   value={reviewNotes}
-                  onChange={(e) => setReviewNotes(e.target.value)}
+                  onChange={(e) => { setReviewNotes(e.target.value); if (reviewErrors.notes) setReviewErrors((p) => ({ ...p, notes: undefined })); }}
+                  aria-invalid={Boolean(reviewErrors.notes)}
+                  aria-describedby={reviewErrors.notes ? "qh-review-notes-error" : undefined}
                   rows={3}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
+                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: `1px solid ${reviewErrors.notes ? "#DC2626" : "#E8DDCF"}`, fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
                   required={reviewAction === "RELEASE"}
                 />
+                {reviewErrors.notes && <div id="qh-review-notes-error" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px" }}>{reviewErrors.notes}</div>}
               </div>
 
               {reviewAction === "RELEASE" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: "#2B1D11" }}>
+                  <label htmlFor="qh-review-pin" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", fontWeight: 700, color: "#2B1D11" }}>
                     <Lock size={14} color="#B27E33" />
                     <span>Electronic Signature PIN (4–6 Digits) *</span>
                   </label>
                   <input
+                    id="qh-review-pin"
                     type="password"
                     inputMode="numeric"
                     maxLength={6}
                     placeholder="Enter your PIN"
                     value={releasePin}
-                    onChange={(e) => setReleasePin(e.target.value.replace(/\D/g, ""))}
+                    onChange={(e) => { setReleasePin(e.target.value.replace(/\D/g, "")); if (reviewErrors.pin) setReviewErrors((p) => ({ ...p, pin: undefined })); }}
+                    aria-invalid={Boolean(reviewErrors.pin)}
+                    aria-describedby={reviewErrors.pin ? "qh-review-pin-error" : undefined}
                     required
-                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #D8CBBA", fontSize: "14px", fontWeight: 700, color: "#261603", outline: "none", boxSizing: "border-box" }}
+                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: `1px solid ${reviewErrors.pin ? "#DC2626" : "#D8CBBA"}`, fontSize: "14px", fontWeight: 700, color: "#261603", outline: "none", boxSizing: "border-box" }}
                   />
+                  {reviewErrors.pin && <div id="qh-review-pin-error" role="alert" style={{ fontSize: "11px", color: "#DC2626" }}>{reviewErrors.pin}</div>}
                   <div style={{ fontSize: "11px", color: "#6B5B4E", lineHeight: 1.4 }}>
                     Need to set or update your signature PIN? Configure it in{" "}
                     <button
                       type="button"
                       onClick={() => {
-                        setShowReviewModal(false);
-                        setSelectedHold(null);
-                        setReleasePin("");
+                        closeReviewModal();
                         navigate("/quality/profile");
                       }}
                       style={{ background: "none", border: "none", padding: 0, color: "#B27E33", fontWeight: 700, cursor: "pointer", textDecoration: "underline", fontSize: "11px" }}
@@ -705,11 +762,7 @@ export function QualityHolds() {
                 <Button 
                   type="button" 
                   variant="outline" 
-                  onClick={() => {
-                    setShowReviewModal(false);
-                    setSelectedHold(null);
-                    setReleasePin("");
-                  }}
+                  onClick={closeReviewModal}
                 >
                   Cancel
                 </Button>

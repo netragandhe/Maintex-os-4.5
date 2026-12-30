@@ -23,6 +23,7 @@ import { useMasterData } from "../../context/MasterDataContext";
 import dashboardService from "../../services/dashboardService";
 import masterDataService from "../../services/masterDataService";
 import { normalizeShiftsResponse } from "../../utils/shiftHelper";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function HBManagement() {
   const { addToast } = useApp();
@@ -192,7 +193,7 @@ export function HBManagement() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Live_HB_Headcount_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Live_HB_Headcount_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Live H/B headcount logs exported to CSV.", "info");
   };

@@ -195,7 +195,7 @@ export function ShiftHandoff() {
               }}
             >
               <AlertTriangle size={16} />
-              <span>No shifts configured – add shifts in Admin → Organization → Shifts</span>
+              <span>No shifts configured - add them in Admin &gt; Shifts</span>
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px" }}>
@@ -231,7 +231,7 @@ export function ShiftHandoff() {
                 required
               >
                 {shifts.length === 0 ? (
-                  <option value="">No shifts configured – add shifts in Admin → Organization → Shifts</option>
+                  <option value="">No shifts configured - add them in Admin &gt; Shifts</option>
                 ) : (
                   shifts.map((s) => (
                     <option key={s.id || s.name} value={s.name}>
@@ -249,13 +249,7 @@ export function ShiftHandoff() {
               <select
                 id="sup-handoff-to"
                 value={shiftTo}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setShiftTo(val);
-                  const fromIdx = shifts.findIndex((s) => s.name === shiftFrom);
-                  const toIdx = shifts.findIndex((s) => s.name === val);
-                  setIsNextDayWrap(fromIdx !== -1 && toIdx !== -1 && toIdx <= fromIdx);
-                }}
+                onChange={(e) => setShiftTo(e.target.value)}
                 className="input-field"
                 style={{ width: "100%" }}
                 disabled={!shiftsLoaded || shifts.length === 0}
@@ -263,18 +257,17 @@ export function ShiftHandoff() {
                 required
               >
                 {shifts.length === 0 ? (
-                  <option value="">No shifts configured – add shifts in Admin → Organization → Shifts</option>
+                  <option value="">No shifts configured - add them in Admin &gt; Shifts</option>
                 ) : (
-                  shifts.map((s) => {
-                    const fromIdx = shifts.findIndex((item) => item.name === shiftFrom);
-                    const sIdx = shifts.findIndex((item) => item.name === s.name);
-                    const wraps = fromIdx !== -1 && sIdx !== -1 && sIdx <= fromIdx;
+                  (() => {
+                    const nextInfo = getNextShiftInfo(shifts, shiftFrom);
+                    if (!nextInfo?.shift) return <option value="">No valid next shift</option>;
                     return (
-                      <option key={s.id || s.name} value={s.name}>
-                        {wraps ? `${s.label} (Next Day)` : s.label}
+                      <option value={nextInfo.shift.name}>
+                        {nextInfo.nextDay ? `${nextInfo.shift.label} (Next Day)` : nextInfo.shift.label}
                       </option>
                     );
-                  })
+                  })()
                 )}
               </select>
             </div>
