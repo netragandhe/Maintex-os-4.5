@@ -2934,7 +2934,129 @@ export class QualityService {
     }
   }
 
+  /**
+   * R31: Return full dual-signature QA approval history for a batch (approvals + digital signatures).
+   */
+  async getBatchReleaseApprovals(tenantId: string, batchIdOrNumber: string) {
+    const ref = String(batchIdOrNumber || "").trim();
+    if (!ref) throw new ValidationError("batchId or batchNumber is required.");
+
+    const batchRes = await pool.query(
+      `SELECT id, batch_number, status, actual_volume, uom
+         FROM public.batches
+        WHERE tenant_id = $1::uuid AND (id::text = $2 OR LOWER(batch_number) = LOWER($2))
+        LIMIT 1`,
+      [tenantId, ref]
+    );
+    const batch = batchRes.rows[0];
+    if (!batch) throw new NotFoundError("Batch", `Batch '${ref}' not found.`);
+
+    const approvalsRes = await pool.query(
+      `SELECT id, approver_id, approver_name, approver_role, approval_order, disposition, comments, approved_at
+         FROM public.qa_release_approvals
+        WHERE tenant_id = $1::uuid AND batch_id = $2::uuid
+        ORDER BY approval_order ASC, approved_at ASC`,
+      [tenantId, batch.id]
+    );
+    const sigsRes = await pool.query(
+      `SELECT id, user_id, entity_type, entity_id, meaning, comments, signed_at
+         FROM public.digital_signatures
+        WHERE tenant_id = $1::uuid AND entity_id = $2
+        ORDER BY signed_at ASC`,
+      [tenantId, String(batch.id)]
+    );
+
+    const releaseApprovals = approvalsRes.rows.filter((a: any) => String(a.disposition || "").toUpperCase() === "RELEASED");
+    return {
+      batchId: batch.id,
+      batchNumber: batch.batch_number,
+      batchStatus: batch.status,
+      approvalCount: releaseApprovals.length,
+      dualSignatureComplete: releaseApprovals.length >= 2,
+      requiresSecondSigner: releaseApprovals.length === 1,
+      approvals: approvalsRes.rows,
+      signatures: sigsRes.rows,
+    };
+  }
+
+  /**
+   * R28: Server-side numeric spec evaluation — prevents clients from passing status:'PASS' on out-of-spec values.
+   */
+  private async evaluateCheckAgainstSpecs(
+    tenantId: string,
+    parameterName: string,
+    rawActual: any,
+    targetSpecStr?: string,
+    explicitMin?: number,
+    explicitMax?: number
+  ): Promise<{ evaluated: boolean; inSpec: boolean; reason?: string; minLimit?: number; maxLimit?: number }> {
+    const numMatch = String(rawActual ?? "").match(/-?\d+(\.\d+)?/);
+    if (!numMatch) return { evaluated: false, inSpec: true };
+    const measured = Number(numMatch[0]);
+    if (!Number.isFinite(measured)) return { evaluated: false, inSpec: true };
+
+    let minLim: number | undefined = Number.isFinite(Number(explicitMin)) && explicitMin !== undefined ? Number(explicitMin) : undefined;
+    let maxLim: number | undefined = Number.isFinite(Number(explicitMax)) && explicitMax !== undefined ? Number(explicitMax) : undefined;
+
+    // 1. Check tenant quality_specs table if explicit bounds not supplied
+    if (minLim === undefined && maxLim === undefined && parameterName) {
+      const specRes = await pool.query(
+        `SELECT min_limit, max_limit, target_value FROM public.quality_specs
+          WHERE tenant_id = $1::uuid AND LOWER(parameter_name) = LOWER($2)
+          LIMIT 1`,
+        [tenantId, parameterName]
+      ).catch(() => ({ rows: [] }));
+      if (specRes.rows[0]) {
+        if (specRes.rows[0].min_limit !== null && specRes.rows[0].min_limit !== undefined) minLim = Number(specRes.rows[0].min_limit);
+        if (specRes.rows[0].max_limit !== null && specRes.rows[0].max_limit !== undefined) maxLim = Number(specRes.rows[0].max_limit);
+      }
+    }
+
+    // 2. Parse numeric bounds from targetSpecStr (e.g. "0 - 4 C", "68-74", "<= 4", ">= 72")
+    if (minLim === undefined && maxLim === undefined && targetSpecStr) {
+      const s = String(targetSpecStr).trim();
+      const rangeMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(?:-|to|–)\s*(-?\d+(?:\.\d+)?)/i);
+      const lteMatch = s.match(/(?:<=|≤|max\s*:?)\s*(-?\d+(?:\.\d+)?)/i);
+      const gteMatch = s.match(/(?:>=|≥|min\s*:?)\s*(-?\d+(?:\.\d+)?)/i);
+      if (rangeMatch) {
+        minLim = Number(rangeMatch[1]);
+        maxLim = Number(rangeMatch[2]);
+      } else {
+        if (lteMatch) maxLim = Number(lteMatch[1]);
+        if (gteMatch) minLim = Number(gteMatch[1]);
+      }
+    }
+
+    if (minLim === undefined && maxLim === undefined) {
+      return { evaluated: false, inSpec: true };
+    }
+
+    const belowMin = minLim !== undefined && measured < minLim;
+    const aboveMax = maxLim !== undefined && measured > maxLim;
+    if (belowMin || aboveMax) {
+      return {
+        evaluated: true,
+        inSpec: false,
+        minLimit: minLim,
+        maxLimit: maxLim,
+        reason: `Measured ${measured} is out of specification (${minLim !== undefined ? `min ${minLim}` : ""}${minLim !== undefined && maxLim !== undefined ? ", " : ""}${maxLim !== undefined ? `max ${maxLim}` : ""})`,
+      };
+    }
+    return { evaluated: true, inSpec: true, minLimit: minLim, maxLimit: maxLim };
+  }
+
   async recordProcessCheck(tenantId: string, plantId: string, input: any, userId: string) {
+    const specEval = await this.evaluateCheckAgainstSpecs(
+      tenantId,
+      String(input.parameter || input.name || ""),
+      input.actual,
+      input.target,
+      input.minLimit,
+      input.maxLimit
+    );
+    // R28: Server-side spec evaluation overrides client 'OK' when out of specification
+    const computedStatus = specEval.evaluated ? (specEval.inSpec ? "OK" : "WARNING") : (input.status || "OK");
+
     const client = await pool.connect();
     try {
       const res = await client.query(`
@@ -2948,17 +3070,49 @@ export class QualityService {
         input.name || input.parameter || "In-Process Sensor Verification",
         input.parameter || input.name || "Telemetry Check",
         input.target || "Standard Spec",
-        input.actual || "Verified",
+        String(input.actual ?? "Verified"),
         input.line || "Line 1 - Processing Floor",
-        input.status || "OK",
+        computedStatus,
         input.timestamp || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       ]);
 
       const refreshed = await this.listProcessChecks(tenantId);
-      if ((input.status || "OK") === "WARNING") {
+      let autoHoldId: string | null = null;
+      let autoDeviationId: string | null = null;
+      if (computedStatus === "WARNING" || computedStatus === "FAIL") {
+        const failReason = specEval.reason || `In-process parameter ${input.parameter || input.name} out of target (${input.actual} vs ${input.target})`;
+        if (input.batch || input.lotNumber) {
+          const holdRes = await this.createQualityHold(
+            tenantId,
+            plantId,
+            {
+              lotNumber: input.lotNumber || `LOT-${input.batch}`,
+              batchId: input.batch || undefined,
+              reason: failReason,
+              severity: "HIGH",
+            } as any,
+            userId,
+            { skipLotCheck: !input.lotNumber }
+          ).catch(() => null);
+          autoHoldId = holdRes?.holdId || null;
+        }
+        const devRes = await this.reportDeviation(
+          tenantId,
+          plantId,
+          {
+            title: `Process Spec Breach: ${input.name || input.parameter || "Parameter"}`,
+            description: `${failReason}. Line: ${input.line || "N/A"}.`,
+            category: "PROCESS_SPEC_BREACH",
+            severity: "MAJOR",
+            holdId: autoHoldId || "None",
+          },
+          userId
+        ).catch(() => null);
+        autoDeviationId = (devRes as any)?.deviation?.id || (devRes as any)?.id || null;
+
         await this.pushQaAlert(tenantId, plantId, {
           title: `In-Process Warning — ${input.name || input.parameter || "Process Parameter"}`,
-          msg: `Actual ${input.actual || "—"} out of target ${input.target || "—"} on ${input.line || "Line"}.`,
+          msg: failReason,
           path: "/quality/checks/process",
           severity: "WARNING",
           targetRole: "PRODUCTION",
@@ -2969,7 +3123,11 @@ export class QualityService {
         success: true,
         data: refreshed,
         item: res.rows[0],
-        message: "In-process verification recorded successfully in database"
+        specEvaluated: specEval.evaluated,
+        inSpec: specEval.inSpec,
+        autoHoldId,
+        autoDeviationId,
+        message: `In-process verification recorded (${computedStatus})`,
       };
     } finally {
       client.release();
@@ -3093,16 +3251,28 @@ export class QualityService {
         }
       }
 
+      const specEval = await this.evaluateCheckAgainstSpecs(
+        tenantId,
+        String(input.type || existingRecord?.checkType || ""),
+        input.actual ?? existingRecord?.measuredValue,
+        input.target ?? existingRecord?.targetSpec,
+        input.minLimit,
+        input.maxLimit
+      );
+      // R28: Server-side spec evaluation overrides client 'PASS' if measured value breaches spec
+      const computedProductStatus = specEval.evaluated
+        ? (specEval.inSpec ? "PASS" : "FAIL")
+        : (input.status || existingRecord?.status || "PASS");
+
       let savedRecord;
       if (existingRecord) {
-        const updateData: any = {};
-        if (input.status !== undefined) updateData.status = input.status;
+        const updateData: any = { status: computedProductStatus };
         if (input.type !== undefined) updateData.checkType = input.type;
         if (input.batch !== undefined) updateData.batchNumber = input.batch;
         if (input.sku !== undefined) updateData.skuName = input.sku;
         if (input.line !== undefined) updateData.lineName = input.line;
         if (input.target !== undefined) updateData.targetSpec = input.target;
-        if (input.actual !== undefined) updateData.measuredValue = input.actual;
+        if (input.actual !== undefined) updateData.measuredValue = String(input.actual);
         if (input.notes !== undefined) updateData.notes = input.notes;
 
         const [updated] = await db
@@ -3124,8 +3294,8 @@ export class QualityService {
             skuName: input.sku || "Finished Goods SKU",
             lineName: input.line || "Line 1",
             targetSpec: input.target || "Spec Range",
-            measuredValue: input.actual || "Verified",
-            status: input.status || "PASS",
+            measuredValue: String(input.actual ?? "Verified"),
+            status: computedProductStatus,
             notes: input.notes || null,
             checkedAt: new Date()
           })

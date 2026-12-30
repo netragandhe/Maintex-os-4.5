@@ -1286,19 +1286,42 @@ export class ProductionService {
    * Identifies packaging workflow for an order.
    * Strictly notes that Packaging execution logic is Developer 2's scope.
    */
-  async executePackagingWorkflow(tenantId: string, orderId: string) {
+  async executePackagingWorkflow(
+    tenantId: string,
+    orderId: string,
+    input?: any,
+    userId?: string,
+    plantId?: string
+  ) {
     const order = await this.getOrderById(tenantId, orderId);
     this.assertOrderWorkflow(order, "PACKAGING");
+    const { packagingService } = await import("./packaging.service.js");
+    if (input && (input.packagingRunId || input.packagingMaterialLotId || input.packagingMaterialLotNumber || input.outputCases)) {
+      const exec = await packagingService.executePackagingRun(
+        tenantId,
+        plantId || order.plantId,
+        { ...input, productionOrderId: order.id },
+        userId
+      );
+      return {
+        ...exec,
+        message: `Packaging run executed for order "${order.orderNumber}" (FG lot ${exec.finishedLot.lotNumber}).`,
+        workflow: identifyOrderWorkflow("PACKAGING"),
+        materialFlow: "WIP → Packaging → Finished Goods",
+      };
+    }
+    const runs = await packagingService.listPackagingRuns(tenantId, order.id);
     return {
       success: true,
-      message: `Order "${order.orderNumber}" identified as Packaging order (WIP → Packaging → Finished Goods). Packaging execution is strictly managed under Developer 2 scope.`,
+      message: `Order "${order.orderNumber}" is ready for Packaging execution (WIP → Packaging → Finished Goods).`,
       workflow: identifyOrderWorkflow("PACKAGING"),
       materialFlow: "WIP → Packaging → Finished Goods",
       orderId: order.id,
       orderNumber: order.orderNumber,
       status: order.status,
-      developerScope: "DEVELOPER_2_PACKAGING",
-      executionImplemented: false,
+      executionImplemented: true,
+      packagingRunsCount: runs.length,
+      latestPackagingRun: runs[0] || null,
     };
   }
 
@@ -1829,22 +1852,46 @@ export class ProductionService {
     const tid = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
-      const step = Number(input.stepNumber || 1) + 1;
+      const stepNumber = Number(input.stepNumber || 1);
+      const nextStep = stepNumber + 1;
       // Progress tracking only: completing a batch must go through completeProcessingBatch (weighing,
       // steps, timers and CCP evidence are verified there). This endpoint used to mark batches "Completed".
-      if (step >= 6) {
+      if (nextStep >= 6) {
         throw new BusinessRuleError("Use batch completion to complete the batch; it verifies weighings, steps and CCP records.");
       }
-      const progress = Math.min(100, Math.round((step / 6) * 100));
+      const progress = Math.min(100, Math.round((nextStep / 6) * 100));
       const res = await client.query(`
         UPDATE batches
         SET current_step = $2, progress_percent = $3, updated_at = NOW()
         WHERE (id::text = $1 OR batch_number = $1) AND tenant_id = $4
           AND UPPER(status) IN ('PROCESSING', 'IN_PROGRESS', 'IN_PROCESS')
-        RETURNING status;
-      `, [batchId, step, progress, tid]);
+        RETURNING id, batch_number, status;
+      `, [batchId, nextStep, progress, tid]);
       if (!res.rows[0]) throw new NotFoundError(`Processing batch "${batchId}" (in progress)`);
-      return { id: batchId, currentStep: step, progressPercent: progress, status: res.rows[0].status };
+
+      const resolvedBatchId = res.rows[0].id;
+      const stepName = String(input.stepName || input.name || `Step ${stepNumber}`).trim();
+      const paramsJson = input.parameters && typeof input.parameters === "object" ? input.parameters : {};
+      const operatorUuid = isValidUuid(input.operatorId) ? input.operatorId : (isValidUuid(userId) ? userId : null);
+      const startedAt = input.startedAt ? new Date(input.startedAt) : new Date();
+      const completedAt = input.completedAt ? new Date(input.completedAt) : new Date();
+
+      const stepRes = await client.query(
+        `INSERT INTO public.batch_steps (
+           batch_id, step_number, step_name, status, operator_id, parameters, started_at, completed_at, notes
+         ) VALUES ($1::uuid, $2, $3, 'COMPLETED', $4::uuid, $5::jsonb, $6, $7, $8)
+         RETURNING id, step_number, step_name, status, operator_id, parameters, started_at, completed_at, notes`,
+        [resolvedBatchId, stepNumber, stepName, operatorUuid, JSON.stringify(paramsJson), startedAt, completedAt, input.notes || null]
+      );
+
+      return {
+        id: resolvedBatchId,
+        batchNumber: res.rows[0].batch_number,
+        currentStep: nextStep,
+        progressPercent: progress,
+        status: res.rows[0].status,
+        recordedStep: stepRes.rows[0],
+      };
     } finally {
       client.release();
     }
@@ -9224,6 +9271,26 @@ export class ProductionService {
         };
       }
 
+      // 8b. R29 Mass-Balance Guard: reject scrap that makes output + total scrap exceed batch input
+      const existingScrapRes = await client.query(
+        `SELECT quantity, uom FROM public.batch_scrap_loss_records WHERE processing_batch_id = $1`,
+        [batch.batchId]
+      );
+      let existingScrapInBatchUom = 0;
+      for (const sr of existingScrapRes.rows) {
+        const c = convertQuantity(Number(sr.quantity || 0), String(sr.uom || batchUom), batchUom);
+        existingScrapInBatchUom += c.compatible ? c.convertedQuantity : Number(sr.quantity || 0);
+      }
+      const newScrapConv = convertQuantity(quantity, scrapUom, batchUom);
+      const newScrapInBatchUom = newScrapConv.compatible ? newScrapConv.convertedQuantity : quantity;
+      const batchInputCap = Number(batch.targetVolume || 0);
+      const batchOutputQty = Number(batch.actualVolume || 0);
+      if (batchInputCap > 0 && batchOutputQty + existingScrapInBatchUom + newScrapInBatchUom > batchInputCap + 1e-6) {
+        throw new BusinessRuleError(
+          `Mass-balance violation (R29): output (${batchOutputQty}) + total scrap (${Number((existingScrapInBatchUom + newScrapInBatchUom).toFixed(4))}) exceeds batch input (${batchInputCap} ${batchUom}).`
+        );
+      }
+
       // 9. Persist Scrap / Loss Record
       const recordedBy = userContext?.userName || userContext?.email || userContext?.userId || "Operator";
       const recordedAt = validated.recordedAt ? new Date(validated.recordedAt) : new Date();
@@ -9456,21 +9523,12 @@ export class ProductionService {
       distinctReasonsRes.rows.forEach(r => { if (r.reason) reasonsSet.add(r.reason); });
       defaultReasons.forEach(re => reasonsSet.add(re));
 
-      // 6. Aggregate total scrap quantity normalized to batch UOM
+      // 6. Aggregate total scrap quantity normalized to the batch's actual UOM (R29: do not force non-KG batches to KG)
+      const targetBatchUom = String(batch.batchUom || "KG").trim();
       let totalScrapQuantity = 0;
       records.forEach(r => {
-        const u = (r.uom || "").trim().toUpperCase();
-        if (["G", "GRAM", "GRAMS"].includes(u)) {
-          totalScrapQuantity += r.quantity * 0.001;
-        } else if (["MG"].includes(u)) {
-          totalScrapQuantity += r.quantity * 0.000001;
-        } else if (["TON", "TONS", "MT"].includes(u)) {
-          totalScrapQuantity += r.quantity * 1000;
-        } else if (["LB", "LBS"].includes(u)) {
-          totalScrapQuantity += r.quantity * 0.453592;
-        } else {
-          totalScrapQuantity += r.quantity;
-        }
+        const conv = convertQuantity(Number(r.quantity || 0), String(r.uom || targetBatchUom), targetBatchUom);
+        totalScrapQuantity += conv.compatible ? conv.convertedQuantity : Number(r.quantity || 0);
       });
       totalScrapQuantity = Math.round(totalScrapQuantity * 10000) / 10000;
 
@@ -9478,7 +9536,7 @@ export class ProductionService {
         success: true,
         batchId: batch.batchId,
         batchNumber: batch.batchNumber,
-        batchUom: batch.batchUom,
+        batchUom: targetBatchUom,
         totalScrapQuantity,
         recordsCount: records.length,
         categories: Array.from(categoriesSet),
@@ -9490,6 +9548,90 @@ export class ProductionService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * R29: Mass-Balance Reconciliation for a Batch:
+   * Input = Good Output + Waste/Scrap + Process Loss + Remaining WIP (all normalized to batch UOM).
+   */
+  async reconcileBatchMassBalance(tenantId: string, batchIdOrNumber: string) {
+    const tId = requireTenantId(tenantId);
+    const ref = String(batchIdOrNumber || "").trim();
+    if (!ref) throw new ValidationError("batchId or batchNumber is required.");
+
+    const batchRes = await pool.query(
+      `SELECT b.id, b.batch_number, b.production_order_id, b.status, b.uom,
+              b.target_volume, b.actual_volume, po.order_number
+         FROM public.batches b
+         LEFT JOIN public.production_orders po ON po.id = b.production_order_id
+        WHERE b.tenant_id = $1::uuid AND (b.id::text = $2 OR LOWER(b.batch_number) = LOWER($2))
+        LIMIT 1`,
+      [tId, ref]
+    );
+    const batch = batchRes.rows[0];
+    if (!batch) throw new NotFoundError("Batch", `Batch '${ref}' not found.`);
+
+    const batchUom = String(batch.uom || "KG").trim();
+
+    // 1. Sum net issued input (CONSUMPTION/ISSUE minus RETURN) for this batch/order in batch UOM
+    const txRes = await pool.query(
+      `SELECT type, quantity, uom
+         FROM public.inventory_transactions
+        WHERE tenant_id = $1::uuid
+          AND (reference_id = $2 OR reference_id = $3 OR reference_id = $4 OR reference_id LIKE $5)`,
+      [tId, batch.id, batch.batch_number, batch.production_order_id || "", `%${batch.batch_number}%`]
+    );
+    let ledgerInput = 0;
+    for (const tx of txRes.rows) {
+      const t = String(tx.type || "").toUpperCase();
+      const conv = convertQuantity(Number(tx.quantity || 0), String(tx.uom || batchUom), batchUom);
+      const q = conv.compatible ? conv.convertedQuantity : Number(tx.quantity || 0);
+      if (t === "CONSUMPTION" || t === "ISSUE") ledgerInput += q;
+      else if (t === "RETURN") ledgerInput -= q;
+    }
+
+    const totalInput = Number((ledgerInput > 0 ? ledgerInput : Number(batch.target_volume || 0)).toFixed(4));
+    const goodOutput = Number(Number(batch.actual_volume || 0).toFixed(4));
+
+    // 2. Sum waste/scrap in batch UOM
+    const scrapRes = await pool.query(
+      `SELECT quantity, uom FROM public.batch_scrap_loss_records
+        WHERE tenant_id = $1::uuid AND processing_batch_id = $2::uuid`,
+      [tId, batch.id]
+    ).catch(() => ({ rows: [] }));
+    let totalWaste = 0;
+    for (const sr of scrapRes.rows) {
+      const conv = convertQuantity(Number(sr.quantity || 0), String(sr.uom || batchUom), batchUom);
+      totalWaste += conv.compatible ? conv.convertedQuantity : Number(sr.quantity || 0);
+    }
+    totalWaste = Number(totalWaste.toFixed(4));
+
+    const remainingWip = ["COMPLETED", "RELEASED", "CLOSED"].includes(String(batch.status || "").toUpperCase())
+      ? 0
+      : Number(Math.max(0, totalInput - goodOutput - totalWaste).toFixed(4));
+    const processLoss = ["COMPLETED", "RELEASED", "CLOSED"].includes(String(batch.status || "").toUpperCase())
+      ? Number(Math.max(0, totalInput - goodOutput - totalWaste).toFixed(4))
+      : 0;
+    const balanceVariance = Number((totalInput - (goodOutput + totalWaste + processLoss + remainingWip)).toFixed(4));
+    const isImpossible = totalInput > 0 && (goodOutput + totalWaste) > totalInput + 1e-6;
+    const yieldPercent = totalInput > 0 ? Number(((goodOutput / totalInput) * 100).toFixed(2)) : null;
+
+    return {
+      batchId: batch.id,
+      batchNumber: batch.batch_number,
+      orderNumber: batch.order_number || null,
+      status: batch.status,
+      uom: batchUom,
+      totalInput,
+      goodOutput,
+      totalWaste,
+      processLoss,
+      remainingWip,
+      balanceVariance,
+      reconciled: !isImpossible && Math.abs(balanceVariance) <= 1e-4,
+      isImpossible,
+      yieldPercent,
+    };
   }
 
   /**

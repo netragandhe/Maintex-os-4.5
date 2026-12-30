@@ -1,5 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { qualityController } from "./quality.controller.js";
+import { qualityService } from "./quality.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
+import { requireTenantId } from "../../shared/utils/tenantContext.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { requireModule } from "../../middleware/requireModule.js";
@@ -78,6 +81,10 @@ export async function qualityRoutes(fastify: FastifyInstance) {
   fastify.get("/release/queue", { schema: { tags: ["Quality & QMS"], summary: "List Batches Pending QA Release" } }, qualityController.getQaReleaseQueue.bind(qualityController));
   fastify.get("/release/metrics", { schema: { tags: ["Quality & QMS"], summary: "Get QA Release Queue KPI Metrics from DB" } }, qualityController.getQaReleaseMetrics.bind(qualityController));
   fastify.get("/release/review/:batchId", { schema: { tags: ["Quality & QMS"], summary: "Get Batch Quality Release Review Dossier" } }, qualityController.getBatchReleaseDossier.bind(qualityController));
+  fastify.get("/release/approvals/:batchId", { schema: { tags: ["Quality & QMS"], summary: "Get Dual-Signature QA Release Approval History (R31)" } }, async (req: any, reply) => {
+    const data = await qualityService.getBatchReleaseApprovals(requireTenantId(req.user?.tenantId), req.params.batchId);
+    return reply.send(formatSuccess(data));
+  });
   fastify.get("/queue", { schema: { tags: ["Quality & QMS"], summary: "List Batches Pending QA Release" } }, qualityController.getQaReleaseQueue.bind(qualityController));
   fastify.post("/release/authorize", { preHandler: [requirePolicyAction("BATCH_QA_RELEASE")], schema: { tags: ["Quality & QMS"], summary: "21 CFR Part 11 QA Digital Batch Release Authorization" } }, qualityController.authorizeBatchRelease.bind(qualityController));
   fastify.post("/release/export", { schema: { tags: ["Quality & QMS"], summary: "Export QA Release Queue Report" } }, qualityController.exportReleaseQueue.bind(qualityController));

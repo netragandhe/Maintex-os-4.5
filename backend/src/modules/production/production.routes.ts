@@ -1,5 +1,9 @@
 import { FastifyInstance } from "fastify";
 import { productionController } from "./production.controller.js";
+import { packagingService } from "./packaging.service.js";
+import { productionService } from "./production.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
+import { requireTenantId } from "../../shared/utils/tenantContext.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { requireModule } from "../../middleware/requireModule.js";
@@ -117,6 +121,41 @@ export async function productionRoutes(fastify: FastifyInstance) {
   fastify.put("/orders/:id", { schema: { tags: ["Production & MES"], summary: "Update Production Order" } }, productionController.updateOrder.bind(productionController));
   fastify.patch("/orders/:id/status", { schema: { tags: ["Production & MES"], summary: "Advance Production Order Status" } }, productionController.updateOrderStatus.bind(productionController));
   fastify.delete("/orders/:id", { schema: { tags: ["Production & MES"], summary: "Delete Production Order" } }, productionController.deleteOrder.bind(productionController));
+
+  // Packaging Setup Verification & Execution (MP-2 WP-D: R27)
+  fastify.post("/packaging/verify-setup", { schema: { tags: ["Production & MES"], summary: "Verify Packaging Setup (Pack Size & Label Code)" } }, async (req: any, reply) => {
+    const data = await packagingService.verifyPackagingSetup(
+      requireTenantId(req.user?.tenantId),
+      req.user?.plantId,
+      req.body || {},
+      req.user?.userId
+    );
+    return reply.code(201).send(formatSuccess(data, "Packaging setup verified"));
+  });
+  fastify.post("/packaging/execute", { schema: { tags: ["Production & MES"], summary: "Execute Packaging Run (Consumes Packaging & Creates FG Lot)" } }, async (req: any, reply) => {
+    const data = await packagingService.executePackagingRun(
+      requireTenantId(req.user?.tenantId),
+      req.user?.plantId,
+      req.body || {},
+      req.user?.userId
+    );
+    return reply.code(201).send(formatSuccess(data, "Packaging run executed"));
+  });
+  fastify.get("/packaging/runs", { schema: { tags: ["Production & MES"], summary: "List Packaging Runs" } }, async (req: any, reply) => {
+    const q = (req.query || {}) as { productionOrderId?: string };
+    const data = await packagingService.listPackagingRuns(requireTenantId(req.user?.tenantId), q.productionOrderId);
+    return reply.send(formatSuccess(data));
+  });
+
+  // Mass Balance Reconciliation (MP-2 WP-D: R29)
+  fastify.get("/batches/:batchId/mass-balance", { schema: { tags: ["Production & MES"], summary: "Reconcile Batch Mass Balance" } }, async (req: any, reply) => {
+    const data = await productionService.reconcileBatchMassBalance(requireTenantId(req.user?.tenantId), req.params.batchId);
+    return reply.send(formatSuccess(data));
+  });
+  fastify.get("/processing-batches/:batchId/mass-balance", { schema: { tags: ["Production & MES"], summary: "Reconcile Processing Batch Mass Balance Alias" } }, async (req: any, reply) => {
+    const data = await productionService.reconcileBatchMassBalance(requireTenantId(req.user?.tenantId), req.params.batchId);
+    return reply.send(formatSuccess(data));
+  });
 
   // Batches / eBR
   fastify.get("/batches", { schema: { tags: ["Production & MES"], summary: "List 6-Step eBR Batches" } }, productionController.getBatches.bind(productionController));
