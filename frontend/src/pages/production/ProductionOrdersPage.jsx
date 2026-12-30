@@ -577,21 +577,38 @@ export function ProductionOrdersPage() {
     return "";
   }, [getScopedCompanyStorageKey]);
 
+  const producibleSkus = useMemo(() => {
+    if (!Array.isArray(skus)) return [];
+    return skus.filter((s) => {
+      const active = s.isActive !== false && s.is_active !== false;
+      const cat = String(s.category || "").toUpperCase();
+      return active && (cat === "FINISHED_GOODS" || cat === "SEMI_FINISHED" || cat === "FINISHED GOOD" || cat === "FINISHED GOODS");
+    });
+  }, [skus]);
+
+  const resolveDefaultPlantId = useCallback(() => {
+    const userPlantId = currentRole?.user?.plantId || currentRole?.user?.plant_id || "";
+    if (userPlantId && plants.some((p) => String(p.id) === String(userPlantId) || String(p.plantId) === String(userPlantId))) {
+      return String(userPlantId);
+    }
+    return plants.length === 1 ? String(plants[0].id) : "";
+  }, [currentRole, plants]);
+
   const getInitialFormData = () => ({
     orderNumber: "",
     companyId: resolveAuthorizedCompanyId(authorizedCompanies),
-    plantId: plants[0]?.id || "",
+    plantId: resolveDefaultPlantId(),
     parentProductionOrderId: "",
     apsScheduleId: "",
-    skuId: skus[0]?.skuId || skus[0]?.id || "",
+    skuId: producibleSkus[0]?.skuId || producibleSkus[0]?.id || "",
     bomId: "",
     recipeId: "",
     recipe: "",
     bom: "",
     lineId: "",
     orderType: "PROCESSING", // PROCESSING | PACKAGING
-    targetQuantity: 10000,
-    uom: skus[0]?.uom || "KG",
+    targetQuantity: "",
+    uom: producibleSkus[0]?.uom || "KG",
     priority: "NORMAL",
     status: "PLANNED",
     plannedStart: formatDatetimeLocal(new Date()),
@@ -618,35 +635,38 @@ export function ProductionOrdersPage() {
     notes: ""
   });
 
-  // Keep default companyId / plantId strictly aligned with authorized tenant master data
+  // Clear company, plant, SKU, and form state on user/tenant change
+  const sessionKey = `${currentRole?.user?.id || ""}:${currentRole?.user?.tenantId || ""}`;
+  useEffect(() => {
+    setFormData(getInitialFormData());
+  }, [sessionKey]);
+
+  // Keep default companyId / plantId strictly aligned with authorized tenant master data (never override plantId from BOM/SKU)
   useEffect(() => {
     const nextCompanyId = resolveAuthorizedCompanyId(authorizedCompanies, formData.companyId);
     if (nextCompanyId !== formData.companyId) {
       setFormData((prev) => ({ ...prev, companyId: nextCompanyId }));
       persistSelectedCompanyId(nextCompanyId);
     }
-    if (!formData.plantId && plants.length > 0) {
-      setFormData((prev) => ({ ...prev, plantId: plants[0].id }));
+    if (!formData.plantId) {
+      const defPlant = resolveDefaultPlantId();
+      if (defPlant) {
+        setFormData((prev) => ({ ...prev, plantId: defPlant }));
+      }
     }
-    if (!formData.skuId && skus.length > 0) {
+    if (!formData.skuId && producibleSkus.length > 0) {
       setFormData((prev) => ({
         ...prev,
-        skuId: skus[0].skuId || skus[0].id,
-        uom: skus[0].uom || prev.uom
+        skuId: producibleSkus[0].skuId || producibleSkus[0].id,
+        uom: producibleSkus[0].uom || prev.uom
       }));
     }
     if (formData.orderType === "PROCESSING" && !formData.bomId && !formData.bom && !formData.recipe && availableBoms.length > 0) {
-      const targetSkuId = formData.skuId || skus[0]?.skuId || skus[0]?.id;
+      const targetSkuId = formData.skuId || producibleSkus[0]?.skuId || producibleSkus[0]?.id;
       const defaultBom =
         availableBoms.find((b) => String(b.skuId || b.sku_id) === String(targetSkuId)) || availableBoms[0];
       if (defaultBom) {
         const bomSkuId = defaultBom.skuId || defaultBom.sku_id;
-        const matchedSku = skus.find((s) => (s.skuId || s.id) === bomSkuId);
-        const matchedPlantId =
-          defaultBom.plantId ||
-          defaultBom.plant_id ||
-          matchedSku?.plantId ||
-          matchedSku?.plant_id;
         setFormData((prev) => ({
           ...prev,
           bomId: defaultBom.id,
@@ -654,12 +674,11 @@ export function ProductionOrdersPage() {
           recipeId: defaultBom.id,
           recipe: defaultBom.name || defaultBom.bomNumber,
           skuId: bomSkuId || prev.skuId,
-          plantId: matchedPlantId || prev.plantId,
           uom: defaultBom.batchUom || defaultBom.batch_uom || prev.uom,
         }));
       }
     }
-  }, [authorizedCompanies, formData.companyId, resolveAuthorizedCompanyId, persistSelectedCompanyId, plants, skus, availableBoms, formData.orderType, formData.bomId]);
+  }, [authorizedCompanies, formData.companyId, resolveAuthorizedCompanyId, persistSelectedCompanyId, resolveDefaultPlantId, producibleSkus, availableBoms, formData.orderType, formData.bomId]);
 
   const getTarget = (o) => Number(o?.targetQuantity ?? o?.quantity ?? o?.targetQty ?? 1) || 1;
 
@@ -736,18 +755,11 @@ export function ProductionOrdersPage() {
         availableBoms.find((b) => String(b.skuId || b.sku_id) === String(initial.skuId)) || availableBoms[0];
       if (defaultBom) {
         const bomSkuId = defaultBom.skuId || defaultBom.sku_id;
-        const matchedSku = skus.find((s) => (s.skuId || s.id) === bomSkuId);
-        const matchedPlantId =
-          defaultBom.plantId ||
-          defaultBom.plant_id ||
-          matchedSku?.plantId ||
-          matchedSku?.plant_id;
         initial.bomId = defaultBom.id;
         initial.bom = defaultBom.bomNumber || defaultBom.bom_number || defaultBom.name;
         initial.recipeId = defaultBom.id;
         initial.recipe = defaultBom.name || defaultBom.bomNumber;
         initial.skuId = bomSkuId || initial.skuId;
-        initial.plantId = matchedPlantId || initial.plantId;
         initial.uom = defaultBom.batchUom || defaultBom.batch_uom || initial.uom;
       }
     }

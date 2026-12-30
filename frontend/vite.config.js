@@ -3,9 +3,18 @@ import { defineConfig, loadEnv } from 'vite'
 import path from 'path'
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   // Load .env variables based on current mode (development/production)
   const env = loadEnv(mode, process.cwd(), '')
+
+  if (command === 'build' && mode === 'production') {
+    const apiUrl = String(env.VITE_API_URL || process.env.VITE_API_URL || '').trim();
+    if (!apiUrl || /localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(apiUrl)) {
+      throw new Error(
+        `Production frontend build blocked: VITE_API_URL must be set to a non-localhost URL (got "${apiUrl || '(empty)'}").`
+      );
+    }
+  }
 
   return {
     plugins: [react()],
@@ -70,6 +79,13 @@ export default defineConfig(({ mode }) => {
     define: {
       __APP_VERSION__: JSON.stringify(env.VITE_APP_VERSION || '1.0.0'),
       __APP_NAME__: JSON.stringify(env.VITE_APP_NAME || 'MaintenX OS'),
+      __BUILD_COMMIT__: JSON.stringify(
+        env.VITE_BUILD_COMMIT ||
+          process.env.VITE_BUILD_COMMIT ||
+          process.env.RAILWAY_GIT_COMMIT_SHA ||
+          process.env.GIT_COMMIT ||
+          'unknown'
+      ),
     },
   }
 })

@@ -20,7 +20,9 @@ import { verifySignature } from "../../shared/services/signature.service.js";
 import { productionService } from "../production/production.service.js";
 import { recordBatchCcpCheckSchema } from "../production/production.schema.js";
 import { qualityService } from "../quality/quality.service.js";
-import { UnauthorizedError, BusinessRuleError, ValidationError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { UnauthorizedError, BusinessRuleError, ValidationError, NotFoundError, ForbiddenError, ConflictError } from "../../shared/errors/AppError.js";
+import { logAuditTrail } from "../../middleware/auditContext.js";
+import { exceptionsService } from "../exceptions/exceptions.service.js";
 import { eq, and, or, inArray, ilike, desc, asc, sql } from "drizzle-orm";
 import { sealQaAudit } from "../../shared/utils/auditHash.js";
 
@@ -2938,9 +2940,15 @@ export class DashboardsService {
   }
 
   // ─── Escalations Console (P1 Control Tower) ─────────────────────────────────
-  async getEscalations(tenantId: string) {
+  async getEscalations(tenantId: string, plantId?: string | null) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
     try {
+      const params: any[] = [validTenant];
+      let plantClause = "";
+      if (plantId && isValidUuid(plantId) && plantId !== "ALL") {
+        params.push(plantId);
+        plantClause = ` AND pe.plant_id = $${params.length}`;
+      }
       const res = await pool.query(
         `SELECT pe.id,
                 pe.severity,
@@ -2949,17 +2957,19 @@ export class DashboardsService {
                 pe.impact_description AS "details",
                 pe.category,
                 pe.stage,
+                pe.plant_id AS "plantId",
                 pe.status,
                 pe.resolved_at AS "resolvedAt",
                 pe.created_at AS "createdAt",
                 pe.work_order_id AS "workOrderId",
-                wo.wo_number AS "workOrderNumber"
+                wo.wo_number AS "workOrderNumber",
+                wo.status AS "workOrderStatus"
          FROM public.pm_exceptions pe
          LEFT JOIN public.work_orders wo
            ON wo.id = pe.work_order_id AND wo.tenant_id = pe.tenant_id
-         WHERE pe.tenant_id = $1::uuid
+         WHERE pe.tenant_id = $1::uuid${plantClause}
          ORDER BY pe.created_at DESC`,
-        [validTenant]
+        params
       );
 
       if (res.rows && res.rows.length > 0) {
@@ -2971,11 +2981,13 @@ export class DashboardsService {
           details: r.details,
           category: r.category,
           stage: r.stage || "PACKAGING",
+          plantId: r.plantId || null,
           status: r.status || "Active",
           resolvedAt: r.resolvedAt,
           createdAt: r.createdAt,
           workOrderId: r.workOrderId || null,
           workOrderNumber: r.workOrderNumber || null,
+          workOrderStatus: r.workOrderStatus || null,
         }));
       }
     } catch (e: any) {
@@ -2984,50 +2996,44 @@ export class DashboardsService {
     return [];
   }
 
-  async dispatchEscalation(tenantId: string, payload: { id?: string; action?: string; resolutionNotes?: string; targetRole?: string; severity?: string; subject?: string; details?: string }) {
-    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+  async dispatchEscalation(
+    tenantId: string,
+    payload: { id?: string; action?: string; resolutionNotes?: string; targetRole?: string; severity?: string; subject?: string; details?: string; plantId?: string },
+    actorUserId?: string,
+    actorRole?: string,
+    ipAddress?: string,
+    userPlantId?: string
+  ) {
+    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, userPlantId || payload.plantId);
 
-    // Handle explicit resolve action cleanly instead of spawning a duplicate escalation
-    if (payload.action === "resolve" && payload.id) {
-      try {
-        const [resolved] = await db
-          .update(pmExceptions)
-          .set({
-            status: "Resolved",
-            resolutionNotes: payload.resolutionNotes || "Supervisor signed off resolution.",
-            resolvedAt: new Date(),
-            updatedAt: new Date()
-          })
-          .where(and(eq(pmExceptions.id, payload.id), eq(pmExceptions.tenantId, validTenant)))
-          .returning();
-
-        if (!resolved && isValidUuid(payload.id)) {
-          await db
-            .update(exceptions)
-            .set({ status: "RESOLVED", resolvedAt: new Date() })
-            .where(and(eq(exceptions.id, payload.id), eq(exceptions.tenantId, validTenant)));
-        }
-
-        await notifyHandoff({
-          tenantId: validTenant,
-          plantId: validPlant,
-          title: `Exception Resolved: ${payload.id}`,
-          message: `Exception ${payload.id} marked Resolved by Operations Supervisor.`,
-          category: "PRODUCTION",
-          severity: "INFO",
-          targetRole: "LINELEAD",
-          linkUrl: "/supervisor/exceptions"
-        });
-
-        return {
-          id: payload.id,
-          status: "Resolved",
-          resolvedAt: new Date().toISOString(),
-          message: `Exception #${payload.id} marked as Resolved in PostgreSQL.`
-        };
-      } catch (e: any) {
-        console.warn("dispatchEscalation resolve error:", e.message);
+    // Handle explicit resolve action cleanly: delegate to exceptionsService (enforces role, 404, 409 linked WO, audit log) and NEVER fall through on error.
+    if (payload.action === "resolve") {
+      if (!payload.id) {
+        throw new ValidationError("Exception ID is required to resolve.");
       }
+      const resolved = await exceptionsService.resolveException(
+        payload.id,
+        { resolutionNotes: payload.resolutionNotes || "Supervisor signed off resolution." },
+        validTenant,
+        { userId: actorUserId, role: actorRole, ipAddress }
+      );
+      await notifyHandoff({
+        tenantId: validTenant,
+        plantId: resolved.plantId && isValidUuid(resolved.plantId) ? resolved.plantId : validPlant,
+        title: `Exception Resolved: ${payload.id}`,
+        message: `Exception ${payload.id} marked Resolved.`,
+        category: "PRODUCTION",
+        severity: "INFO",
+        targetRole: "LINELEAD",
+        linkUrl: "/supervisor/exceptions"
+      }).catch(() => null);
+
+      return {
+        id: payload.id,
+        status: "Resolved",
+        resolvedAt: resolved.resolvedAt ? new Date(resolved.resolvedAt).toISOString() : new Date().toISOString(),
+        message: `Exception #${payload.id} marked as Resolved in PostgreSQL.`
+      };
     }
 
     const id = `EXC-2026-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -5221,13 +5227,15 @@ export class DashboardsService {
 
   async submitReportIssue(
     tenantId: string,
-    payload: { issueType: string; assetId: string; severity: string; description: string },
-    actorUserId: string
+    payload: { issueType: string; assetId: string; severity: string; description: string; plantId?: string },
+    actorUserId: string,
+    userPlantId?: string,
+    ipAddress?: string
   ) {
     if (!actorUserId || !isValidUuid(actorUserId)) {
       throw new UnauthorizedError("Authenticated user is required to log an issue.");
     }
-    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, userPlantId || payload.plantId);
     if (!validPlant) {
       throw new ValidationError("A valid plant is required for this organization.");
     }
@@ -5324,7 +5332,17 @@ export class DashboardsService {
       client.release();
     }
 
-    // Best-effort live notification after commit so a notification hiccup never masks a saved ticket.
+    // Best-effort live notification + audit log after commit
+    await logAuditTrail({
+      tenantId: validTenant,
+      plantId: validPlant,
+      userId: actorUserId,
+      action: "CREATE_EXCEPTION",
+      entityType: "pm_exceptions",
+      entityId: ticketId,
+      newValues: { ticketId, severity, issueType, plantId: validPlant, workOrderId: createdWorkOrderId, workOrderNumber: createdWorkOrderNumber },
+      ipAddress,
+    }).catch(() => null);
     try {
       await createLiveNotification({
         tenantId: validTenant,
@@ -5342,6 +5360,7 @@ export class DashboardsService {
     return {
       id: ticketId,
       ticketId,
+      plantId: validPlant,
       workOrderId: createdWorkOrderId,
       workOrderNumber: createdWorkOrderNumber,
       severity,
@@ -5356,13 +5375,15 @@ export class DashboardsService {
 
   async triggerEmergencyCall(
     tenantId: string,
-    payload: { hazardType: string },
-    actorUserId: string
+    payload: { hazardType: string; plantId?: string },
+    actorUserId: string,
+    userPlantId?: string,
+    ipAddress?: string
   ) {
     if (!actorUserId || !isValidUuid(actorUserId)) {
       throw new UnauthorizedError("Authenticated user is required to trigger an emergency call.");
     }
-    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, userPlantId || payload.plantId);
     if (!validPlant) {
       throw new ValidationError("A valid plant is required for this organization.");
     }
@@ -5415,7 +5436,17 @@ export class DashboardsService {
       client.release();
     }
 
-    // Best-effort live notification after commit so a notification hiccup never masks a saved emergency.
+    // Best-effort live notification + audit log after commit
+    await logAuditTrail({
+      tenantId: validTenant,
+      plantId: validPlant,
+      userId: actorUserId,
+      action: "CREATE_EXCEPTION",
+      entityType: "pm_exceptions",
+      entityId: ticketId,
+      newValues: { ticketId, severity: "P1", hazardType, plantId: validPlant, workOrderId: createdWorkOrderId, workOrderNumber: woNumber },
+      ipAddress,
+    }).catch(() => null);
     try {
       await createLiveNotification({
         tenantId: validTenant,
@@ -5433,6 +5464,7 @@ export class DashboardsService {
     return {
       id: ticketId,
       ticketId,
+      plantId: validPlant,
       workOrderId: createdWorkOrderId,
       workOrderNumber: woNumber,
       severity: "P1",

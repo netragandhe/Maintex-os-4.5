@@ -78,7 +78,10 @@ export function CommandCenter() {
   }, [breakdowns]);
 
   const p1Exceptions = useMemo(() => {
-    return exceptions.filter((e) => e.severity === "P1" || e.severity === "Critical");
+    return exceptions.filter((e) => {
+      const st = String(e.status || "").toLowerCase();
+      return (e.severity === "P1" || e.severity === "Critical") && st !== "resolved" && st !== "closed";
+    });
   }, [exceptions]);
 
   const [apiData, setApiData] = useState(null);

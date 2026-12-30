@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { usePlanning } from "../../../context/PlanningContext";
 import { useMasterData } from "../../../context/MasterDataContext";
 import { useApp } from "../../../context/AppContext";
+import { useRole } from "../../../context/RoleContext";
 import planningService from "../../../services/planningService";
 import masterDataService from "../../../services/masterDataService";
 import { STANDARD_PLANNING_UOMS, convertQuantity, normalizeUom } from "../../../utils/unitConverter";
@@ -37,6 +38,9 @@ export function CustomerOrders() {
   } = usePlanning();
   const { skus: contextSkus = [], plants = [] } = useMasterData();
   const { addToast } = useApp();
+  const { currentRole } = useRole() || {};
+  const userPlantId = currentRole?.user?.plantId || "";
+  const submittingRef = useRef(false);
 
   // Local SKU state — populated from context OR direct API fetch
   const [localSkus, setLocalSkus] = useState(contextSkus);
@@ -78,13 +82,24 @@ export function CustomerOrders() {
 
   const availableSkus = useMemo(() => {
     if (!skus || !Array.isArray(skus)) return [];
-    return skus;
+    return skus.filter((s) => {
+      const active = s.isActive !== false && s.is_active !== false;
+      const cat = String(s.category || "").toUpperCase();
+      return active && (cat === "FINISHED_GOODS" || cat === "SEMI_FINISHED");
+    });
   }, [skus]);
 
   const availablePlants = useMemo(() => {
     if (!plants || !Array.isArray(plants)) return [];
     return plants;
   }, [plants]);
+
+  const defaultPlantId = useMemo(() => {
+    if (userPlantId && availablePlants.some((p) => p.id === userPlantId || p.plantId === userPlantId)) {
+      return userPlantId;
+    }
+    return availablePlants.length === 1 ? (availablePlants[0]?.id || "") : "";
+  }, [userPlantId, availablePlants]);
 
   const defaultSku = availableSkus[0] || null;
 
@@ -97,9 +112,15 @@ export function CustomerOrders() {
     uom: "Units",
     requestedShipDate: "",
     priority: "Normal",
-    plantId: availablePlants[0]?.id || "",
+    plantId: "",
     notes: ""
   });
+
+  useEffect(() => {
+    if (defaultPlantId && !newOrder.plantId) {
+      setNewOrder((prev) => ({ ...prev, plantId: defaultPlantId }));
+    }
+  }, [defaultPlantId]);
 
   // Auto-select first SKU once loaded
   useEffect(() => {
@@ -195,6 +216,7 @@ export function CustomerOrders() {
   // Handle Add Order
   const handleAddSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || isSubmitting) return;
     if (!newOrder.customer.trim()) {
       addToast("Please provide customer name.", "warning");
       return;
@@ -213,6 +235,7 @@ export function CustomerOrders() {
     }
 
     try {
+      submittingRef.current = true;
       setIsSubmitting(true);
       const selectedSkuObj = availableSkus.find((s) => (s.id || s.skuId) === newOrder.skuId);
       const orderUom = newOrder.uom || normalizeUom(selectedSkuObj?.uom, "Units");
@@ -247,13 +270,14 @@ export function CustomerOrders() {
         uom: normalizeUom(defaultSku?.uom, "Units"),
         requestedShipDate: new Date(Date.now() + 7 * 86400000).toISOString().substring(0, 10),
         priority: "High",
-        plantId: availablePlants[0]?.id || "",
+        plantId: defaultPlantId,
         notes: ""
       });
     } catch (err) {
       console.error("Create order failed:", err);
       addToast(err?.response?.data?.message || err?.message || "Failed to create demand order in backend.", "error");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -277,6 +301,7 @@ export function CustomerOrders() {
     }
 
     try {
+      submittingRef.current = true;
       setIsSubmitting(true);
       const orderUom = editingOrder.uom || editingOrder.unit || "Units";
       const payload = {

@@ -20,6 +20,8 @@ export interface IsoWeekInfo {
 export interface WeeklyDemandSeries {
   weeks: string[];
   values: number[];
+  recordedWeeksCount?: number;
+  lastWindowRecordedCount?: number;
 }
 
 export interface ForecastPoint {
@@ -69,7 +71,7 @@ export class InsufficientDemandHistoryError extends Error {
   public readonly foundWeeks: number;
 
   constructor(skuLabel: string, requiredWeeks: number, foundWeeks: number) {
-    super(`Need at least ${requiredWeeks} weeks of demand history for ${skuLabel}; found ${foundWeeks}.`);
+    super(`Insufficient history: need ${requiredWeeks} weeks, found ${foundWeeks} (${skuLabel}).`);
     this.name = "InsufficientDemandHistoryError";
     this.requiredWeeks = requiredWeeks;
     this.foundWeeks = foundWeeks;
@@ -458,6 +460,10 @@ export function runStatisticalForecastEngine(params: StatisticalForecastParams):
 
   if (canonical === "MOVING_AVERAGE") {
     minRequired = cleanWindow;
+    const recordedInWindow = historicalSeries.lastWindowRecordedCount;
+    if (recordedInWindow !== undefined && recordedInWindow < minRequired) {
+      throw new InsufficientDemandHistoryError(skuLabel, minRequired, recordedInWindow);
+    }
     if (values.length < minRequired) {
       throw new InsufficientDemandHistoryError(skuLabel, minRequired, values.length);
     }

@@ -634,7 +634,7 @@ export class ProductionService {
 
       // 3. Resolve Plant (must exist in public.plants)
       let resolvedPlantId = input.plantId || input.plant_id || plantId;
-      if (resolvedPlantId && resolvedPlantId !== "PLT-01" && resolvedPlantId !== "all") {
+      if (resolvedPlantId && String(resolvedPlantId).toLowerCase() !== "all") {
         const plantCheck = await client.query(
           `SELECT id FROM public.plants WHERE (id::text = $1 OR code = $1) AND tenant_id = $2;`,
           [resolvedPlantId, tenantId]
@@ -684,7 +684,7 @@ export class ProductionService {
       let resolvedSkuUom: string | null = null;
       if (skuId) {
         const skuCheck = await client.query(
-          `SELECT id, name, sku_code, uom, category FROM public.skus 
+          `SELECT id, name, sku_code, uom, category, plant_id FROM public.skus 
            WHERE (id::text = $1 OR sku_code = $1 OR LOWER(name) = LOWER($1)) 
              AND tenant_id = $2 
            LIMIT 1;`,
@@ -692,6 +692,9 @@ export class ProductionService {
         );
         if (skuCheck.rows.length === 0) {
           throw new ValidationError(`Selected SKU (${skuId}) does not exist`);
+        }
+        if (skuCheck.rows[0].plant_id && String(skuCheck.rows[0].plant_id) !== String(resolvedPlantId)) {
+          throw new ValidationError(`Selected SKU (${skuCheck.rows[0].sku_code || skuCheck.rows[0].name}) belongs to another plant.`);
         }
         // A production order makes a product: raw materials and packaging are consumed, never produced.
         const skuCategory = String(skuCheck.rows[0].category || "").toUpperCase().replace(/[^A-Z]+/g, "_").replace(/^_|_$/g, "");
@@ -707,15 +710,18 @@ export class ProductionService {
         throw new ValidationError("SKU is required to create a production order");
       }
 
-      // 7. Resolve Line (optional, but validate strictly against tenant if provided; fallback to APS schedule line)
+      // 7. Resolve Line (optional, but validate strictly against tenant & selected plant if provided; fallback to APS schedule line)
       let lineId = input.lineId || input.line_id || (linkedApsSchedule?.line_id) || null;
       if (lineId) {
         const lineCheck = await client.query(
-          `SELECT id FROM public.production_lines WHERE (id::text = $1 OR code = $1) AND tenant_id = $2 LIMIT 1;`,
+          `SELECT id, plant_id FROM public.production_lines WHERE (id::text = $1 OR code = $1) AND tenant_id = $2 LIMIT 1;`,
           [String(lineId), tenantId]
         );
         if (lineCheck.rows.length === 0) {
           throw new ValidationError("Selected line does not exist");
+        }
+        if (lineCheck.rows[0].plant_id && String(lineCheck.rows[0].plant_id) !== String(resolvedPlantId)) {
+          throw new ValidationError("Selected line belongs to another plant.");
         }
         lineId = lineCheck.rows[0].id;
       }
@@ -759,7 +765,7 @@ export class ProductionService {
         rawRecipe,
         orderType,
         companyId,
-        plantId,
+        resolvedPlantId,
         skuId,
         Boolean(input.requireRecipeBom)
       );

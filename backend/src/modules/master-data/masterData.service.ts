@@ -3323,7 +3323,7 @@ export class MasterDataService {
           category: s.category === "FINISHED_GOODS" ? "Finished Goods" : s.category === "RAW_MATERIAL" ? "Raw Ingredients" : s.category === "PACKAGING" ? "Packaging" : (s.category || "Finished Goods"),
           itemType: s.category === "FINISHED_GOODS" ? "Finished Good" : s.category === "RAW_MATERIAL" ? "Raw Material" : "Finished Good",
           uom: s.uom || "Units",
-          plantId: s.plant_id || "PLT-01",
+          plantId: s.plant_id || null,
           standardCost: s.standard_cost,
           stdCost: s.standard_cost,
           shelfLifeDays: s.shelf_life_days,

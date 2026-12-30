@@ -66,10 +66,18 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // 3. Health Check
   app.get("/health", async () => {
+    const commit =
+      process.env.BUILD_COMMIT ||
+      process.env.RAILWAY_GIT_COMMIT_SHA ||
+      process.env.GIT_COMMIT ||
+      "unknown";
+    const buildTime = process.env.BUILD_TIME || "unknown";
     return {
       status: "ok",
       service: "MaintenX OS Backend",
       version: "1.0.0",
+      commit,
+      buildTime,
       timestamp: new Date().toISOString(),
     };
   });

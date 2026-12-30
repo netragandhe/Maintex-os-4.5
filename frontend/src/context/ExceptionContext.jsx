@@ -8,6 +8,7 @@ export function ExceptionProvider({ children }) {
   const { authReady, isAuthenticated, currentRole } = useRole() || {};
   const [exceptions, setExceptions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(null);
 
   const tenantId = currentRole?.user?.tenantId || currentRole?.user?.tenant?.id || "";
   const userId = currentRole?.user?.id || "";
@@ -30,6 +31,7 @@ export function ExceptionProvider({ children }) {
     resolvedAt: e.resolvedAt || e.resolved_at || null,
     workOrderId: e.workOrderId || e.work_order_id || null,
     workOrderNumber: e.workOrderNumber || e.work_order_number || null,
+    workOrderStatus: e.workOrderStatus || e.work_order_status || null,
     createdAt: e.createdAt || e.created_at || new Date().toISOString(),
     discoveredAt: e.createdAt ? new Date(e.createdAt).toISOString().replace("T", " ").substring(0, 16) : "Just now"
   }), []);
@@ -43,6 +45,7 @@ export function ExceptionProvider({ children }) {
     }
 
     setIsLoading(true);
+    setLoadError(null);
     try {
       const params = plantId ? { plantId } : {};
       const res = await exceptionService.getExceptions(params);
@@ -54,7 +57,7 @@ export function ExceptionProvider({ children }) {
       }
     } catch (err) {
       console.warn("Could not load backend exceptions:", err.message);
-      setExceptions([]);
+      setLoadError(err?.response?.data?.message || err?.message || "Status unavailable");
     } finally {
       setIsLoading(false);
     }
@@ -107,7 +110,8 @@ export function ExceptionProvider({ children }) {
   };
 
   const updateExceptionStatus = async (excId, status, resolutionNotes = "") => {
-    const nowResolved = status === "Resolved" ? new Date().toISOString() : null;
+    const previous = exceptions;
+    const nowResolved = String(status).toLowerCase() === "resolved" ? new Date().toISOString() : null;
     setExceptions((prev) =>
       prev.map((e) =>
         e.id === excId
@@ -122,22 +126,25 @@ export function ExceptionProvider({ children }) {
     );
 
     try {
-      if (status === "Resolved") {
+      if (String(status).toLowerCase() === "resolved") {
         const res = await exceptionService.resolveException(excId, { resolutionNotes });
-        if (res?.data?.resolvedAt) {
+        const resolvedAt = res?.data?.resolvedAt || res?.resolvedAt;
+        if (resolvedAt) {
           setExceptions((prev) =>
             prev.map((e) =>
-              e.id === excId ? { ...e, resolvedAt: res.data.resolvedAt } : e
+              e.id === excId ? { ...e, resolvedAt } : e
             )
           );
         }
       }
     } catch (err) {
-      console.warn("Failed to sync resolution to backend:", err.message);
+      setExceptions(previous);
+      throw err;
     }
   };
 
   const assignException = async (excId, owner, escalationLevel) => {
+    const previous = exceptions;
     setExceptions((prev) =>
       prev.map((e) =>
         e.id === excId
@@ -145,7 +152,7 @@ export function ExceptionProvider({ children }) {
               ...e,
               owner,
               escalationLevel: escalationLevel || e.escalationLevel,
-              status: "Active - In Repair"
+              status: "In Review"
             }
           : e
       )
@@ -154,7 +161,8 @@ export function ExceptionProvider({ children }) {
     try {
       await exceptionService.assignException(excId, { owner, escalationLevel });
     } catch (err) {
-      console.warn("Failed to sync assignment to backend:", err.message);
+      setExceptions(previous);
+      throw err;
     }
   };
 
@@ -164,6 +172,7 @@ export function ExceptionProvider({ children }) {
         exceptions,
         setExceptions,
         isLoading,
+        loadError,
         refreshExceptions,
         addException,
         updateExceptionStatus,

@@ -18,13 +18,21 @@ export function ForecastRun() {
   const [horizon, setHorizon] = useState("4");
   const [modelType, setModelType] = useState("Seasonal & Trend Forecast");
   const [alpha, setAlpha] = useState(0.25);
-  const [includePromotions, setIncludePromotions] = useState(true);
-  const [promoUpliftPercent, setPromoUpliftPercent] = useState(12);
+  const [includePromotions, setIncludePromotions] = useState(false);
+  const [promoUpliftPercent, setPromoUpliftPercent] = useState(0);
+  const [selectedSkuId, setSelectedSkuId] = useState("");
+  const [perSkuResults, setPerSkuResults] = useState([]);
+  const [insufficientHistoryInfo, setInsufficientHistoryInfo] = useState(null);
   const [lastRunStats, setLastRunStats] = useState(null);
   const [isCommitted, setIsCommitted] = useState(false);
 
   const availableSkus = useMemo(() => {
-    return Array.isArray(skus) ? skus : [];
+    if (!Array.isArray(skus)) return [];
+    return skus.filter((s) => {
+      const active = s.isActive !== false && s.is_active !== false;
+      const cat = String(s.category || "").toUpperCase();
+      return active && (cat === "FINISHED_GOODS" || cat === "SEMI_FINISHED");
+    });
   }, [skus]);
 
   // Group real demand orders by SKU to compute actual base volumes from Database
@@ -63,17 +71,15 @@ export function ForecastRun() {
   const handleExecuteForecastEngine = async () => {
     setIsRunning(true);
     setIsCommitted(false);
-    addToast("Executing statistical time-series forecasting engine...", "info");
+    setInsufficientHistoryInfo(null);
+    setPerSkuResults([]);
 
     try {
-      const activeSkus = sortedSkus.filter((sku) => {
-        const d = skuDemandMap[sku.skuCode] || skuDemandMap[sku.skuId] || skuDemandMap[sku.id];
-        return d && d.totalQuantity > 0;
-      });
-
-      const targetList = activeSkus.length > 0 ? activeSkus : sortedSkus.slice(0, 3);
+      const targetList = selectedSkuId
+        ? sortedSkus.filter((s) => (s.id || s.skuId || s.skuCode) === selectedSkuId)
+        : sortedSkus;
       if (targetList.length === 0) {
-        addToast("No Product SKUs found in Product Master. Please add an item first.", "warning");
+        addToast("No active finished products found in Product Master. Please add a finished product first.", "warning");
         return;
       }
       let totalCalculatedBase = 0;
@@ -83,37 +89,71 @@ export function ForecastRun() {
       let lastPeriod = null;
       const mapeValues = [];
       let totalRowsSaved = 0;
+      const resultsList = [];
+      let firstInsufficient = null;
 
       for (let idx = 0; idx < targetList.length; idx++) {
         const sku = targetList[idx];
+        const skuLabel = sku.skuCode ? `${sku.skuCode} — ${sku.name}` : (sku.name || sku.id);
+        try {
+          const apiRes = await planningService.runForecast({
+            skuId: sku.id || sku.skuId || sku.skuCode,
+            method: modelType,
+            alpha: Number(alpha) || 0.25,
+            horizonWeeks: Number(horizon) || 4,
+            window: 4,
+            promoUpliftPercent: includePromotions ? Math.max(0, Number(promoUpliftPercent) || 0) : 0,
+          });
+          const resObj = typeof apiRes === "object" && apiRes ? (apiRes.data || apiRes) : {};
+          const createdRows = Array.isArray(resObj.forecasts) && resObj.forecasts.length > 0 ? resObj.forecasts : [resObj];
+          const skippedCount = Array.isArray(resObj.skippedPeriods) ? resObj.skippedPeriods.length : 0;
+          totalRowsSaved += createdRows.length - skippedCount;
 
-        const apiRes = await planningService.runForecast({
-          skuId: sku.id || sku.skuId || sku.skuCode,
-          method: modelType,
-          alpha: Number(alpha) || 0.25,
-          horizonWeeks: Number(horizon) || 4,
-          window: 4,
-          promoUpliftPercent: includePromotions ? Math.max(0, Number(promoUpliftPercent) || 0) : 0,
-        });
-        const resObj = typeof apiRes === "object" && apiRes ? (apiRes.data || apiRes) : {};
-        const createdRows = Array.isArray(resObj.forecasts) && resObj.forecasts.length > 0 ? resObj.forecasts : [resObj];
-        totalRowsSaved += createdRows.length;
-
-        for (const row of createdRows) {
-          totalCalculatedBase += Number(row.baselineDemand ?? row.baselineForecast ?? 0);
-          totalCalculatedUplift += Number(row.promoUplift ?? row.promoUpliftUnits ?? 0);
-          totalCalculatedFinal += Number(row.finalForecast ?? 0);
-          if (!firstPeriod && row.period) firstPeriod = row.period;
-          if (row.period) lastPeriod = row.period;
-          if (addForecast && row) {
-            addForecast(row);
+          for (const row of createdRows) {
+            totalCalculatedBase += Number(row.baselineDemand ?? row.baselineForecast ?? 0);
+            totalCalculatedUplift += Number(row.promoUplift ?? row.promoUpliftUnits ?? 0);
+            totalCalculatedFinal += Number(row.finalForecast ?? 0);
+            if (!firstPeriod && row.period) firstPeriod = row.period;
+            if (row.period) lastPeriod = row.period;
+            if (addForecast && row && !row.skipped) {
+              addForecast(row);
+            }
           }
-        }
 
-        const rawMape = resObj.mapeAccuracy ?? resObj.calculationDetails?.mapeAccuracy;
-        if (rawMape !== null && rawMape !== undefined && Number.isFinite(Number(rawMape))) {
-          mapeValues.push(Number(rawMape));
+          const rawMape = resObj.mapeAccuracy ?? resObj.calculationDetails?.mapeAccuracy;
+          if (rawMape !== null && rawMape !== undefined && Number.isFinite(Number(rawMape))) {
+            mapeValues.push(Number(rawMape));
+          }
+          resultsList.push({
+            skuId: sku.id || sku.skuId || sku.skuCode,
+            skuLabel,
+            status: skippedCount > 0 ? "partial" : "saved",
+            message: skippedCount > 0
+              ? `Saved ${createdRows.length - skippedCount} week(s); left ${skippedCount} approved/overridden week(s) unchanged.`
+              : `Saved ${createdRows.length} week(s) of forecast.`,
+          });
+        } catch (skuErr) {
+          const msg = skuErr?.response?.data?.message || skuErr?.message || "Forecast failed";
+          const isInsufficient = /insufficient history/i.test(msg);
+          if (isInsufficient && !firstInsufficient) {
+            firstInsufficient = msg;
+          }
+          resultsList.push({
+            skuId: sku.id || sku.skuId || sku.skuCode,
+            skuLabel,
+            status: isInsufficient ? "insufficient" : "error",
+            message: msg,
+          });
         }
+      }
+
+      setPerSkuResults(resultsList);
+      const savedSkusCount = resultsList.filter((r) => r.status === "saved" || r.status === "partial").length;
+
+      if (savedSkusCount === 0 && firstInsufficient) {
+        setInsufficientHistoryInfo(firstInsufficient);
+        setLastRunStats(null);
+        return;
       }
 
       const avgMape =
@@ -125,7 +165,7 @@ export function ForecastRun() {
         engine: modelType,
         period: firstPeriod && lastPeriod && firstPeriod !== lastPeriod ? `${firstPeriod} – ${lastPeriod}` : firstPeriod || null,
         firstPeriod: firstPeriod || null,
-        skusProcessed: targetList.length,
+        skusProcessed: savedSkusCount,
         rowsSaved: totalRowsSaved,
         horizonWeeks: Number(horizon) || 4,
         baselineUnits: Math.round(totalCalculatedBase),
@@ -134,10 +174,11 @@ export function ForecastRun() {
         mapeAccuracy: avgMape,
       });
 
-      addToast(`Statistical forecast computed and saved to Database for ${targetList.length} SKU(s) (${totalRowsSaved} weekly row(s))!`, "success");
-    } catch (err) {
-      console.error("Forecast engine execution error:", err);
-      addToast(`Error executing forecast: ${err.message}`, "error");
+      if (savedSkusCount > 0) {
+        addToast(`Statistical forecast completed for ${savedSkusCount} of ${targetList.length} finished product(s).`, "success");
+      } else {
+        addToast(resultsList[0]?.message || "No forecasts were generated.", "warning");
+      }
     } finally {
       setIsRunning(false);
     }
@@ -263,6 +304,26 @@ export function ForecastRun() {
 
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div>
+              <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, display: "block", marginBottom: "6px" }}>Finished Product</label>
+              <select
+                value={selectedSkuId}
+                onChange={(e) => setSelectedSkuId(e.target.value)}
+                className="form-input"
+                style={{ width: "100%", height: "38px", fontSize: "13px", backgroundColor: "#FAF8F5", border: "1px solid #D1C7BA", borderRadius: "8px", outline: "none" }}
+              >
+                <option value="">All Active Finished Products ({sortedSkus.length})</option>
+                {sortedSkus.map((s) => {
+                  const idVal = s.id || s.skuId || s.skuCode;
+                  return (
+                    <option key={idVal} value={idVal}>
+                      {s.skuCode ? `${s.skuCode} — ${s.name}` : s.name}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div>
               <label className="form-label" style={{ fontSize: "12px", fontWeight: 700, display: "block", marginBottom: "6px" }}>Algorithm Model</label>
               <select
                 value={modelType}
@@ -368,6 +429,27 @@ export function ForecastRun() {
             <h2 style={{ fontSize: "15px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>Engine Execution Output</h2>
           </div>
 
+          {insufficientHistoryInfo && (
+            <div style={{ padding: "14px", borderRadius: "10px", backgroundColor: "rgba(217, 119, 6, 0.12)", border: "1px solid rgba(217, 119, 6, 0.35)", marginBottom: "14px", display: "flex", alignItems: "flex-start", gap: "10px" }}>
+              <AlertCircle size={18} color="#B45309" style={{ flexShrink: 0, marginTop: "2px" }} />
+              <div>
+                <div style={{ fontSize: "13px", fontWeight: 800, color: "#92400E" }}>Insufficient Historical Demand</div>
+                <div style={{ fontSize: "12px", color: "#78350F", marginTop: "2px" }}>{insufficientHistoryInfo}</div>
+              </div>
+            </div>
+          )}
+
+          {perSkuResults.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "14px" }}>
+              {perSkuResults.map((r) => (
+                <div key={r.skuId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", padding: "8px 10px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF", fontSize: "12px" }}>
+                  <span style={{ fontWeight: 700, color: "var(--text-primary)" }}>{r.skuLabel}</span>
+                  <span style={{ color: r.status === "saved" || r.status === "partial" ? "#059669" : "#B45309", fontWeight: 600 }}>{r.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           {lastRunStats ? (
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div style={{ padding: "16px", borderRadius: "10px", backgroundColor: "rgba(200, 149, 71, 0.12)", border: "1px solid rgba(200, 149, 71, 0.35)" }}>
@@ -391,6 +473,12 @@ export function ForecastRun() {
                     <span style={{ color: "var(--text-muted)" }}>Baseline Demand:</span>
                     <div style={{ fontWeight: 700, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>
                       {lastRunStats.baselineUnits !== undefined && lastRunStats.baselineUnits !== null ? `${lastRunStats.baselineUnits.toLocaleString()} Units` : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--text-muted)" }}>Promotion Uplift:</span>
+                    <div style={{ fontWeight: 700, color: "#059669", fontFamily: "var(--font-mono)" }}>
+                      {lastRunStats.promoUpliftUnits !== undefined && lastRunStats.promoUpliftUnits !== null ? `+${lastRunStats.promoUpliftUnits.toLocaleString()} Units` : "0 Units"}
                     </div>
                   </div>
                   <div>
