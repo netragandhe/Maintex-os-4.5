@@ -3689,21 +3689,33 @@ export class PlanningService {
   // ============================================================
   // 18. PLANNING REPORTS
   // ============================================================
-  async getPlanningReports(tenantId: string) {
-    const orders = await this.listCustomerOrders(tenantId);
-    const fcs = await this.listForecasts(tenantId);
-    const mrpData = await this.runMrpExplosion(tenantId, "PLT-01");
+  async getPlanningReports(tenantId: string, plantId?: string) {
+    const orders = await this.listCustomerOrders(tenantId, plantId);
+    const fcs = await this.listForecasts(tenantId, plantId);
+    let mrpData: any[] = [];
+    try {
+      mrpData = await this.runMrpExplosion(tenantId, plantId);
+    } catch {
+      mrpData = [];
+    }
     const capData = await this.getCapacityCalculations(tenantId);
     const capacityList = Array.isArray(capData?.lines) ? capData.lines : [];
+    const chgRes = await pool.query(`SELECT COUNT(*)::int AS c FROM public.changeover_rules WHERE tenant_id = $1::uuid`, [tenantId]);
+    const changeoverCount = Number(chgRes.rows[0]?.c || 0);
 
     return {
+      stage: "PLANNING",
+      period: "ALL",
       reports: [
         {
           id: "RPT-MRP-01",
           title: "MRP Gross-to-Net Bill of Materials Explosion",
           description: "Full material requirement breakdown, safety buffers, and vendor shortage deficits.",
           category: "Material Planning",
+          stage: "MRP",
+          period: "CURRENT",
           recordCount: `${mrpData.length} SKUs`,
+          count: mrpData.length,
           type: "CSV / Excel"
         },
         {
@@ -3711,7 +3723,10 @@ export class PlanningService {
           title: "APS Work Center Capacity Utilization Summary",
           description: "Line-by-line planned hours, remaining buffer time, and scheduled batch runs.",
           category: "Capacity & Scheduling",
-          recordCount: `${capacityList.length || 3} Lines`,
+          stage: "CAPACITY",
+          period: "CURRENT",
+          recordCount: `${capacityList.length} Lines`,
+          count: capacityList.length,
           type: "CSV / PDF"
         },
         {
@@ -3719,7 +3734,11 @@ export class PlanningService {
           title: "Commercial Demand vs Forecast Variance Matrix",
           description: "Actual firm purchase orders reconciled against statistical baseline projections.",
           category: "Demand Management",
-          recordCount: `${orders.length || 4} Orders`,
+          stage: "DEMAND",
+          period: "ALL",
+          recordCount: `${orders.length} Orders`,
+          count: orders.length,
+          forecastsCount: fcs.length,
           type: "CSV / Excel"
         },
         {
@@ -3727,7 +3746,10 @@ export class PlanningService {
           title: "SMED Changeover Loss & Washout Report",
           description: "Downtime loss audit across all consecutive product transitions and CIP flush runs.",
           category: "Operational Efficiency",
-          recordCount: "3 Standards",
+          stage: "CHANGEOVER",
+          period: "ALL",
+          recordCount: `${changeoverCount} Standards`,
+          count: changeoverCount,
           type: "CSV / PDF"
         }
       ]
@@ -3897,8 +3919,16 @@ export class PlanningService {
     const shipUoms = Array.from(new Set(pendingShipments.map((s) => s.uom).filter(Boolean)));
     const pendingShipmentsUom = shipUoms.length === 1 ? shipUoms[0] : (shipUoms.length > 1 ? "Mixed" : "Units");
 
+    const effectiveHorizon = horizon || "14d";
     return {
-      horizon: horizon || "14d",
+      horizon: effectiveHorizon,
+      countMeta: {
+        demand: { stage: "OPEN_AND_TOTAL", period: effectiveHorizon, totalCount: orders.length, openCount: openOrders.length },
+        forecasts: { stage: "ALL", period: effectiveHorizon, count: fcs.length },
+        mrpShortages: { stage: "NET_SHORTAGE_POSITIVE", period: effectiveHorizon, count: shortagesCount },
+        productionOrders: { stage: "ALL_AND_ACTIVE", period: "ALL_TIME", totalCount: productionOrdersCount, activeCount: activeProductionOrdersCount },
+        shipments: { stage: "PENDING_DISPATCH", period: "ALL_TIME", count: pendingShipmentsCount },
+      },
       metrics: {
         // 6 Core KPIs (all from real DB)
         openDemandVolume: Math.round(openDemandVolume),

@@ -1,12 +1,13 @@
 import fp from "fastify-plugin";
 import fastifySwagger from "@fastify/swagger";
 import fastifySwaggerUi from "@fastify/swagger-ui";
+import { PRODUCT_NAME } from "../config/productConfig.js";
 
 export default fp(async (fastify) => {
   await fastify.register(fastifySwagger, {
     openapi: {
       info: {
-        title: "MaintenX OS — Manufacturing Operations SaaS REST API",
+        title: `${PRODUCT_NAME} — Manufacturing Operations SaaS REST API`,
         description: "Production-ready API for MES, APS Planning, QMS (21 CFR Part 11), WMS 360° Traceability, and CMMS Maintenance.",
         version: "1.0.0",
       },

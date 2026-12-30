@@ -927,7 +927,7 @@ export class DashboardsService {
     const onHold = Number(holds.n) || 0;
     return {
       activeBatchesOnHold: onHold,
-      overallStatus: checks.length === 0 && onHold === 0 ? "No data" : anyFail || onHold > 0 ? "Red" : "Green",
+      overallStatus: checks.length === 0 && onHold === 0 ? null : anyFail || onHold > 0 ? "Red" : "Green",
       checkpoints: checks.map((c: any) => ({
         ccp: c.ccp_name || c.ccp_code,
         target: c.critical_limit || (c.target_value !== null && c.target_value !== undefined ? `${c.target_value} ${c.uom || ""}`.trim() : null),
@@ -2147,7 +2147,7 @@ export class DashboardsService {
           target,
           actual,
           variance: actual - target,
-          recoveryPace: rows.length ? `${actual.toLocaleString()} Units` : "No data",
+          recoveryPace: rows.length ? `${actual.toLocaleString()} Units` : null,
           eodProjection: actual,
           status: !rows.length ? "Idle" : actual >= target ? "Ahead" : "Behind",
         };
@@ -2231,20 +2231,20 @@ export class DashboardsService {
       const mtbf = Number(failures.n) > 0 && Number(assetCount.c) > 0
         ? Math.max(0, (Number(assetCount.c) * 30 * 24 - Number(failures.mins) / 60) / Number(failures.n))
         : null;
-      const f1 = (n: number | null) => (n === null ? "N/A" : n.toFixed(1));
+      const f1 = (n: number | null) => (n === null ? null : n.toFixed(1));
       const level = (n: number | null, good: number, warn: number) => (n === null ? "neutral" : n >= good ? "positive" : n >= warn ? "warning" : "negative");
 
       const pillars = {
         hbPacing: {
           value: totalActual.toLocaleString(),
           unit: `/ ${totalTarget.toLocaleString()} units`,
-          trend: totalTarget > 0 ? `Delta: ${netVariance > 0 ? "+" : ""}${netVariance} units (${((totalActual / totalTarget) * 100).toFixed(1)}% pacing)` : "No hour-by-hour data logged today",
+          trend: totalTarget > 0 ? `Delta: ${netVariance > 0 ? "+" : ""}${netVariance} units (${((totalActual / totalTarget) * 100).toFixed(1)}% pacing)` : null,
           status: totalTarget === 0 ? "neutral" : netVariance >= 0 ? "positive" : "warning",
         },
         oeeScore: {
-          value: oee.oee === null ? "N/A" : `${oee.oee}%`,
+          value: oee.oee === null ? null : `${oee.oee}%`,
           unit: "Overall",
-          trend: `A: ${f1(oee.availability)}% • P: ${f1(oee.performance)}% • Q: ${f1(oee.quality)}%`,
+          trend: oee.availability === null && oee.performance === null && oee.quality === null ? null : `A: ${f1(oee.availability) ?? "—"}% • P: ${f1(oee.performance) ?? "—"}% • Q: ${f1(oee.quality) ?? "—"}%`,
           status: level(oee.oee, 85, 65),
         },
         productionOutput: {
@@ -2254,19 +2254,19 @@ export class DashboardsService {
           status: oee.produced > 0 ? "positive" : "neutral",
         },
         qualityYield: {
-          value: passRate === null ? "N/A" : `${passRate.toFixed(1)}%`,
+          value: passRate === null ? null : `${passRate.toFixed(1)}%`,
           unit: "CCP Pass Rate (7 days)",
           trend: `${Number(holds.c || 0)} active quality holds`,
           status: Number(holds.c || 0) > 0 ? "warning" : level(passRate, 98, 90),
         },
         labourStaffing: {
-          value: Number(staffRow.total) > 0 ? `${Math.round((Number(staffRow.active) / Number(staffRow.total)) * 100)}%` : "N/A",
+          value: Number(staffRow.total) > 0 ? `${Math.round((Number(staffRow.active) / Number(staffRow.total)) * 100)}%` : null,
           unit: `${Number(staffRow.active || 0)} / ${Number(staffRow.total || 0)} Present`,
           trend: `${Number(staffRow.active || 0)} available staff`,
           status: Number(staffRow.total) > 0 ? level((Number(staffRow.active) / Number(staffRow.total)) * 100, 90, 75) : "neutral",
         },
         maintenanceMtbf: {
-          value: mtbf === null ? "N/A" : mtbf.toFixed(1),
+          value: mtbf === null ? null : mtbf.toFixed(1),
           unit: "hrs MTBF (30 days)",
           trend: `${Number(wos.c || 0)} open work orders`,
           status: Number(wos.c || 0) > 0 ? "warning" : "positive",
@@ -2278,9 +2278,9 @@ export class DashboardsService {
           status: Number(lots.expired || 0) > 0 ? "warning" : "positive",
         },
         scheduleRecovery: {
-          value: totalTarget === 0 ? "No data" : netVariance >= 0 ? "On Schedule" : `${Math.abs(netVariance)} Behind`,
+          value: totalTarget === 0 ? null : netVariance >= 0 ? "On Schedule" : `${Math.abs(netVariance)} Behind`,
           unit: "Shift Status",
-          trend: totalTarget === 0 ? "No hour-by-hour data logged today" : netVariance >= 0 ? "Pacing nominal" : "Catch-up strategy required",
+          trend: totalTarget === 0 ? null : netVariance >= 0 ? "Pacing nominal" : "Catch-up strategy required",
           status: totalTarget === 0 ? "neutral" : netVariance >= 0 ? "positive" : "warning",
         },
         riskRadar: {
@@ -2370,10 +2370,10 @@ export class DashboardsService {
       id,
       title,
       category,
-      current: value === null ? "N/A" : `${value.toFixed(1)}${unit}`,
-      target: "Not set",
-      variance: "N/A",
-      status: value === null ? (note || "No data") : "Measured",
+      current: value === null ? null : `${value.toFixed(1)}${unit}`,
+      target: null,
+      variance: null,
+      status: value === null ? (note || null) : "Measured",
       isPositive: value !== null,
     });
     return [
@@ -5521,8 +5521,21 @@ export class DashboardsService {
     if (!shiftFrom || !shiftTo) {
       throw new ValidationError("Outgoing and incoming shifts are required.");
     }
-    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase()) {
+    const normalizeShiftKey = (raw: string): "A" | "B" | "C" | null => {
+      const s = raw.trim().toUpperCase();
+      if (s === "A" || s === "SHIFT A" || s === "SHIFT_A" || s.includes("SHIFT A") || s.includes("MORNING")) return "A";
+      if (s === "B" || s === "SHIFT B" || s === "SHIFT_B" || s.includes("SHIFT B") || s.includes("EVENING") || s.includes("AFTERNOON")) return "B";
+      if (s === "C" || s === "SHIFT C" || s === "SHIFT_C" || s.includes("SHIFT C") || s.includes("NIGHT")) return "C";
+      return null;
+    };
+    const fromKey = normalizeShiftKey(shiftFrom);
+    const toKey = normalizeShiftKey(shiftTo);
+    const validTransitions: Record<string, string> = { A: "B", B: "C", C: "A" };
+    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase() || (fromKey && toKey && fromKey === toKey)) {
       throw new ValidationError("Incoming shift must be different from the outgoing shift.");
+    }
+    if (fromKey && toKey && validTransitions[fromKey] !== toKey) {
+      throw new ValidationError(`Invalid shift handoff transition from Shift ${fromKey} to Shift ${toKey}. Allowed transitions are A -> B, B -> C, and C -> A (next day).`);
     }
     if (!receivedBy) {
       throw new ValidationError("Receiving shift operator or lead is required.");
@@ -6359,7 +6372,7 @@ export class DashboardsService {
           hoursWorkedMonth: certs.hoursWorkedMonth ?? 0,
           plant: certs.plant || "",
           activeStation: certs.activeStation || `${certs.department || "Packaging"} Station`,
-          shiftTiming: (s.shiftCode || "").includes("Evening") ? "14:30 - 22:30" : ((s.shiftCode || "").includes("Night") ? "22:30 - 06:00" : "06:00 - 14:30"),
+          shiftTiming: null,
           phone: s.phone || "",
           avatar: s.name.trim().split(" ").map((n: string) => n[0]).join("").toUpperCase().slice(0, 2) || "OP",
           notes: certs.notes || ""
@@ -7448,7 +7461,7 @@ export class DashboardsService {
         id: sh.id,
         shiftCode: sh.code,
         shiftName: sh.name,
-        shiftTiming: `${sh.start_time || '06:00'} - ${sh.end_time || '14:30'}`,
+        shiftTiming: sh.start_time && sh.end_time ? `${sh.start_time} - ${sh.end_time}` : null,
         date: today,
         line: sh.line || "Line 1 — Packaging",
         supervisor: sh.supervisor || "Operations Supervisor",
@@ -7525,44 +7538,53 @@ export class DashboardsService {
   async updateSupervisorStaffing(tenantId: string, id: string, payload: any) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
 
-    const timingParts = (payload.shiftTiming || "06:00 - 14:30").split("-").map((t: string) => t.trim());
-    const startTime = timingParts[0] || "06:00";
-    const endTime = timingParts[1] || "14:30";
-
-    try {
-      await pool.query(`
-        UPDATE public.shifts
-        SET name = COALESCE($1, name),
-            start_time = COALESCE($2, start_time),
-            end_time = COALESCE($3, end_time),
-            line = COALESCE($4, line),
-            supervisor = COALESCE($5, supervisor),
-            planned_headcount = COALESCE($6, planned_headcount),
-            actual_headcount = COALESCE($7, actual_headcount),
-            shift_status = COALESCE($8, shift_status),
-            is_active = COALESCE($9, is_active)
-        WHERE id = $10 AND tenant_id = $11;
-      `, [
-        payload.shiftName,
-        startTime,
-        endTime,
-        payload.line,
-        payload.supervisor,
-        payload.plannedHeadcount ? Number(payload.plannedHeadcount) : null,
-        payload.actualHeadcount ? Number(payload.actualHeadcount) : null,
-        payload.shiftStatus,
-        payload.shiftStatus ? payload.shiftStatus !== "Closed" : null,
-        id,
-        validTenant
-      ]);
-    } catch (e: any) {
-      console.warn("Could not update shift in public.shifts:", e.message);
+    let startTime: string | null = null;
+    let endTime: string | null = null;
+    if (payload?.shiftTiming && String(payload.shiftTiming).includes("-")) {
+      const timingParts = String(payload.shiftTiming).split("-").map((t: string) => t.trim());
+      if (timingParts[0] && timingParts[1]) {
+        startTime = timingParts[0];
+        endTime = timingParts[1];
+      }
     }
 
-    return {
+    const upd = await pool.query(`
+      UPDATE public.shifts
+      SET name = COALESCE($1, name),
+          start_time = COALESCE($2, start_time),
+          end_time = COALESCE($3, end_time),
+          line = COALESCE($4, line),
+          supervisor = COALESCE($5, supervisor),
+          planned_headcount = COALESCE($6, planned_headcount),
+          actual_headcount = COALESCE($7, actual_headcount),
+          shift_status = COALESCE($8, shift_status),
+          is_active = COALESCE($9, is_active)
+      WHERE id = $10 AND tenant_id = $11
+      RETURNING id, name, start_time, end_time;
+    `, [
+      payload.shiftName ?? null,
+      startTime,
+      endTime,
+      payload.line ?? null,
+      payload.supervisor ?? null,
+      payload.plannedHeadcount !== undefined && payload.plannedHeadcount !== null ? Number(payload.plannedHeadcount) : null,
+      payload.actualHeadcount !== undefined && payload.actualHeadcount !== null ? Number(payload.actualHeadcount) : null,
+      payload.shiftStatus ?? null,
+      payload.shiftStatus ? payload.shiftStatus !== "Closed" : null,
       id,
+      validTenant
+    ]);
+    if (!upd.rows.length) {
+      throw new NotFoundError("Shift roster", id);
+    }
+    const updated = upd.rows[0];
+
+    return {
+      id: updated.id,
+      shiftName: updated.name,
+      shiftTiming: updated.start_time && updated.end_time ? `${updated.start_time} - ${updated.end_time}` : null,
       ...payload,
-      message: `Shift details for ${payload.shiftName || id} updated in PostgreSQL database.`
+      message: `Shift details for ${updated.name || id} updated in PostgreSQL database.`
     };
   }
 

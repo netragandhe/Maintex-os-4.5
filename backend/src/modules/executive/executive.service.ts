@@ -1,4 +1,5 @@
 import { pool } from "../../config/database.js";
+import { PRODUCT_NAME } from "../../config/productConfig.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
 import { NotFoundError, ValidationError } from "../../shared/errors/AppError.js";
 
@@ -25,20 +26,20 @@ function num(v: any): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function money(n: number | null | undefined, dp = 0): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "N/A";
+function money(n: number | null | undefined, dp = 0): string | null {
+  if (n === null || n === undefined || !Number.isFinite(n)) return null;
   const s = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
   return `${n < 0 ? "-" : ""}$${s}`;
 }
 
-function signedMoney(n: number | null | undefined, dp = 0): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "N/A";
+function signedMoney(n: number | null | undefined, dp = 0): string | null {
+  if (n === null || n === undefined || !Number.isFinite(n)) return null;
   const s = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
   return `${n >= 0 ? "+" : "-"}$${s}`;
 }
 
-function pct(n: number | null | undefined, dp = 1): string {
-  if (n === null || n === undefined || !Number.isFinite(n)) return "N/A";
+function pct(n: number | null | undefined, dp = 1): string | null {
+  if (n === null || n === undefined || !Number.isFinite(n)) return null;
   return `${n.toFixed(dp)}%`;
 }
 
@@ -550,21 +551,21 @@ export class ExecutiveService {
       const pProduced = pOrders.reduce((s, o) => s + num(o.produced_quantity), 0);
       const ach = ratioPct(pActual, pTarget);
       const pCost = mtd.costs.filter((c: any) => c.plantId === p.id).reduce((s: number, c: any) => s + num(c.totalActualCost), 0);
-      let status = "No Data";
+      let status: string | null = null;
       if (ach !== null) status = ach < 70 ? "Critical" : ach < 85 ? "Warning" : "Optimal";
       return {
         id: p.id,
         name: p.name,
         code: p.code,
-        region: [p.city, p.state].filter(Boolean).join(", ") || "N/A",
+        region: [p.city, p.state].filter(Boolean).join(", ") || null,
         lines: num(lineCounts.find((l) => l.plant_id === p.id)?.c),
         achievement: pct(ach),
         activeCI: ci.filter((c) => c.plant_id === p.id && !["COMPLETED", "CLOSED"].includes(String(c.status || "").toUpperCase())).length,
         status,
-        oee: "N/A",
+        oee: null,
         cost: money(pCost),
         scrapRate: pct(ratioPct(pScrap, pProduced + pScrap), 2),
-        mtbf: rel.mtbfHours === null ? "N/A" : `${rel.mtbfHours} hrs`,
+        mtbf: rel.mtbfHours === null ? null : `${rel.mtbfHours} hrs`,
       };
     });
 
@@ -574,13 +575,13 @@ export class ExecutiveService {
       productionAttainment: pct(overallAttainment),
       productionTargetUnits: totalTarget.toLocaleString(),
       productionActualUnits: totalActual.toLocaleString(),
-      fleetMTBF: rel.mtbfHours === null ? "N/A" : `${rel.mtbfHours}h`,
-      fleetMTTR: rel.mttrMinutes === null ? "N/A" : `${rel.mttrMinutes}m`,
+      fleetMTBF: rel.mtbfHours === null ? null : `${rel.mtbfHours}h`,
+      fleetMTTR: rel.mttrMinutes === null ? null : `${rel.mttrMinutes}m`,
       realizedSavingsTotal: `$${(realizedSavings / 1000).toFixed(1)}K`,
       pipelineSavingsTotal: `$${(pipelineSavings / 1000).toFixed(1)}K`,
       manufacturingCostMTD: money(mtd.total),
-      standardCostTarget: hasStandard ? money(mtd.standard) : "N/A",
-      costVariance: hasStandard ? signedMoney(netVariance) : "N/A",
+      standardCostTarget: hasStandard ? money(mtd.standard) : null,
+      costVariance: hasStandard ? signedMoney(netVariance) : null,
       costVarianceStatus: !hasStandard ? "NO_STANDARD_COST" : netVariance > 0 ? "OVER_BUDGET" : "OPTIMAL",
       reportingWindowDays: WINDOW_DAYS,
 
@@ -642,9 +643,9 @@ export class ExecutiveService {
 
       costAnalysis: {
         bulkFormulationCostUSD: Number(bulkCost.toFixed(2)),
-        bulkCostPerUnit: procActualVolume > 0 && bulkCost > 0 ? `${money(bulkCost / procActualVolume, 2)} / unit` : "N/A",
+        bulkCostPerUnit: procActualVolume > 0 && bulkCost > 0 ? `${money(bulkCost / procActualVolume, 2)} / unit` : null,
         packagingConversionCostUSD: Number(packConvCost.toFixed(2)),
-        packagingCostPerUnit: packActualUnits > 0 && packConvCost > 0 ? `${money(packConvCost / packActualUnits, 2)} / unit` : "N/A",
+        packagingCostPerUnit: packActualUnits > 0 && packConvCost > 0 ? `${money(packConvCost / packActualUnits, 2)} / unit` : null,
         totalManufacturingCostUSD: Number(mtd.total.toFixed(2)),
         standardBudgetUSD: Number(mtd.standard.toFixed(2)),
         netVarianceUSD: Number(netVariance.toFixed(2)),
@@ -653,23 +654,24 @@ export class ExecutiveService {
           : `${netVariance > 0 ? "Unfavorable" : "Favorable"} (${signedMoney(netVariance)}, ${((netVariance / mtd.standard) * 100).toFixed(1)}%)`,
         missingInputs: mtd.missingInputs,
         costBreakdown: [
-          { category: "Raw materials consumed", department: "Processing", actual: money(mtd.raw), standard: mtd.materialStandard > 0 ? money(mtd.materialStandard) : "N/A", variance: mtd.materialStandard > 0 ? signedMoney(mtd.raw + mtd.packaging - mtd.materialStandard) : "N/A", driver: "Issued quantity x component standard cost vs BOM" },
-          { category: "Packaging materials consumed", department: "Packaging", actual: money(mtd.packaging), standard: "N/A", variance: "N/A", driver: "Issued quantity x component standard cost" },
-          { category: "Direct labour", department: "Operations", actual: money(mtd.labour), standard: "N/A", variance: "N/A", driver: `${mtd.labourHours.toFixed(1)} recorded labour hours` },
-          { category: "Machine time", department: "Operations", actual: money(mtd.machine), standard: "N/A", variance: "N/A", driver: `${mtd.machineHours.toFixed(1)} recorded equipment hours` },
-          { category: "Scrap", department: "Operations", actual: money(mtd.scrap), standard: "N/A", variance: "N/A", driver: "Scrapped units x product standard cost" },
+          { category: "Raw materials consumed", department: "Processing", actual: money(mtd.raw), standard: mtd.materialStandard > 0 ? money(mtd.materialStandard) : null, variance: mtd.materialStandard > 0 ? signedMoney(mtd.raw + mtd.packaging - mtd.materialStandard) : null, driver: "Issued quantity x component standard cost vs BOM" },
+          { category: "Packaging materials consumed", department: "Packaging", actual: money(mtd.packaging), standard: null, variance: null, driver: "Issued quantity x component standard cost" },
+          { category: "Direct labour", department: "Operations", actual: money(mtd.labour), standard: null, variance: null, driver: `${mtd.labourHours.toFixed(1)} recorded labour hours` },
+          { category: "Machine time", department: "Operations", actual: money(mtd.machine), standard: null, variance: null, driver: `${mtd.machineHours.toFixed(1)} recorded equipment hours` },
+          { category: "Scrap", department: "Operations", actual: money(mtd.scrap), standard: null, variance: null, driver: "Scrapped units x product standard cost" },
         ],
       },
 
       labourHbPacing: {
-        processingHb: { targetPerHour: procHbTarget, actualPerHour: procHbActual, delta: procHbActual - procHbTarget, pacingPercent: round(procHbPacing), status: procHbPacing === null ? "No data" : procHbActual >= procHbTarget ? "Ahead" : "Behind Pace" },
-        packagingHb: { targetPerHour: packHbTarget, actualPerHour: packHbActual, delta: packHbActual - packHbTarget, pacingPercent: round(packHbPacing), status: packHbPacing === null ? "No data" : packHbActual >= packHbTarget ? "Ahead" : "Behind Pace" },
+        processingHb: { targetPerHour: procHbTarget, actualPerHour: procHbActual, delta: procHbActual - procHbTarget, pacingPercent: round(procHbPacing), status: procHbPacing === null ? null : procHbActual >= procHbTarget ? "Ahead" : "Behind Pace" },
+        packagingHb: { targetPerHour: packHbTarget, actualPerHour: packHbActual, delta: packHbActual - packHbTarget, pacingPercent: round(packHbPacing), status: packHbPacing === null ? null : packHbActual >= packHbTarget ? "Ahead" : "Behind Pace" },
         totalOperationsHb: {
           combinedTargetPerHour: totalHbTarget,
           combinedActualPerHour: totalHbActual,
           netDelta: totalHbActual - totalHbTarget,
           shiftPacingPercent: round(shiftPacing),
-          eodProjection: shiftPacing === null ? "No hour-by-hour data logged" : `${shiftPacing.toFixed(1)}% attainment pace`,
+          eodProjection: shiftPacing === null ? null : `${shiftPacing.toFixed(1)}% attainment pace`,
+          eodProjectionMeta: shiftPacing === null ? null : { source: "labour_hb_logs", assumptions: "Current shift attainment pace" },
         },
         recentHours: hbRows.slice(-5).map((r) => ({
           hour: r.hour_window,
@@ -689,15 +691,20 @@ export class ExecutiveService {
     };
   }
 
-  async syncDashboardData(tenantId: string, _input: any, userId: string) {
+  async syncDashboardData(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
-    const summary = await this.getDashboardSummary(tId);
-    await this.writeAudit(tId, userId, "EXECUTIVE_DASHBOARD_REFRESH", "executive_dashboard", tId, { attainment: summary.productionAttainment });
+    const plantParam = input?.plantId;
+    const summary = await this.getDashboardSummary(tId, plantParam);
+    const auditEntityId = plantParam && plantParam !== "ALL" ? String(plantParam) : tId;
+    await this.writeAudit(tId, userId, "EXECUTIVE_DASHBOARD_REFRESH", "executive_dashboard", auditEntityId, {
+      plantId: plantParam || "ALL",
+      attainment: summary.productionAttainment,
+    });
     return {
       success: true,
       syncedAt: summary.lastSyncedAt,
       summary,
-      message: "Executive figures recalculated from the latest MaintenX records.",
+      message: `Executive figures recalculated from the latest ${PRODUCT_NAME} records.`,
     };
   }
 
@@ -725,7 +732,7 @@ export class ExecutiveService {
   async getMultiPlantKpis(tenantId: string) {
     const tId = requireTenantId(tenantId);
     const plants = await this.tenantPlants(tId);
-    if (!plants.length) return { avgOee: "N/A", avgFpy: "N/A", labourEfficiency: "N/A", plants: [] };
+    if (!plants.length) return { avgOee: null, avgFpy: null, labourEfficiency: null, plants: [] };
 
     const { orders, batches } = await this.operationsData(tId, null);
     const lines = await q(`SELECT plant_id, COUNT(*) AS c FROM production_lines WHERE tenant_id = $1 GROUP BY plant_id`, [tId]);
@@ -768,14 +775,14 @@ export class ExecutiveService {
         plant: p.name,
         name: p.name,
         code: p.code,
-        location: [p.city, p.state].filter(Boolean).join(", ") || "N/A",
+        location: [p.city, p.state].filter(Boolean).join(", ") || null,
         linesCount: num(lines.find((x) => x.plant_id === p.id)?.c),
         attainment: attainment === null ? null : Number(attainment.toFixed(1)),
-        oee: "N/A",
+        oee: null,
         fpy: pct(fpy),
-        throughput: runHours > 0 ? `${Math.round(produced / runHours).toLocaleString()}/hr` : "N/A",
+        throughput: runHours > 0 ? `${Math.round(produced / runHours).toLocaleString()}/hr` : null,
         labor: pct(labourPct),
-        status: attainment === null ? "No Data" : attainment >= 85 ? "Optimal" : "Attention Required",
+        status: attainment === null ? null : attainment >= 85 ? "Optimal" : "Attention Required",
         lastAudit: audit ? new Date(audit.created_at).toISOString().slice(0, 10) : "Never",
         auditStatus: audit ? `Initiated (${audit.audit_type || "Performance"})` : "No audit recorded",
       };
@@ -786,9 +793,9 @@ export class ExecutiveService {
       return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null;
     };
     return {
-      avgOee: "N/A",
-      avgFpy: pct(avg(plantList.map((p) => (p.fpy === "N/A" ? null : parseFloat(p.fpy))))),
-      labourEfficiency: pct(avg(plantList.map((p) => (p.labor === "N/A" ? null : parseFloat(p.labor))))),
+      avgOee: null,
+      avgFpy: pct(avg(plantList.map((p) => (p.fpy === null ? null : parseFloat(p.fpy))))),
+      labourEfficiency: pct(avg(plantList.map((p) => (p.labor === null ? null : parseFloat(p.labor))))),
       plants: plantList,
     };
   }
@@ -832,7 +839,7 @@ export class ExecutiveService {
         WHERE b.tenant_id = $1 ORDER BY b.created_at DESC LIMIT 100`,
       [tId]
     );
-    const empty = { material: "$0.00", packaging: "$0.00", labour: "$0.00", machineTime: "$0.00", overhead: "$0.00", scrapRecovery: "$0.00", total: "$0.00", standard: "N/A", variance: "N/A", status: "NO_DATA" };
+    const empty = { material: null, packaging: null, labour: null, machineTime: null, overhead: null, scrapRecovery: null, total: null, standard: null, variance: null, status: "NO_DATA" };
     if (!rows.length) return { batches: [], current: empty, breakdown: [], missingInputs: [] };
 
     const target = rows.find((r) => r.batch_number === batchId || r.id === batchId) || rows[0];
@@ -845,8 +852,8 @@ export class ExecutiveService {
       overhead: money(c.overheadCost, 2),
       scrapRecovery: money(c.scrapCost, 2),
       total: money(c.totalActualCost, 2),
-      standard: c.standardCostTarget > 0 ? money(c.standardCostTarget, 2) : "N/A",
-      variance: c.standardCostTarget > 0 ? signedMoney(c.varianceAmount, 2) : "N/A",
+      standard: c.standardCostTarget > 0 ? money(c.standardCostTarget, 2) : null,
+      variance: c.standardCostTarget > 0 ? signedMoney(c.varianceAmount, 2) : null,
       status: c.status,
     };
     return {
@@ -1194,19 +1201,20 @@ export class ExecutiveService {
       if (isPct) return a - b;
       return b > 0 ? ((a - b) / b) * 100 : null;
     };
-    const fmtChange = (c: number | null, unit: string) => (c === null ? "N/A" : `${c >= 0 ? "+" : ""}${c.toFixed(1)}${unit}`);
-    const impact = (c: number | null) => (c === null ? "N/A" : c >= 0 ? "Positive" : "Negative");
+    const fmtChange = (c: number | null, unit: string) => (c === null ? null : `${c >= 0 ? "+" : ""}${c.toFixed(1)}${unit}`);
+    const impact = (c: number | null) => (c === null ? null : c >= 0 ? "Positive" : "Negative");
     const yieldChange = change(cur.yield, prev.yield, true);
     const fpyChange = change(cur.fpy, prev.fpy, true);
     const demandChange = change(cur.demand, prev.demand, false);
     return {
-      oeeTrend30d: "N/A",
-      costVarianceTrend: "N/A",
+      oeeTrend30d: null,
+      costVarianceTrend: null,
       demandGrowthTrend: fmtChange(demandChange, "%"),
+      projectionMeta: null,
       trends: [
-        { metric: "Processing Yield", current: pct(cur.yield), predicted30d: "N/A", change: fmtChange(yieldChange, " pts"), impact: impact(yieldChange) },
-        { metric: "First Pass Yield (FPY)", current: pct(cur.fpy), predicted30d: "N/A", change: fmtChange(fpyChange, " pts"), impact: impact(fpyChange) },
-        { metric: "Customer Demand (units)", current: cur.demand.toLocaleString(), predicted30d: "N/A", change: fmtChange(demandChange, "%"), impact: impact(demandChange) },
+        { metric: "Processing Yield", current: pct(cur.yield), predicted30d: null, change: fmtChange(yieldChange, " pts"), impact: impact(yieldChange) },
+        { metric: "First Pass Yield (FPY)", current: pct(cur.fpy), predicted30d: null, change: fmtChange(fpyChange, " pts"), impact: impact(fpyChange) },
+        { metric: "Customer Demand (units)", current: cur.demand.toLocaleString(), predicted30d: null, change: fmtChange(demandChange, "%"), impact: impact(demandChange) },
       ],
     };
   }
@@ -1218,7 +1226,8 @@ export class ExecutiveService {
     return {
       success: true,
       simulatedAt: new Date().toISOString(),
-      confidence: "N/A",
+      confidence: null,
+      projectionMeta: null,
       trends,
       message: "No forecasting model is configured; trends were recalculated from the last two 30-day periods.",
     };
@@ -1270,7 +1279,7 @@ export class ExecutiveService {
       syncedAt: new Date().toISOString(),
       syncedOrdersCount: demand.backlog.length,
       demand,
-      message: "Demand recalculated from customer orders in MaintenX (no external ERP is connected).",
+      message: `Demand recalculated from customer orders in ${PRODUCT_NAME} (no external ERP is connected).`,
     };
   }
 
@@ -1402,14 +1411,14 @@ export class ExecutiveService {
     const total = projects.reduce((s, p) => s + num(p.projected_savings_annual), 0);
     return {
       estAnnualizedSavings: money(total),
-      implementationCosts: "N/A",
-      avgPaybackPeriod: "N/A",
+      implementationCosts: null,
+      avgPaybackPeriod: null,
       opportunities: projects.map((p) => ({
         id: p.id,
         title: p.name,
         estSavings: money(num(p.projected_savings_annual)),
-        costToImplement: "N/A",
-        payback: "N/A",
+        costToImplement: null,
+        payback: null,
         status: ["APPROVED", "COMPLETED", "IN_PROGRESS", "ACTIVE"].includes(String(p.status || "").toUpperCase()) ? "Approved" : "Proposed",
       })),
     };
@@ -1435,8 +1444,8 @@ export class ExecutiveService {
     const parts = [
       `Production attainment over the last ${WINDOW_DAYS} days: ${s.productionAttainment} (${s.productionActualUnits} of ${s.productionTargetUnits} units).`,
       s.operationsSummary.processing.attainmentPercent !== null ? `Processing yield ${s.operationsSummary.processing.attainmentPercent}%.` : "No processing output recorded.",
-      `Manufacturing cost month to date ${s.manufacturingCostMTD}${s.costVariance !== "N/A" ? ` (variance ${s.costVariance})` : ""}.`,
-      s.fleetMTTR !== "N/A" ? `Mean time to repair ${s.fleetMTTR}.` : "No resolved breakdowns in the period.",
+      `Manufacturing cost month to date ${s.manufacturingCostMTD ?? "—"}${s.costVariance !== null ? ` (variance ${s.costVariance})` : ""}.`,
+      s.fleetMTTR !== null ? `Mean time to repair ${s.fleetMTTR}.` : "No resolved breakdowns in the period.",
       risks.length ? `Open risks: ${risks.map((r) => r.title.toLowerCase()).join("; ")}.` : "No live risks flagged.",
     ];
     return parts.join(" ");
@@ -1468,7 +1477,7 @@ export class ExecutiveService {
     return {
       activeReportsCount: exports.length,
       dataFreshness: "Real-Time",
-      auditCompliance: "N/A",
+      auditCompliance: null,
       scheduledDelivery: "Not scheduled",
       reports: exports.map((e) => ({
         id: e.id,

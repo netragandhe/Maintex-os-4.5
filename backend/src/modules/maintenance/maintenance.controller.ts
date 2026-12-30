@@ -193,7 +193,13 @@ export class MaintenanceController {
   }
 
   async getFailureCodes(request: FastifyRequest, reply: FastifyReply) {
-    const data = await maintenanceService.listFailureCodes(request.user.tenantId);
+    const category = (request.query as any)?.category;
+    const data = await maintenanceService.listFailureCodes(request.user.tenantId, category);
+    return reply.send(formatSuccess(data));
+  }
+
+  async getTechnicians(request: FastifyRequest, reply: FastifyReply) {
+    const data = await maintenanceService.listMaintenanceTechnicians(request.user.tenantId);
     return reply.send(formatSuccess(data));
   }
 
