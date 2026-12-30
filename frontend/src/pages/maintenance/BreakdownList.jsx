@@ -34,6 +34,7 @@ import { Modal } from "../../components/common/Modal";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
+import { isPathAllowedForRole } from "../../context/navAccess";
 import { useMasterData } from "../../context/MasterDataContext";
 import maintenanceService from "../../services/maintenanceService";
 import { CLIENT_BRANDING } from "../../config/branding";
@@ -688,16 +689,23 @@ export function BreakdownList() {
       cellStyle: { minWidth: "130px", whiteSpace: "nowrap" },
       render: (_, row) => {
         const wo = getRelatedWO(row);
+        const canOpenWo = wo !== "-" && isPathAllowedForRole(currentRole?.id, `/maintenance/work-orders/${wo}`, currentRole?.defaultRoute);
         return wo !== "-" ? (
-          <span
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(`/maintenance/work-orders/${wo}`);
-            }}
-            style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--accent-blue)", cursor: "pointer", textDecoration: "underline" }}
-          >
-            {wo}
-          </span>
+          canOpenWo ? (
+            <span
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/maintenance/work-orders/${wo}`);
+              }}
+              style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--accent-blue)", cursor: "pointer", textDecoration: "underline" }}
+            >
+              {wo}
+            </span>
+          ) : (
+            <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--text-secondary)" }}>
+              {wo}
+            </span>
+          )
         ) : (
           <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>-</span>
         );
@@ -1269,26 +1277,38 @@ export function BreakdownList() {
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", flexWrap: "wrap", gap: "8px" }}>
               <div style={{ display: "flex", gap: "8px" }}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setIsViewModalOpen(false);
-                    navigate(`/maintenance/assets/${selectedBreakdown.assetId}`);
-                  }}
-                >
-                  View Asset Details
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setIsViewModalOpen(false);
-                    navigate("/maintenance/history");
-                  }}
-                >
-                  View History
-                </Button>
+                {(() => {
+                  const assetId = selectedBreakdown.assetId;
+                  const targetAssetPath = isPathAllowedForRole(currentRole?.id, `/maintenance/assets/${assetId}`, currentRole?.defaultRoute)
+                    ? `/maintenance/assets/${assetId}`
+                    : isPathAllowedForRole(currentRole?.id, `/maintenance/asset-detail/${assetId}`, currentRole?.defaultRoute)
+                      ? `/maintenance/asset-detail/${assetId}`
+                      : null;
+                  return targetAssetPath ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setIsViewModalOpen(false);
+                        navigate(targetAssetPath);
+                      }}
+                    >
+                      View Asset Details
+                    </Button>
+                  ) : null;
+                })()}
+                {isPathAllowedForRole(currentRole?.id, "/maintenance/history", currentRole?.defaultRoute) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setIsViewModalOpen(false);
+                      navigate("/maintenance/history");
+                    }}
+                  >
+                    View History
+                  </Button>
+                )}
               </div>
 
               <Button variant="primary" size="sm" onClick={() => setIsViewModalOpen(false)}>

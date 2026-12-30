@@ -63,5 +63,7 @@ test_del_*.ts
 
 # Keep real project files that the patterns above would hide
 !drizzle/migrations/*.sql
+!src/scripts/check-legacy-roles-and-items.sql
+!src/scripts/find-sample-running-orders.sql
 !scripts/*.mjs
 !vitest.config.mjs

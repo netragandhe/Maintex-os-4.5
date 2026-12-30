@@ -82,11 +82,28 @@ export const qaReleases = pgTable("qa_releases", {
   batchId: uuid("batch_id").references(() => batches.id, { onDelete: "cascade" }).notNull().unique(),
   disposition: varchar("disposition", { length: 50 }).notNull(), // "RELEASED", "REJECTED", "REWORK", "QUARANTINED"
   dispositionBy: uuid("disposition_by").references(() => users.id, { onDelete: "set null" }),
+  firstApprovedBy: uuid("first_approved_by").references(() => users.id, { onDelete: "set null" }),
+  secondApprovedBy: uuid("second_approved_by").references(() => users.id, { onDelete: "set null" }),
   digitalSignaturePinUsed: boolean("digital_signature_pin_used").default(true).notNull(),
   certificateOfAnalysisUrl: text("certificate_of_analysis_url"),
   coaMetadata: jsonb("coa_metadata").default({}),
   comments: text("comments"),
   releasedAt: timestamp("released_at").defaultNow().notNull(),
+});
+
+export const qaReleaseApprovals = pgTable("qa_release_approvals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  plantId: uuid("plant_id").references(() => plants.id, { onDelete: "set null" }),
+  batchId: uuid("batch_id").references(() => batches.id, { onDelete: "cascade" }).notNull(),
+  approverId: uuid("approver_id").references(() => users.id, { onDelete: "restrict" }).notNull(),
+  approverName: varchar("approver_name", { length: 150 }),
+  approverRole: varchar("approver_role", { length: 64 }),
+  approvalOrder: integer("approval_order").notNull(),
+  disposition: varchar("disposition", { length: 50 }).notNull(),
+  comments: text("comments"),
+  signatureId: uuid("signature_id"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const qualityHolds = pgTable("quality_holds", {
@@ -114,6 +131,7 @@ export const deviations = pgTable("deviations", {
   id: uuid("id").defaultRandom().primaryKey(),
   tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   plantId: uuid("plant_id").references(() => plants.id, { onDelete: "cascade" }),
+  batchId: uuid("batch_id").references(() => batches.id, { onDelete: "set null" }),
   deviationNumber: varchar("deviation_number", { length: 100 }).notNull(), // "DEV-2026-004"
   title: varchar("title", { length: 255 }).notNull(),
   description: text("description").notNull(),
@@ -121,6 +139,9 @@ export const deviations = pgTable("deviations", {
   severity: varchar("severity", { length: 50 }).default("MAJOR"),
   status: varchar("status", { length: 50 }).default("UNDER_INVESTIGATION"), // "UNDER_INVESTIGATION", "CAPA_INITIATED", "CLOSED"
   holdId: varchar("hold_id", { length: 100 }),
+  owner: varchar("owner", { length: 150 }),
+  disposition: varchar("disposition", { length: 100 }),
+  rootCause: text("root_cause"),
   reportedBy: uuid("reported_by").references(() => users.id, { onDelete: "set null" }),
   reportedByName: varchar("reported_by_name", { length: 150 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),

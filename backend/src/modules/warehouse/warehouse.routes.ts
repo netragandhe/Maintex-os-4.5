@@ -1,5 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { warehouseController } from "./warehouse.controller.js";
+import { warehouseWorkflowsService } from "./warehouseWorkflows.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { requirePolicyAction } from "../../config/rolePolicy.js";
@@ -9,31 +11,52 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("move"));
   const warehouseRoles = [
-    "warehouse", "plant_manager", "supervisor", "line_lead", "operator", "planner",
+    "warehouse", "plant_manager", "supervisor", "line_lead", "planner",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ];
+  const floorWarehouseWriteGuard = authorizeRoles([...warehouseRoles, "operator"]);
   const warehouseGuard = authorizeRoles(warehouseRoles);
   const warehouseReadGuard = authorizeRoles([
-    ...warehouseRoles,
-    "maintenance", "quality", "ci_engineer", "executive",
+    ...warehouseRoles, "operator",
+    "maintenance", "quality", "qa_manager", "qa_lead", "ci_engineer", "executive",
   ]);
   // Inbound material inspection is a QA decision: Quality may call only this route.
-  const inspectionGuard = authorizeRoles([...warehouseRoles, "quality"]);
-  // Outbound stock movements (allocate, pick, pack, dispatch) are warehouse decisions, not floor roles.
+  const inspectionGuard = authorizeRoles([...warehouseRoles, "quality", "qa_manager", "qa_lead"]);
+  // Outbound stock movements, destructive deletes, and PO approvals are restricted from floor operators.
   const outboundGuard = authorizeRoles(["warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
   // Purchase orders and supplier records (prices, contacts) are purchasing data, not floor data.
   const purchasingReadGuard = authorizeRoles([
     "warehouse", "planner", "plant_manager", "quality", "executive",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ]);
+  const poApprovalGuard = authorizeRoles(["warehouse", "planner", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const wmsDeleteGuard = authorizeRoles(["warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const wmsExportGuard = authorizeRoles(["warehouse", "planner", "plant_manager", "executive", "quality", "qa_manager", "qa_lead", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const wmsRecallGuard = authorizeRoles(["quality", "qa_manager", "qa_lead", "warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const floorAllowedWritePatterns = [
+    /\/receiving\/scan$/,
+    /\/processing\/issue-raw-material$/,
+    /\/wip-lots$/,
+    /\/packaging\/(stage-material|create-finished-goods)$/,
+    /\/notifications(\/|$)/,
+    /\/profile(\/|$)/,
+  ];
   fastify.addHook("preHandler", async (request, reply) => {
-    const url = request.routeOptions?.url || "";
+    const url = (request.routeOptions?.url || request.url || "").split("?")[0];
     if (url.endsWith("/wms/inspect-accept")) return inspectionGuard(request, reply);
     if (request.method === "GET" && /\/(purchase-orders|suppliers)(\/|$)/.test(url)) return purchasingReadGuard(request, reply);
+    if (url.endsWith("/print") || url.endsWith("/scorecard") || url.endsWith("/reports/generate")) {
+      return wmsExportGuard(request, reply);
+    }
     if (request.method === "GET") return warehouseReadGuard(request, reply);
     // Creating a warehouse is facility setup: warehouse manager / plant manager / admins only.
     if (request.method === "POST" && /\/warehouses$/.test(url)) return outboundGuard(request, reply);
+    if (/\/traceability\/batch(\/|$)/.test(url)) return; // Handled by stricter route-level traceabilityWriteGuard/traceabilityDeleteGuard
+    if (url.endsWith("/traceability/recall")) return wmsRecallGuard(request, reply);
+    if (/\/purchase-orders\/[^/]+\/(approve|cancel)$/.test(url)) return poApprovalGuard(request, reply);
+    if (request.method === "DELETE" && !/\/notifications(\/|$)/.test(url)) return wmsDeleteGuard(request, reply);
     if (/\/(shipping|picking)(\/|$)/.test(url)) return outboundGuard(request, reply);
+    if (floorAllowedWritePatterns.some((rx) => rx.test(url))) return floorWarehouseWriteGuard(request, reply);
     return warehouseGuard(request, reply);
   });
 
@@ -211,6 +234,80 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
   fastify.post("/notifications/:id/read", { schema: { tags: ["Warehouse & Notifications"], summary: "Mark Single Notification as Read" } }, warehouseController.markWarehouseNotificationRead.bind(warehouseController));
   fastify.delete("/notifications", { schema: { tags: ["Warehouse & Notifications"], summary: "Clear All Notifications" } }, warehouseController.clearAllWarehouseNotifications.bind(warehouseController));
   fastify.delete("/notifications/:id", { schema: { tags: ["Warehouse & Notifications"], summary: "Delete Single Notification" } }, warehouseController.deleteWarehouseNotification.bind(warehouseController));
+
+  // MP-2 WP-C & WP-D Warehouse Workflows (R12, R14, R15, R22, R26)
+  fastify.post<{ Params: { reqId: string } }>(
+    "/purchase-orders/from-requisition/:reqId",
+    { preHandler: [poApprovalGuard], schema: { tags: ["Warehouse & Purchasing"], summary: "Convert Approved Purchase Requisition to Purchase Order (R12)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.convertRequisitionToPurchaseOrder(req.user.tenantId, req.params.reqId, req.body || {}, {
+        userId: req.user.userId,
+        email: req.user.email,
+        role: req.user.role,
+      });
+      return reply.status(201).send(formatSuccess(data, `Purchase Order ${data.poNumber} created from requisition`));
+    }
+  );
+
+  fastify.post(
+    "/receiving/supplier-return",
+    { preHandler: [inspectionGuard], schema: { tags: ["Warehouse & Receiving"], summary: "QA-Authorized Supplier Return of Failed Incoming Lot (R14)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.supplierReturnLot(
+        req.user.tenantId,
+        req.user.plantId,
+        (req.body as any) || {},
+        req.user.userId,
+        req.user.role
+      );
+      return reply.send(formatSuccess(data, "Incoming lot returned to supplier"));
+    }
+  );
+
+  fastify.post(
+    "/barcode/transfer",
+    { schema: { tags: ["Warehouse & WMS"], summary: "Execute Atomic Barcode Bin-to-Bin Transfer with Capacity & Duplicate Guard (R15)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.executeBarcodeTransfer(req.user.tenantId, (req.body as any) || {}, req.user.userId);
+      return reply.send(formatSuccess(data, "Barcode transfer completed"));
+    }
+  );
+
+  fastify.post(
+    "/processing/return-raw-material",
+    { schema: { tags: ["Warehouse & Processing"], summary: "Return Unused Raw Material to Lot with Reconciliation (R22)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.returnUnusedRawMaterial(req.user.tenantId, req.user.plantId, req.user.userId, (req.body as any) || {});
+      return reply.send(formatSuccess(data, "Unused raw material returned"));
+    }
+  );
+
+  fastify.get<{ Params: { lotNumber: string } }>(
+    "/processing/reconcile/:lotNumber",
+    { schema: { tags: ["Warehouse & Processing"], summary: "Reconcile Issued-Minus-Returned Raw Material Consumption (R22)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.reconcileLotConsumption(req.user.tenantId, req.params.lotNumber);
+      return reply.send(formatSuccess(data));
+    }
+  );
+
+  fastify.post(
+    "/lots/split",
+    { schema: { tags: ["Warehouse & Traceability"], summary: "Split Lot into Traceable Child Lots (R26)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.splitLot(req.user.tenantId, (req.body as any) || {}, req.user.userId);
+      return reply.status(201).send(formatSuccess(data, "Lot split completed"));
+    }
+  );
+
+  fastify.post(
+    "/lots/combine",
+    { schema: { tags: ["Warehouse & Traceability"], summary: "Combine Multiple Parent Lots / Rework into Traceable Child Lot (R26)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.combineLots(req.user.tenantId, (req.body as any) || {}, req.user.userId);
+      return reply.status(201).send(formatSuccess(data, "Lots combined with genealogy"));
+    }
+  );
 
   // Warehouse Operator Profile
   fastify.get("/profile", { schema: { tags: ["Warehouse & Profile"], summary: "Get Warehouse Operator Profile & Performance Scorecard" } }, warehouseController.getWarehouseProfile.bind(warehouseController));

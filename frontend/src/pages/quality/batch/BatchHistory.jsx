@@ -165,10 +165,16 @@ export function BatchHistory() {
 
       {/* Structured Table Card */}
       <Card style={{ padding: "0", borderRadius: "16px", border: "1px solid #E8DDCF", backgroundColor: "#FFFFFF", overflow: "hidden" }}>
-        <div style={{ padding: "18px 24px", borderBottom: "1px solid #E8DDCF" }}>
+        <div style={{ padding: "18px 24px", borderBottom: "1px solid #E8DDCF", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
           <h3 style={{ fontSize: "16px", fontWeight: 700, color: "#2B1D11", margin: 0 }}>
             Historical Batch Archive ({filteredHistory.length})
           </h3>
+          {searchQuery.trim() && (
+            <span style={{ fontSize: "12px", fontWeight: 600, padding: "3px 10px", borderRadius: "999px", backgroundColor: "#FEF3C7", color: "#92400E" }}>
+              Active filter: &ldquo;{searchQuery.trim()}&rdquo;{" "}
+              <button type="button" onClick={() => setSearchQuery("")} style={{ border: "none", background: "none", color: "#92400E", fontWeight: 800, cursor: "pointer", padding: 0, marginLeft: "4px" }}>Clear</button>
+            </span>
+          )}
         </div>
 
         <div style={{ overflowX: "auto" }}>

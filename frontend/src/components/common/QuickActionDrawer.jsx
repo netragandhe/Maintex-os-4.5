@@ -14,7 +14,8 @@ export function QuickActionDrawer() {
   const { isQuickActionOpen, setIsQuickActionOpen, addToast, quickActionForm, setQuickActionForm, quickActionMeta, setQuickActionMeta } = useApp();
   const { assets: cmmsAssets, addWorkOrder, reportBreakdown, failureCodes: cmmsFailureCodes } = useCMMS();
   const { assets: masterAssets, employees: masterEmployees } = useMasterData();
-  const { currentRole } = useRole();
+  const { currentRole, canAccessPath } = useRole();
+  const canOpenTroubleshooting = canAccessPath("/maintenance/troubleshooting");
   const { addException } = useException();
   const navigate = useNavigate();
 
@@ -402,45 +403,47 @@ export function QuickActionDrawer() {
             </div>
           </div>
 
-          {/* Action 4: Guided Troubleshooting */}
-          <div
-            role="button"
-            tabIndex={0}
-            className="flow-card flow-card-interactive"
-            onClick={() => {
-              setIsQuickActionOpen(false);
-              navigate("/troubleshooting");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
+          {/* Action 4: Guided Troubleshooting (only for roles that can open the page) */}
+          {canOpenTroubleshooting && (
+            <div
+              role="button"
+              tabIndex={0}
+              className="flow-card flow-card-interactive"
+              onClick={() => {
                 setIsQuickActionOpen(false);
-                navigate("/troubleshooting");
-              }
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "16px",
-              padding: "16px",
-              cursor: "pointer",
-              borderRadius: "10px",
-              border: "1px solid var(--border-subtle)",
-              backgroundColor: "var(--bg-card-subtle)",
-            }}
-          >
-            <div style={{ padding: "12px", borderRadius: "10px", backgroundColor: "rgba(16, 185, 129, 0.15)", color: "#10B981" }}>
-              <Play size={22} />
+                navigate("/maintenance/troubleshooting");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setIsQuickActionOpen(false);
+                  navigate("/maintenance/troubleshooting");
+                }
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "16px",
+                padding: "16px",
+                cursor: "pointer",
+                borderRadius: "10px",
+                border: "1px solid var(--border-subtle)",
+                backgroundColor: "var(--bg-card-subtle)",
+              }}
+            >
+              <div style={{ padding: "12px", borderRadius: "10px", backgroundColor: "rgba(16, 185, 129, 0.15)", color: "#10B981" }}>
+                <Play size={22} />
+              </div>
+              <div>
+                <h4 style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+                  Guided Troubleshooting Wizard
+                </h4>
+                <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "3px", margin: 0 }}>
+                  Diagnostic decision tree, SOP manuals &amp; verified fault solutions
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-                Guided Troubleshooting Wizard
-              </h4>
-              <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "3px", margin: 0 }}>
-                Diagnostic decision tree, SOP manuals &amp; verified fault solutions
-              </p>
-            </div>
-          </div>
+          )}
 
           {/* Action 5: Execute PM Checklist */}
           <div

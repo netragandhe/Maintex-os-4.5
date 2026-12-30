@@ -2,6 +2,30 @@ import { FastifyInstance } from "fastify";
 import { masterDataController } from "./masterData.controller.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
+import { pool } from "../../config/database.js";
+import { logAuditTrail } from "../../middleware/auditContext.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
+import { isValidUuid } from "../../shared/utils/tenantContext.js";
+
+const R05_AUDIT_TABLES: Array<{ pattern: RegExp; entityType: string; table: string }> = [
+  { pattern: /\/skus(\/([^/?]+))?$/, entityType: "SKU", table: "public.skus" },
+  { pattern: /\/product-families(\/([^/?]+))?$/, entityType: "PRODUCT_FAMILY", table: "public.product_families" },
+  { pattern: /\/boms(\/([^/?]+))?$/, entityType: "BOM", table: "public.boms" },
+  { pattern: /\/routings(\/([^/?]+))?(\/status)?$/, entityType: "ROUTING", table: "public.routings" },
+  { pattern: /\/lines(\/([^/?]+))?$/, entityType: "PRODUCTION_LINE", table: "public.production_lines" },
+  { pattern: /\/assets(\/([^/?]+))?$/, entityType: "ASSET", table: "public.assets" },
+  { pattern: /\/quality-specs(\/([^/?]+))?$/, entityType: "QUALITY_SPEC", table: "public.quality_specs" },
+];
+
+function matchAuditEntity(url: string) {
+  for (const entry of R05_AUDIT_TABLES) {
+    const m = url.match(entry.pattern);
+    if (m) {
+      return { ...entry, paramId: m[2] || null };
+    }
+  }
+  return null;
+}
 
 export async function masterDataRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
@@ -37,6 +61,112 @@ export async function masterDataRoutes(fastify: FastifyInstance) {
       : [`${category}.${action}`];
     await authorize(aliases)(request, reply);
   });
+
+  // R05: Capture pre-mutation snapshot for audited master-data entities
+  fastify.addHook("preHandler", async (request) => {
+    const method = request.method.toUpperCase();
+    if (!["PUT", "PATCH", "DELETE"].includes(method)) return;
+    const user = (request as any).user;
+    if (!user?.tenantId || !isValidUuid(user.tenantId)) return;
+    const cleanUrl = request.url.split("?")[0];
+    const matched = matchAuditEntity(cleanUrl);
+    if (!matched || !matched.paramId || !isValidUuid(matched.paramId)) return;
+    try {
+      const prevRes = await pool.query(
+        `SELECT * FROM ${matched.table} WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+        [matched.paramId, user.tenantId]
+      );
+      (request as any).__mp2AuditBefore = prevRes.rows[0] || null;
+      (request as any).__mp2AuditMeta = matched;
+    } catch {
+      (request as any).__mp2AuditBefore = null;
+    }
+  });
+
+  // R05: Record immutable approval & change history on all master-data mutations
+  fastify.addHook("onSend", async (request, reply, payload) => {
+    const method = request.method.toUpperCase();
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(method)) return payload;
+    if (reply.statusCode < 200 || reply.statusCode >= 300) return payload;
+    const user = (request as any).user;
+    if (!user?.tenantId || !isValidUuid(user.tenantId)) return payload;
+
+    const cleanUrl = request.url.split("?")[0];
+    const matched = (request as any).__mp2AuditMeta || matchAuditEntity(cleanUrl);
+    if (!matched) return payload;
+
+    let parsedPayload: any = null;
+    try {
+      parsedPayload = typeof payload === "string" ? JSON.parse(payload) : payload;
+    } catch {}
+    const body = (request.body as any) || {};
+    const recordData = parsedPayload?.data || parsedPayload || {};
+    const entityId = String(
+      matched.paramId || recordData?.id || recordData?.skuCode || recordData?.bomNumber || recordData?.code || user.tenantId
+    );
+    const verb = method === "POST" ? "CREATE" : method === "DELETE" ? "DELETE" : cleanUrl.endsWith("/status") ? "APPROVE_STATUS" : "UPDATE";
+    const approvalStatus = body.approvalStatus || body.approval_status || recordData?.approvalStatus || recordData?.status || null;
+    const reason = String(body.reason || body.changeReason || body.change_reason || body.notes || "").trim() || null;
+
+    await logAuditTrail({
+      tenantId: user.tenantId,
+      plantId: isValidUuid(user.plantId) ? user.plantId : undefined,
+      userId: isValidUuid(user.userId) ? user.userId : undefined,
+      action: `MASTER_DATA_${matched.entityType}_${verb}`,
+      entityType: matched.entityType,
+      entityId,
+      oldValues: (request as any).__mp2AuditBefore || null,
+      newValues: {
+        actorRole: user.role,
+        actorEmail: user.email || null,
+        reason,
+        approvalStatus,
+        record: method === "DELETE" ? null : (recordData && typeof recordData === "object" ? recordData : body),
+      },
+      ipAddress: request.ip,
+      userAgent: String(request.headers["user-agent"] || ""),
+    });
+    return payload;
+  });
+
+  // R05: Read immutable Master Data approval & change history
+  fastify.get(
+    "/audit-history",
+    { schema: { tags: ["Master Data"], summary: "List Immutable Master Data Approval & Change History (R05)" } },
+    async (request, reply) => {
+      const user = (request as any).user;
+      const tenantId = user?.tenantId;
+      if (!tenantId || !isValidUuid(tenantId)) {
+        return reply.status(403).send({ success: false, message: "Tenant context required" });
+      }
+      const q = (request.query as any) || {};
+      const params: any[] = [tenantId];
+      const conds: string[] = ["al.tenant_id = $1::uuid", "al.action LIKE 'MASTER_DATA_%'"];
+      if (q.entityType) {
+        params.push(String(q.entityType).toUpperCase());
+        conds.push(`UPPER(al.entity_type) = $${params.length}`);
+      }
+      if (q.entityId) {
+        params.push(String(q.entityId));
+        conds.push(`al.entity_id = $${params.length}`);
+      }
+      const res = await pool.query(
+        `SELECT al.id, al.tenant_id AS "tenantId", al.plant_id AS "plantId", al.user_id AS "userId",
+                COALESCE(TRIM(CONCAT(u.first_name, ' ', u.last_name)), u.email, 'System') AS "actorName",
+                u.email AS "actorEmail",
+                al.action, al.entity_type AS "entityType", al.entity_id AS "entityId",
+                al.old_values AS "oldValues", al.new_values AS "newValues",
+                al.ip_address AS "ipAddress", al.created_at AS "createdAt"
+           FROM public.audit_logs al
+           LEFT JOIN public.users u ON u.id = al.user_id AND u.tenant_id = al.tenant_id
+          WHERE ${conds.join(" AND ")}
+          ORDER BY al.created_at DESC
+          LIMIT 200`,
+        params
+      );
+      return reply.send(formatSuccess(res.rows));
+    }
+  );
 
   // 1. Companies & Legal Entities
   fastify.get("/companies", { schema: { tags: ["Master Data"], summary: "List Enterprise Companies & Legal Entities" } }, masterDataController.getCompanies.bind(masterDataController));

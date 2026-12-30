@@ -348,55 +348,19 @@ export function ReleaseReview() {
         </tr>
       </thead>
       <tbody>
+        ${Array.isArray(batchInfo.recordedChecks) && batchInfo.recordedChecks.length > 0
+          ? batchInfo.recordedChecks.map((chk) => `
         <tr>
-          <td><strong>CCP-1 Smokehouse Thermal Lethality</strong></td>
-          <td>Continuous &ge; 57.8 &deg;C Hold (33 min)</td>
-          <td>${batchInfo.ccpTemp || '—'}</td>
-          <td>Calibrated Smokehouse Probe (RC-16C)</td>
-          <td>—</td>
-        </tr>
+          <td><strong>${chk.parameter || '—'}</strong></td>
+          <td>${chk.specification || '—'}</td>
+          <td>${chk.observedValue || '—'}</td>
+          <td>${chk.method || '—'}</td>
+          <td>${chk.result || '—'}</td>
+        </tr>`).join('')
+          : `
         <tr>
-          <td><strong>CCP-4 Foreign Metal Detection</strong></td>
-          <td>Fe 1.5mm / Non-Fe 2.0mm / SS 2.5mm</td>
-          <td>—</td>
-          <td>Fortress Stealth In-Line Detector (RC-40B)</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td><strong>Dehydration Water Activity (Aw)</strong></td>
-          <td>Aw &lt; 0.850 (Shelf-Stable)</td>
-          <td>—</td>
-          <td>Calibrated Water Activity Meter (RC-58)</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td><strong>Fermentation / Meat pH</strong></td>
-          <td>pH &lt; 5.30 prior to thermal cook</td>
-          <td>—</td>
-          <td>Direct Insertion pH Probe (RC-17 / RC-93)</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td><strong>Pre-Op Sanitation & Line ATP</strong></td>
-          <td>ATP Bioluminescence &lt; 10 RLU</td>
-          <td>${batchInfo.preOp || '—'}</td>
-          <td>ATP Surface Swab Luminometer (RC-2/3)</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td><strong>Hermetic Vacuum Seal Integrity</strong></td>
-          <td>Continuous Vacuum Barrier Integrity</td>
-          <td>—</td>
-          <td>Waterbath Vacuum Chamber Test (RC-92)</td>
-          <td>—</td>
-        </tr>
-        <tr>
-          <td><strong>Finished Pack Net Weight</strong></td>
-          <td>Label Catch Weight &plusmn; 0.5%</td>
-          <td>—</td>
-          <td>Calibrated Dynamic Checkweigher (RC-102)</td>
-          <td>—</td>
-        </tr>
+          <td colspan="5" style="text-align:center; color:#64748b;">No recorded CCP or analytical results for this batch.</td>
+        </tr>`}
       </tbody>
     </table>
 

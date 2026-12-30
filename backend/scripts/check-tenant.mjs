@@ -28,8 +28,6 @@ const GLOBAL_LOOKUP_ALLOWLIST = {
   // Parent-child tables without their own tenant_id column (scoped via parent tenant-owned FK)
   batch_steps: "Child of batches (batch_id); parent batch verified for tenant before write",
   batchSteps: "Child of batches (batch_id); parent batch verified for tenant before write",
-  ccp_limits: "Schema currently lacks tenant_id column (P1-01 DB migration dependency)",
-  ccpLimits: "Schema currently lacks tenant_id column (P1-01 DB migration dependency)",
   bom_items: "Child of boms (bom_id); parent BOM verified for tenant before write",
   bomItems: "Child of boms (bom_id); parent BOM verified for tenant before write",
   routing_operations: "Child of routings (routing_id); parent routing verified for tenant before write",
@@ -49,22 +47,7 @@ const GLOBAL_LOOKUP_ALLOWLIST = {
   tenants: "Root tenant table itself (scoped by id = tenantId)",
   routing_steps: "Child of routings (routing_id); parent routing verified for tenant before write",
   routingSteps: "Child of routings (routing_id); parent routing verified for tenant before write",
-
-  // Legacy master-data lookup tables without a tenant_id column
-  companies: "Legacy table without tenant_id column",
   lines: "Legacy mirror of production_lines without tenant_id column (scoped via production_lines id)",
-  operations: "Legacy master-data table without tenant_id column",
-  uoms: "Global UOM lookup table without tenant_id column",
-  packaging: "Legacy packaging lookup table without tenant_id column",
-  line_targets: "Legacy line targets table without tenant_id column",
-  changeover_rules: "Legacy changeover matrix table without tenant_id column",
-  sanitation_classes: "Legacy sanitation classes lookup without tenant_id column",
-  asset_types: "Global asset types lookup without tenant_id column",
-  criticality_levels: "Global criticality levels lookup without tenant_id column",
-  labour_standards: "Legacy labour standards table without tenant_id column",
-  employee_skills: "Legacy employee skills table without tenant_id column",
-  storage_resources: "Legacy storage resources table without tenant_id column",
-  storage_types: "Global storage types lookup without tenant_id column",
 };
 
 /**
@@ -143,8 +126,10 @@ function scanFile(filePath, noTenantSchemaTables) {
   if (ALLOWED_MODULES.has(modName)) return [];
 
   const rawText = fs.readFileSync(filePath, "utf8");
-  // Strip single-line comments while preserving newlines so apostrophes in comments don't break string matching
-  const text = rawText.replace(/\/\/[^\n]*/g, "");
+  // Strip single-line and block comments while preserving newlines so apostrophes in comments don't break string matching
+  const text = rawText
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+    .replace(/\/\/[^\n]*/g, "");
   const findings = [];
 
   // 1. Drizzle db.update(table) / db.delete(table) / tx.update(table) / tx.delete(table)

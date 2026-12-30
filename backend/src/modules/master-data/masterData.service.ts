@@ -1721,7 +1721,7 @@ export class MasterDataService {
           setup_duration_min = COALESCE(${setupDur}, setup_duration_min),
           status = COALESCE(${stat}, status),
           updated_at = NOW()
-        WHERE id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id})
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id}))
       `);
     } catch (err: any) {
       console.warn("DB updateOperation error:", err.message);
@@ -1754,7 +1754,7 @@ export class MasterDataService {
 
   async deleteOperation(tenantId: string | undefined, id: string) {
     try {
-      await db.execute(sql`DELETE FROM public.operations WHERE id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id})`);
+      await db.execute(sql`DELETE FROM public.operations WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id}))`);
     } catch (err: any) {
       console.warn("DB deleteOperation error:", err.message);
     }
@@ -2594,7 +2594,7 @@ export class MasterDataService {
           gross_weight_kg = COALESCE(${input.grossWeightKg != null ? Number(input.grossWeightKg) : null}, gross_weight_kg),
           status = COALESCE(${input.status || null}, status),
           updated_at = now()
-        WHERE id::text = ${id} OR pack_code = ${id}
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR pack_code = ${id})
       `);
     } catch (err: any) {
       console.warn("DB update public.packaging error:", err.message);
@@ -2611,7 +2611,7 @@ export class MasterDataService {
     try {
       await db.execute(sql`
         DELETE FROM public.packaging
-        WHERE id::text = ${id} OR pack_code = ${id}
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR pack_code = ${id})
       `);
     } catch (err: any) {
       console.warn("DB delete public.packaging error:", err.message);
@@ -3168,7 +3168,7 @@ export class MasterDataService {
           frequency = COALESCE(${freqVal}, frequency),
           status = COALESCE(${statVal}, status),
           updated_at = NOW()
-        WHERE id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id})
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id}))
       `);
     } catch (err: any) {
       console.warn("DB updateSanitationClass error:", err.message);
@@ -3189,7 +3189,7 @@ export class MasterDataService {
 
   async deleteSanitationClass(tenantId: string | undefined, id: string) {
     try {
-      await db.execute(sql`DELETE FROM public.sanitation_classes WHERE id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id})`);
+      await db.execute(sql`DELETE FROM public.sanitation_classes WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id}))`);
     } catch (err: any) {
       console.warn("DB deleteSanitationClass error:", err.message);
     }
@@ -4036,7 +4036,7 @@ export class MasterDataService {
       const res = await db.execute(sql`
         UPDATE public.asset_types
         SET name = ${name}, code = ${code}, description = ${description}, updated_at = NOW()
-        WHERE id::text = ${id} OR code = ${id}
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR code = ${id})
         RETURNING *
       `);
       const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
@@ -4056,7 +4056,7 @@ export class MasterDataService {
 
   async deleteAssetType(tenantId: string | undefined, id: string) {
     try {
-      await db.execute(sql`DELETE FROM public.asset_types WHERE id::text = ${id} OR code = ${id} OR name = ${id}`);
+      await db.execute(sql`DELETE FROM public.asset_types WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})`);
       return { id, message: "Asset type deleted successfully" };
     } catch (err: any) {
       console.warn("DB deleteAssetType error:", err.message);
@@ -4117,7 +4117,7 @@ export class MasterDataService {
 
   async deleteCriticalityLevel(tenantId: string | undefined, id: string) {
     try {
-      await db.execute(sql`DELETE FROM public.criticality_levels WHERE id::text = ${id} OR code = ${id} OR name = ${id}`);
+      await db.execute(sql`DELETE FROM public.criticality_levels WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})`);
       return { id, message: "Criticality level deleted successfully" };
     } catch (err: any) {
       console.warn("DB deleteCriticalityLevel error:", err.message);
@@ -4873,9 +4873,10 @@ export class MasterDataService {
           direct_cost_per_hour = COALESCE(${costStr || null}, direct_cost_per_hour),
           status = COALESCE(${input.status || null}, status),
           updated_at = NOW()
-        WHERE id::text = ${id}
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid
+          AND (id::text = ${id}
            OR standard_id = ${id}
-           OR lower(line_id) = lower(${id})
+           OR lower(line_id) = lower(${id}))
       `);
       return { id, ...input };
     } catch (err: any) {
@@ -4888,8 +4889,9 @@ export class MasterDataService {
     try {
       await db.execute(sql`
         DELETE FROM public.labour_standards
-        WHERE id::text = ${id}
-           OR standard_id = ${id}
+        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid
+          AND (id::text = ${id}
+           OR standard_id = ${id})
       `);
       return { id, message: "Labour standard deleted" };
     } catch (err: any) {

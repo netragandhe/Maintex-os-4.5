@@ -63,6 +63,7 @@ export const ciRcaHypotheses = pgTable("ci_rca_hypotheses", {
 // 4. CAPA Action Items
 export const ciCapaActions = pgTable("ci_capa_actions", {
   id: varchar("id", { length: 100 }).primaryKey(), // "CAPA-2026-001"
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   rcaId: varchar("rca_id", { length: 100 }),
   projectId: varchar("project_id", { length: 100 }),
   description: text("description").notNull(),
@@ -85,6 +86,7 @@ export const ciCapaActions = pgTable("ci_capa_actions", {
 // 5. Continuous Improvement Projects
 export const ciProjects = pgTable("ci_projects", {
   id: varchar("id", { length: 100 }).primaryKey(), // "PRJ-CI-001"
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 255 }).notNull(),
   type: varchar("type", { length: 100 }).default("Kaizen Event").notNull(), // "DMAIC 6-Sigma", "Kaizen Event", "SMED Rapid Setup"
   plantId: varchar("plant_id", { length: 100 }).default("PLT-01").notNull(),
@@ -112,6 +114,7 @@ export const ciProjects = pgTable("ci_projects", {
 // 6. Loss Analysis Records
 export const ciLosses = pgTable("ci_losses", {
   id: varchar("id", { length: 100 }).primaryKey(), // "LOSS-01"
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   category: varchar("category", { length: 100 }).notNull(), // "Downtime Loss", "Quality / Defect Loss", "Scrap / Rework Loss", "Yield Loss", "Production Loss"
   plantId: varchar("plant_id", { length: 100 }).default("PLT-01").notNull(),
   lineId: varchar("line_id", { length: 100 }).notNull(),

@@ -17,6 +17,7 @@ import { NotFoundError, BusinessRuleError, ConflictError, ValidationError, Forbi
 import { verifySignature } from "../../shared/services/signature.service.js";
 
 import { isValidUuid, requireTenantId, requirePlantRef, resolvePlantId } from "../../shared/utils/tenantContext.js";
+import { assertLotNotHeldOrBlocked } from "../../shared/utils/foodSafetyGates.js";
 
 export class WarehouseService {
   async listLots(tenantId: string, plantId?: string) {
@@ -159,11 +160,7 @@ export class WarehouseService {
       }
 
       if (!lot) {
-        const [recentLot] = await db.select().from(inventoryLots).where(eq(inventoryLots.tenantId, tenantId)).limit(1);
-        if (recentLot) {
-          lot = recentLot;
-          lotId = recentLot.id;
-        }
+        throw new NotFoundError("Inventory Lot", `Inventory lot '${input.lotId || ""}' was not found for this organization.`);
       }
     } catch (err) {
       // fallback
@@ -443,6 +440,12 @@ export class WarehouseService {
       if (!["RELEASED", "AVAILABLE", "ACTIVE", "APPROVED"].includes(lotStatus)) {
         throw new BusinessRuleError(`Cannot issue Lot ${lot.lot_number}: lot status is ${lotStatus || "UNKNOWN"}; only QA-released stock can be issued.`);
       }
+      await assertLotNotHeldOrBlocked(tenantId, {
+        id: lot.id,
+        lotNumber: lot.lot_number,
+        status: lot.status,
+        supplierLotNumber: lot.supplier_lot_number,
+      }, "issue for processing");
       if (lot.expiry_date && new Date(lot.expiry_date).getTime() < new Date(new Date().toDateString()).getTime()) {
         throw new BusinessRuleError(`Cannot issue Lot ${lot.lot_number}: material expired on ${new Date(lot.expiry_date).toISOString().slice(0, 10)}.`);
       }
@@ -745,6 +748,15 @@ export class WarehouseService {
       throw new BusinessRuleError(`Lot ${lot.lotNumber} is of type ${lot.lotType}, not PACKAGING.`);
     }
 
+    // R25: Block staging held/quarantined packaging lots
+    await assertLotNotHeldOrBlocked(requireTenantId(tenantId), {
+      id: lot.id,
+      lotNumber: lot.lotNumber,
+      status: lot.status,
+      supplierLotNumber: lot.supplierLotNumber,
+      expiryDate: lot.expiryDate,
+    }, "stage for packaging", { checkExpiry: true });
+
     const currentQty = Number(lot.currentQuantity || 0);
     if (currentQty < qty) {
       throw new BusinessRuleError(
@@ -981,9 +993,23 @@ export class WarehouseService {
       [parentLot] = await db.select().from(inventoryLots)
         .where(and(eq(inventoryLots.tenantId, resolvedTenantId), eq(inventoryLots.lotNumber, parentLotNumber))).limit(1);
       if (!parentLot) throw new ValidationError(`Source lot '${parentLotNumber}' was not found for this company.`);
+      // R25: Block packing held/quarantined WIP or raw source lots into finished goods
+      await assertLotNotHeldOrBlocked(resolvedTenantId, {
+        id: parentLot.id,
+        lotNumber: parentLot.lotNumber,
+        status: parentLot.status,
+        supplierLotNumber: parentLot.supplierLotNumber,
+        expiryDate: parentLot.expiryDate,
+      }, "pack into finished goods", { checkExpiry: true });
       parentQtyUsed = Number(data.parentQuantityUsed);
       if (!(parentQtyUsed > 0)) throw new ValidationError(`Enter how much of source lot '${parentLotNumber}' was used.`);
     }
+
+    // R25: Also block packing if the batch itself is on active QA hold
+    await assertLotNotHeldOrBlocked(resolvedTenantId, {
+      lotNumber: batchNumber,
+      status: "RELEASED",
+    }, "pack batch into finished goods");
 
     const [existingLot] = await db.select({ id: inventoryLots.id }).from(inventoryLots)
       .where(and(eq(inventoryLots.tenantId, resolvedTenantId), eq(inventoryLots.lotNumber, finishedLot))).limit(1);
@@ -1384,11 +1410,22 @@ export class WarehouseService {
 
     let matchedSku: any = null;
     if (targetLine.skuId && isValidUuid(targetLine.skuId)) {
-      const [s] = await db.select().from(skus).where(eq(skus.id, targetLine.skuId)).limit(1);
+      const [s] = await db
+        .select()
+        .from(skus)
+        .where(and(eq(skus.id, targetLine.skuId), eq(skus.tenantId, effectiveTenantId)))
+        .limit(1);
       matchedSku = s;
     }
     if (!matchedSku && input.skuId && isValidUuid(input.skuId)) {
-      const [s] = await db.select().from(skus).where(eq(skus.id, input.skuId)).limit(1);
+      const [s] = await db
+        .select()
+        .from(skus)
+        .where(and(eq(skus.id, input.skuId), eq(skus.tenantId, effectiveTenantId)))
+        .limit(1);
+      if (!s) {
+        throw new ForbiddenError("Selected SKU does not belong to your organization.");
+      }
       matchedSku = s;
     }
     if (!matchedSku && candidateSkuCode) {
@@ -1460,7 +1497,7 @@ export class WarehouseService {
     const [existingLot] = await db
       .select({ id: inventoryLots.id })
       .from(inventoryLots)
-      .where(eq(inventoryLots.lotNumber, lotNumber))
+      .where(and(eq(inventoryLots.tenantId, effectiveTenantId), eq(inventoryLots.lotNumber, lotNumber)))
       .limit(1);
     if (existingLot) {
       throw new ConflictError(`Lot Number "${lotNumber}" already exists. Duplicate receiving submission blocked.`);
@@ -1470,9 +1507,10 @@ export class WarehouseService {
       input.grnNumber || `GRN-${poNumber.replace(/[^A-Z0-9-]/gi, "")}-${Date.now().toString().slice(-6)}-${randomUUID().slice(0, 4).toUpperCase()}`
     ).trim();
 
-    const rawQa = String(input.qaStatus || "Pending Inspection").trim();
-    const isReleased = ["released", "qa released"].includes(rawQa.toLowerCase());
-    const lotStatus = isReleased ? "RELEASED" : "QUARANTINED";
+    // R14 / P0-06: Inbound PO receipts ALWAYS land in QUARANTINED (Pending Inspection).
+    // Callers cannot self-release incoming supplier stock via qaStatus="Released"; QA must inspect via /wms/inspect-accept.
+    const rawQa = "Pending Inspection";
+    const lotStatus = "QUARANTINED";
     const isPackaging = (matchedSku.category || "").toUpperCase().includes("PACK");
     const lotType = isPackaging ? "PACKAGING" : "RAW_MATERIAL";
     const unit = targetLine.unit || matchedSku.uom || "Units";
@@ -1616,13 +1654,23 @@ export class WarehouseService {
         });
       }
 
+      // R13: Lock & update Purchase Order atomically INSIDE the same transaction
+      await tx.execute(sql`
+        SELECT id FROM public.purchase_orders
+         WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
+         FOR UPDATE
+      `);
+      await tx.execute(sql`
+        UPDATE public.purchase_orders
+           SET lines = ${JSON.stringify(updatedPoLines)}::jsonb,
+               status = ${nextPoStatus},
+               receiving_status = ${nextReceivingStatus},
+               updated_at = NOW()
+         WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
+      `);
+
       return { insertedLot, insertedGrn };
     });
-
-    await pool.query(
-      `UPDATE public.purchase_orders SET lines = $1::jsonb, status = $2, receiving_status = $3, updated_at = NOW() WHERE id = $4 AND tenant_id = $5::uuid`,
-      [JSON.stringify(updatedPoLines), nextPoStatus, nextReceivingStatus, poRow.id, tenantId]
-    );
 
     return {
       success: true,
@@ -2030,6 +2078,16 @@ export class WarehouseService {
     const poNumber = String(input.poNumber || `PO-SUP-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`).trim();
     const tId = isValidUuid(tenantId) ? tenantId : null;
 
+    if (tId) {
+      const dupRes = await pool.query(
+        `SELECT id FROM public.purchase_orders WHERE tenant_id = $1::uuid AND LOWER(po_number) = LOWER($2) LIMIT 1`,
+        [tId, poNumber]
+      );
+      if (dupRes.rows[0]) {
+        throw new ConflictError(`Purchase Order number '${poNumber}' already exists for this tenant.`);
+      }
+    }
+
     // Resolve supplier from Approved Suppliers master
     let matchedSup: any = null;
     try {
@@ -2156,7 +2214,28 @@ export class WarehouseService {
     return this.mapPoRow(rows[0]);
   }
 
-  async approvePurchaseOrder(tenantId: string, poNumber: string) {
+  async approvePurchaseOrder(
+    tenantId: string,
+    poNumber: string,
+    actor?: { userId?: string; email?: string; role?: string }
+  ) {
+    const tId = isValidUuid(tenantId) ? tenantId : null;
+    const existingRes = await pool.query(
+      `SELECT * FROM public.purchase_orders WHERE po_number = $1 AND (tenant_id = $2::uuid) LIMIT 1`,
+      [poNumber, tId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) throw new NotFoundError(`Purchase Order ${poNumber}`);
+
+    const creator = String(existing.buyer || "").trim().toLowerCase();
+    const actorEmail = String(actor?.email || "").trim().toLowerCase();
+    const actorUserId = String(actor?.userId || "").trim().toLowerCase();
+    if (creator && ((actorEmail && creator === actorEmail) || (actorUserId && creator === actorUserId))) {
+      throw new ForbiddenError(
+        `Segregation of duties: buyer (${existing.buyer}) cannot self-approve Purchase Order ${poNumber}.`
+      );
+    }
+
     const po = await this.updatePurchaseOrderStatus(tenantId, poNumber, "Confirmed", "Dock Ready / Dispatched");
     await notifyHandoff({
       tenantId,
@@ -3766,6 +3845,13 @@ export class WarehouseService {
       throw new BusinessRuleError(`Cannot transfer depleted inventory lot '${lot.lotNumber}'.`);
     }
 
+    // R25: Block transferring held/quarantined inventory or WIP lots
+    await assertLotNotHeldOrBlocked(lot.tenantId || tenantId, {
+      id: lot.id,
+      lotNumber: lot.lotNumber,
+      status: lot.status,
+    }, "transfer");
+
     // 2. Validate quantity
     const availableQty = Number(lot.currentQuantity) - Number(lot.reservedQuantity || 0);
     const transferQty = input.quantity !== undefined && input.quantity !== null && String(input.quantity).trim() !== ""
@@ -4327,8 +4413,8 @@ export class WarehouseService {
     }
   }
 
-  async recordOpsCycleCount(tenantId: string, input: any, userId?: string) {
-    const validTenant = isValidUuid(tenantId);
+  async recordOpsCycleCount(tenantId: string, input: any, userId?: string, userRole?: string) {
+    const tId = requireTenantId(tenantId);
     const material = String(input.targetMaterial || input.lotNumber || input.part || "").trim();
     if (!material) {
       throw new BusinessRuleError("Target Item / Lot Number is required for cycle count.");
@@ -4339,13 +4425,18 @@ export class WarehouseService {
       throw new ValidationError("Physical quantity must be 0 or greater.");
     }
 
+    const applyAdjustment = Boolean(input.applyAdjustment);
+    const reason = String(input.reason || input.notes || "").trim();
+    const approvedBy = String(input.approvedBy || "").trim();
+    const normRole = String(userRole || "").toLowerCase();
+
     const matchedLot = await db
       .select({ lot: inventoryLots, sku: skus })
       .from(inventoryLots)
       .leftJoin(skus, eq(inventoryLots.skuId, skus.id))
       .where(
         and(
-          eq(inventoryLots.tenantId, requireTenantId(tenantId)),
+          eq(inventoryLots.tenantId, tId),
           or(
             eq(inventoryLots.lotNumber, material),
             eq(skus.skuCode, material),
@@ -4360,59 +4451,95 @@ export class WarehouseService {
       throw new NotFoundError("Inventory Lot", `No inventory lot found matching "${material}".`);
     }
 
-    const lot = matchedLot[0].lot;
-    // Always use authoritative system quantity from DB
-    const sysCount = Number(lot.currentQuantity) || 0;
-    const variance = Number((actCount - sysCount).toFixed(4));
-    const applyAdjustment = Boolean(input.applyAdjustment);
-    const approvedBy = String(input.approvedBy || "").trim();
-
-    if (applyAdjustment && variance !== 0 && !approvedBy && !(userId && isValidUuid(userId))) {
-      throw new BusinessRuleError("Authorized approval is required to adjust inventory from a cycle count variance.");
-    }
+    const lotId = matchedLot[0].lot.id;
+    let sysCount = 0;
+    let variance = 0;
+    let lotNumber = matchedLot[0].lot.lotNumber;
 
     await db.transaction(async (tx) => {
+      const [lockedLot] = await tx
+        .select()
+        .from(inventoryLots)
+        .where(and(eq(inventoryLots.id, lotId), eq(inventoryLots.tenantId, tId)))
+        .for("update");
+      if (!lockedLot) throw new NotFoundError("Inventory Lot", `Lot ${lotId} not found.`);
+
+      lotNumber = lockedLot.lotNumber;
+      sysCount = Number(lockedLot.currentQuantity) || 0;
+      variance = Number((actCount - sysCount).toFixed(4));
+
+      if (variance !== 0 && !reason) {
+        throw new ValidationError("A cycle count reason is required whenever physical count differs from system quantity (R16).");
+      }
+
+      if (applyAdjustment && variance !== 0) {
+        const approverAllowed = ["supervisor", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"].includes(normRole);
+        if (userRole && !approverAllowed) {
+          throw new ForbiddenError(
+            `Segregation of duties (R16): role [${normRole}] cannot self-approve inventory cycle-count adjustments. Supervisor or Plant Manager approval is required.`
+          );
+        }
+        if (!approvedBy && !(userId && isValidUuid(userId))) {
+          throw new BusinessRuleError("Authorized approval is required to adjust inventory from a cycle count variance.");
+        }
+      }
+
+      const refCode = `CC-${Date.now().toString().slice(-6)}-${randomUUID().slice(0, 4).toUpperCase()}`;
       await tx.insert(inventoryTransactions).values({
-        tenantId: lot.tenantId,
-        plantId: lot.plantId,
-        lotId: lot.id,
-        skuId: lot.skuId,
+        tenantId: lockedLot.tenantId,
+        plantId: lockedLot.plantId,
+        lotId: lockedLot.id,
+        skuId: lockedLot.skuId,
         type: "CYCLE_COUNT",
         quantity: String(variance),
-        uom: lot.uom,
+        uom: lockedLot.uom,
         previousQuantity: String(sysCount),
         remainingQuantity: String(actCount),
         referenceType: "CYCLE_COUNT",
-        referenceId: `CC-${Date.now().toString().slice(-6)}`,
-        notes: `Cycle count on ${lot.lotNumber}: System ${sysCount}, Physical ${actCount}, Variance ${variance}${applyAdjustment ? ` (Approved by ${approvedBy || userId})` : " (Pending Approval)"}`,
+        referenceId: refCode,
+        notes: `Cycle count on ${lockedLot.lotNumber}: System ${sysCount}, Physical ${actCount}, Variance ${variance}, Reason: ${reason || "Routine verification"}${applyAdjustment ? ` (Approved by ${approvedBy || userId})` : " (Pending Approval)"}`,
         performedBy: userId && isValidUuid(userId) ? userId : null
       });
 
       if (applyAdjustment && variance !== 0) {
-        const reserved = Number(lot.reservedQuantity || 0);
+        const reserved = Number(lockedLot.reservedQuantity || 0);
         if (actCount < reserved) {
-          throw new BusinessRuleError(`Cannot adjust lot ${lot.lotNumber} below reserved quantity (${reserved}).`);
+          throw new BusinessRuleError(`Cannot adjust lot ${lockedLot.lotNumber} below reserved quantity (${reserved}).`);
         }
         await tx
           .update(inventoryLots)
           .set({
             currentQuantity: String(actCount),
-            status: actCount <= 0 ? "DEPLETED" : lot.status,
+            status: actCount <= 0 ? "DEPLETED" : lockedLot.status,
             updatedAt: new Date(),
           })
-          .where(and(eq(inventoryLots.tenantId, lot.tenantId), eq(inventoryLots.id, lot.id)));
+          .where(and(eq(inventoryLots.tenantId, tId), eq(inventoryLots.id, lockedLot.id)));
       }
+
+      await tx.insert(auditLogs).values({
+        tenantId: tId,
+        plantId: lockedLot.plantId || undefined,
+        userId: userId && isValidUuid(userId) ? userId : undefined,
+        action: applyAdjustment ? "CYCLE_COUNT_ADJUSTED" : "CYCLE_COUNT_LOGGED",
+        entityType: "InventoryLot",
+        entityId: lockedLot.lotNumber,
+        oldValues: { currentQuantity: sysCount, status: lockedLot.status },
+        newValues: { currentQuantity: applyAdjustment ? actCount : sysCount, physicalCount: actCount, variance, reason, approvedBy: approvedBy || userId || null, applied: applyAdjustment },
+      });
     });
 
     return {
       success: true,
-      lotNumber: lot.lotNumber,
+      lotNumber,
       material,
+      systemCount: sysCount,
+      actualCount: actCount,
       sysCount,
       actCount,
       variance,
+      reason,
       adjustmentApplied: applyAdjustment && variance !== 0,
-      message: `Cycle count for ${lot.lotNumber} recorded. System: ${sysCount}, Physical: ${actCount}, Variance: ${variance}.`
+      message: `Cycle count for ${lotNumber} recorded. System: ${sysCount}, Physical: ${actCount}, Variance: ${variance}.`
     };
   }
 
@@ -5213,10 +5340,10 @@ export class WarehouseService {
     const batch = await this.findTenantBatch(tenantId, idOrBatch);
     // Food-safety records (CCP checks, QA releases, holds) must be retained: a batch that has any cannot be deleted.
     const evidence = await pool.query(
-      `SELECT (SELECT count(*) FROM public.ccp_checks WHERE batch_id = $1)
-            + (SELECT count(*) FROM public.qa_releases WHERE batch_id = $1)
-            + (SELECT count(*) FROM public.quality_holds WHERE batch_id = $1) AS n`,
-      [batch.id]
+      `SELECT (SELECT count(*) FROM public.ccp_checks WHERE batch_id = $1 AND tenant_id = $2::uuid)
+            + (SELECT count(*) FROM public.qa_releases WHERE batch_id = $1 AND tenant_id = $2::uuid)
+            + (SELECT count(*) FROM public.quality_holds WHERE batch_id = $1 AND tenant_id = $2::uuid) AS n`,
+      [batch.id, tenantId]
     );
     if (Number(evidence.rows[0]?.n || 0) > 0) {
       throw new BusinessRuleError(`Batch ${batch.batchNumber} has CCP / QA records and cannot be deleted.`);
@@ -7108,6 +7235,11 @@ export class WarehouseService {
       }
 
       const newPackedEntries: any[] = [];
+      const existingPalletIds = new Set(
+        packedLots
+          .map((p: any) => String(p.palletNo || p.packageId || "").trim().toUpperCase())
+          .filter(Boolean)
+      );
 
       for (let i = 0; i < packagesToPack.length; i++) {
         const pkg = packagesToPack[i];
@@ -7129,14 +7261,34 @@ export class WarehouseService {
         }
         previouslyPackedMap.set(pkg.lotId, currentPackedForLot);
 
-        // Resolve lot number for package traceability
+        // Resolve lot number & verify lot is not held/quarantined/expired before packing (R25/R32)
         const matchingPicked = pickedLots.find(p => p.lotId === pkg.lotId);
         if (!matchingPicked?.lotNumber) {
           throw new BusinessRuleError(`Lot '${pkg.lotId}' was not picked for this shipment and cannot be packed`);
         }
         const lotNumber = matchingPicked.lotNumber;
+        const [dbLot] = await tx
+          .select()
+          .from(inventoryLots)
+          .where(and(eq(inventoryLots.tenantId, tenantId), eq(inventoryLots.id, pkg.lotId)))
+          .limit(1);
+        if (dbLot) {
+          await assertLotNotHeldOrBlocked(tenantId, {
+            id: dbLot.id,
+            lotNumber: dbLot.lotNumber,
+            status: dbLot.status,
+            expiryDate: dbLot.expiryDate,
+          }, "pack for shipment", { checkExpiry: true });
+        }
 
-        const packageIdentifier = pkg.packageId || pkg.palletNo || `PLT-${shipment.shipmentNumber?.replace(/[^a-zA-Z0-9]/g, "")}-${i + 1}`;
+        const packageIdentifier = pkg.packageId || pkg.palletNo || `PLT-${shipment.shipmentNumber?.replace(/[^a-zA-Z0-9]/g, "")}-${packedLots.length + i + 1}`;
+        const normPallet = String(pkg.palletNo || packageIdentifier).trim().toUpperCase();
+        if (existingPalletIds.has(normPallet)) {
+          throw new ConflictError(
+            `Duplicate pallet scan rejected (R32): pallet '${pkg.palletNo || packageIdentifier}' is already packed on shipment '${shipment.shipmentNumber}'.`
+          );
+        }
+        existingPalletIds.add(normPallet);
 
         newPackedEntries.push({
           packageId: packageIdentifier,
@@ -7290,37 +7442,53 @@ export class WarehouseService {
         return shipment;
       }
 
-      // 3. Resolve lot allocation map for deduction
-      // We support multi-lot deduction from `shippedLots` (packages or picked items) or single lot from `batchLot`
-      const lotsToDeduct: Array<{ lotId?: string; lotNumber?: string; quantity: number }> = [];
+      // 3. Resolve lot allocation map for deduction + per-pallet ledger breakdown (R32)
+      // Supports multi-lot deduction from `shippedLots` (packages or picked items) and emits
+      // one traceable stock movement record per shipped pallet when pallets are packed.
+      const lotsToDeduct: Array<{
+        lotId?: string;
+        lotNumber?: string;
+        quantity: number;
+        pallets: Array<{ palletRef: string; quantity: number }>;
+      }> = [];
 
       const shippedLots: any[] = Array.isArray(shipment.shippedLots) ? shipment.shippedLots : [];
       const packedItems = shippedLots.filter((item: any) => item.packedQuantity && Number(item.packedQuantity) > 0);
       const pickedItems = shippedLots.filter((item: any) => item.pickedQuantity && Number(item.pickedQuantity) > 0);
 
       if (packedItems.length > 0) {
-        // Group by lotId or lotNumber
-        const map = new Map<string, { lotId?: string; lotNumber?: string; quantity: number }>();
+        const seenPalletRefs = new Set<string>();
+        const map = new Map<string, { lotId?: string; lotNumber?: string; quantity: number; pallets: Array<{ palletRef: string; quantity: number }> }>();
         for (const p of packedItems) {
           const key = p.lotId || p.lotNumber;
           const qty = Number(p.packedQuantity) || 0;
-          if (map.has(key)) {
-            map.get(key)!.quantity += qty;
-          } else {
-            map.set(key, { lotId: p.lotId, lotNumber: p.lotNumber, quantity: qty });
+          const palletRef = String(p.palletNo || p.palletCode || p.packageId || "").trim();
+          if (palletRef) {
+            const normRef = palletRef.toUpperCase();
+            if (seenPalletRefs.has(normRef)) {
+              throw new ConflictError(`Duplicate pallet '${palletRef}' detected on shipment '${shipment.shipmentNumber}' during dispatch.`);
+            }
+            seenPalletRefs.add(normRef);
+          }
+          if (!map.has(key)) {
+            map.set(key, { lotId: p.lotId, lotNumber: p.lotNumber, quantity: 0, pallets: [] });
+          }
+          const entry = map.get(key)!;
+          entry.quantity += qty;
+          if (palletRef) {
+            entry.pallets.push({ palletRef, quantity: qty });
           }
         }
         lotsToDeduct.push(...Array.from(map.values()));
       } else if (pickedItems.length > 0) {
-        // Group by lotId or lotNumber
-        const map = new Map<string, { lotId?: string; lotNumber?: string; quantity: number }>();
+        const map = new Map<string, { lotId?: string; lotNumber?: string; quantity: number; pallets: Array<{ palletRef: string; quantity: number }> }>();
         for (const p of pickedItems) {
           const key = p.lotId || p.lotNumber;
           const qty = Number(p.pickedQuantity) || 0;
           if (map.has(key)) {
             map.get(key)!.quantity += qty;
           } else {
-            map.set(key, { lotId: p.lotId, lotNumber: p.lotNumber, quantity: qty });
+            map.set(key, { lotId: p.lotId, lotNumber: p.lotNumber, quantity: qty, pallets: [] });
           }
         }
         lotsToDeduct.push(...Array.from(map.values()));
@@ -7424,19 +7592,37 @@ export class WarehouseService {
           })
           .where(and(eq(inventoryLots.tenantId, targetLot.tenantId || tenantId), eq(inventoryLots.id, targetLot.id)));
 
-        // Create traceable ledger record in inventory_transactions
-        await tx.insert(inventoryTransactions).values({
-          tenantId: targetLot.tenantId || shipment.tenantId,
-          plantId: targetLot.plantId || shipment.plantId,
-          lotId: targetLot.id,
-          type: "SHIPMENT",
-          quantity: shipQty.toString(),
-          uom: targetLot.uom || "Cases",
-          fromBinId: targetLot.locationBinId || null,
-          referenceType: "DISPATCH",
-          referenceId: `${shipment.shipmentNumber || String(shipment.id)}#${targetLot.lotNumber}`,
-          notes: `Dispatched ${shipQty} ${targetLot.uom || 'Cases'} from lot ${targetLot.lotNumber} for outbound shipment ${shipment.shipmentNumber || shipment.id} to ${shipment.customerName || 'Customer'}`,
-        });
+        // Create traceable ledger record(s) in inventory_transactions:
+        // R32: When pallets are packed, record exactly 1 SHIPMENT stock movement per shipped pallet.
+        if (item.pallets && item.pallets.length > 0) {
+          for (const pal of item.pallets) {
+            await tx.insert(inventoryTransactions).values({
+              tenantId: targetLot.tenantId || shipment.tenantId,
+              plantId: targetLot.plantId || shipment.plantId,
+              lotId: targetLot.id,
+              type: "SHIPMENT",
+              quantity: pal.quantity.toString(),
+              uom: targetLot.uom || "Cases",
+              fromBinId: targetLot.locationBinId || null,
+              referenceType: "DISPATCH",
+              referenceId: `${shipment.shipmentNumber || String(shipment.id)}#${pal.palletRef}`,
+              notes: `Dispatched pallet ${pal.palletRef} (${pal.quantity} ${targetLot.uom || 'Cases'}) from lot ${targetLot.lotNumber} for outbound shipment ${shipment.shipmentNumber || shipment.id} to ${shipment.customerName || 'Customer'}`,
+            });
+          }
+        } else {
+          await tx.insert(inventoryTransactions).values({
+            tenantId: targetLot.tenantId || shipment.tenantId,
+            plantId: targetLot.plantId || shipment.plantId,
+            lotId: targetLot.id,
+            type: "SHIPMENT",
+            quantity: shipQty.toString(),
+            uom: targetLot.uom || "Cases",
+            fromBinId: targetLot.locationBinId || null,
+            referenceType: "DISPATCH",
+            referenceId: `${shipment.shipmentNumber || String(shipment.id)}#${targetLot.lotNumber}`,
+            notes: `Dispatched ${shipQty} ${targetLot.uom || 'Cases'} from lot ${targetLot.lotNumber} for outbound shipment ${shipment.shipmentNumber || shipment.id} to ${shipment.customerName || 'Customer'}`,
+          });
+        }
 
         // Sync finished_goods table if lot matches (tenant-scoped)
       await tx
@@ -8954,6 +9140,48 @@ export class WarehouseService {
     const id = String(input?.id || input?.lotNumber || "").trim();
     if (!id) {
       throw new ValidationError("Pallet ID or lot number is required");
+    }
+
+    // R32: Reject duplicate pallet scan & held/quarantined/expired pallets before loading
+    const [existingPallet] = await db
+      .select()
+      .from(warehousePallets)
+      .where(
+        and(
+          eq(warehousePallets.tenantId, tId),
+          or(
+            eq(warehousePallets.palletCode, id),
+            isValidUuid(id) ? eq(warehousePallets.id, id) : sql`1=0`
+          )
+        )
+      )
+      .limit(1);
+
+    if (existingPallet) {
+      if (String(existingPallet.status || "").toLowerCase() === "loaded carrier") {
+        throw new ConflictError(`Duplicate pallet scan rejected (R32): pallet '${existingPallet.palletCode}' is already Loaded Carrier.`);
+      }
+      const palletLots = Array.isArray(existingPallet.lotIds) ? existingPallet.lotIds : [];
+      for (const rawLotRef of palletLots) {
+        const ref = String(rawLotRef || "").trim();
+        if (!ref) continue;
+        const [palLot] = await db
+          .select()
+          .from(inventoryLots)
+          .where(
+            and(
+              eq(inventoryLots.tenantId, tId),
+              or(isValidUuid(ref) ? eq(inventoryLots.id, ref) : sql`1=0`, eq(inventoryLots.lotNumber, ref))
+            )
+          )
+          .limit(1);
+        await assertLotNotHeldOrBlocked(tId, {
+          id: palLot?.id,
+          lotNumber: palLot?.lotNumber || ref,
+          status: palLot?.status || "RELEASED",
+          expiryDate: palLot?.expiryDate,
+        }, "load pallet into carrier", { checkExpiry: true });
+      }
     }
 
     await db
