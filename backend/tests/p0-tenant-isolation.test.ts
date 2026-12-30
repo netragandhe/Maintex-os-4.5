@@ -40,7 +40,7 @@ function makeThenableQuery<T>(rows: T[]) {
   return chain;
 }
 
-function mockAuthDb(userId: string, tenantId: string, roleCode: string, subRows: any[] = []) {
+function mockAuthDb(userId: string, tenantId: string, roleCode: string, subRows: any[] = [], tenantPlan = "Plant Pilot") {
   vi.spyOn(db, "select").mockImplementation(() => {
     const chain: any = {
       from: (table: any) => {
@@ -70,7 +70,7 @@ function mockAuthDb(userId: string, tenantId: string, roleCode: string, subRows:
             {
               id: tenantId,
               status: "ACTIVE",
-              plan: "Plant Pilot",
+              plan: tenantPlan,
             },
           ]);
         }
@@ -276,21 +276,17 @@ describe("Task 4: Tenant & Role Isolation (P0-10, P0-11, P0-12, P0-15)", () => {
         email: "planner@tenanta.com",
       });
 
-      mockAuthDb(USERS.tenantA.supervisor, TENANT_A, "planner");
+      // Use Starter plan (produce + verify only; excludes "plan") and empty tenant_modules
+      // so real getTenantEntitlements evaluates unentitled module "plan" without brittle ESM spies.
+      mockAuthDb(USERS.tenantA.supervisor, TENANT_A, "planner", [], "Starter");
+      vi.spyOn(pool, "query").mockResolvedValue({ rows: [] } as any);
 
       // 1. Report mode allows unentitled module and logs warning
       process.env.MODULE_ENFORCEMENT = "report";
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      vi.spyOn(requireModuleMod, "getTenantEntitlements").mockResolvedValue({
-        planName: "Plant Pilot",
-        subscriptionStatus: "TRIAL",
-        inGracePeriod: false,
-        isSubscriptionBlocked: false,
-        modules: { plan: false, produce: true, verify: false, maintain: false, move: false, people: false, improve: false, intelligence: false },
-      });
+      const warnSpy = vi.fn();
 
       const reportHook = requireModuleMod.requireModule("plan");
-      const mockReply = { code: vi.fn().mockReturnThis(), send: vi.fn() } as any;
+      const mockReply = { status: vi.fn().mockReturnThis(), code: vi.fn().mockReturnThis(), send: vi.fn() } as any;
       const mockReq = {
         user: { userId: USERS.tenantA.supervisor, tenantId: TENANT_A, role: "planner" },
         method: "GET",
@@ -301,7 +297,15 @@ describe("Task 4: Tenant & Role Isolation (P0-10, P0-11, P0-12, P0-15)", () => {
       await expect(reportHook(mockReq, mockReply)).resolves.toBeUndefined();
       expect(warnSpy).toHaveBeenCalled();
 
-      // 2. Enforce mode returns 403 for unentitled module
+      // 2. Enforce mode (and default when unset) returns 403 for unentitled module
+      delete process.env.MODULE_ENFORCEMENT;
+      const defaultEnforceRes = await app.inject({
+        method: "GET",
+        url: "/api/v1/planning/dashboard",
+        headers: { authorization: `Bearer ${plannerToken}` },
+      });
+      expect(defaultEnforceRes.statusCode).toBe(403);
+
       process.env.MODULE_ENFORCEMENT = "enforce";
       const enforceRes = await app.inject({
         method: "GET",

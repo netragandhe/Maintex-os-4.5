@@ -2010,6 +2010,16 @@ export class WarehouseService {
     const poNumber = String(input.poNumber || `PO-SUP-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`).trim();
     const tId = isValidUuid(tenantId) ? tenantId : null;
 
+    if (tId) {
+      const dupRes = await pool.query(
+        `SELECT id FROM public.purchase_orders WHERE tenant_id = $1::uuid AND LOWER(po_number) = LOWER($2) LIMIT 1`,
+        [tId, poNumber]
+      );
+      if (dupRes.rows[0]) {
+        throw new ConflictError(`Purchase Order number '${poNumber}' already exists for this tenant.`);
+      }
+    }
+
     // Resolve supplier from Approved Suppliers master
     let matchedSup: any = null;
     try {
@@ -2136,7 +2146,28 @@ export class WarehouseService {
     return this.mapPoRow(rows[0]);
   }
 
-  async approvePurchaseOrder(tenantId: string, poNumber: string) {
+  async approvePurchaseOrder(
+    tenantId: string,
+    poNumber: string,
+    actor?: { userId?: string; email?: string; role?: string }
+  ) {
+    const tId = isValidUuid(tenantId) ? tenantId : null;
+    const existingRes = await pool.query(
+      `SELECT * FROM public.purchase_orders WHERE po_number = $1 AND (tenant_id = $2::uuid) LIMIT 1`,
+      [poNumber, tId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) throw new NotFoundError(`Purchase Order ${poNumber}`);
+
+    const creator = String(existing.buyer || "").trim().toLowerCase();
+    const actorEmail = String(actor?.email || "").trim().toLowerCase();
+    const actorUserId = String(actor?.userId || "").trim().toLowerCase();
+    if (creator && ((actorEmail && creator === actorEmail) || (actorUserId && creator === actorUserId))) {
+      throw new ForbiddenError(
+        `Segregation of duties: buyer (${existing.buyer}) cannot self-approve Purchase Order ${poNumber}.`
+      );
+    }
+
     const po = await this.updatePurchaseOrderStatus(tenantId, poNumber, "Confirmed", "Dock Ready / Dispatched");
     await notifyHandoff({
       tenantId,

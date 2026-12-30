@@ -10,17 +10,39 @@ export async function qualityRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("verify"));
   const qualityWriteRoles = authorizeRoles([
-    "quality", "supervisor", "line_lead", "operator", "plant_manager",
+    "quality", "qa_manager", "qa_lead", "supervisor", "line_lead", "operator", "plant_manager",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ]);
   const qualityReadRoles = authorizeRoles([
-    "quality", "supervisor", "line_lead", "operator", "plant_manager",
+    "quality", "qa_manager", "qa_lead", "supervisor", "line_lead", "operator", "plant_manager",
     "planner", "warehouse", "maintenance", "ci_engineer", "executive",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ]);
+  const qualityDeleteRoles = authorizeRoles([
+    "quality", "qa_manager", "qa_lead", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const qualityExportRoles = authorizeRoles([
+    "quality", "qa_manager", "qa_lead", "supervisor", "plant_manager", "executive",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const sanitationAuthRoles = authorizeRoles([
+    "quality", "qa_manager", "qa_lead", "supervisor", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
   fastify.addHook("preHandler", async (request, reply) => {
+    const url = (request.routeOptions?.url || request.url || "").split("?")[0];
     if (request.method === "GET") {
       return qualityReadRoles(request, reply);
+    }
+    if (request.method === "DELETE") {
+      return qualityDeleteRoles(request, reply);
+    }
+    if (url.endsWith("/export") || url.endsWith("/reports/generate")) {
+      return qualityExportRoles(request, reply);
+    }
+    if (/\/sanitation\/(preop|readiness|verification|cleaning)/.test(url)) {
+      return sanitationAuthRoles(request, reply);
     }
     return qualityWriteRoles(request, reply);
   });

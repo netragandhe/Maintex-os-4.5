@@ -4,8 +4,40 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 
 export async function dashboardsRoutes(fastify: FastifyInstance) {
-  // Authentication preHandler hook
+  // Authentication & role-scoped dashboard guards
   fastify.addHook("preHandler", authenticate);
+  const commandCenterGuard = authorizeRoles([
+    "plant_manager", "executive", "supervisor", "planner", "quality", "qa_manager", "qa_lead",
+    "maintenance", "maintenance_supervisor", "ci_engineer",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const supervisorAreaGuard = authorizeRoles([
+    "supervisor", "plant_manager", "quality", "qa_manager", "qa_lead",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const lineLeadAreaGuard = authorizeRoles([
+    "line_lead", "supervisor", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const operatorAreaGuard = authorizeRoles([
+    "operator", "line_lead", "supervisor", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  fastify.addHook("preHandler", async (request, reply) => {
+    const url = (request.routeOptions?.url || request.url || "").split("?")[0];
+    if (url.includes("/command-center") || url.endsWith("/kpis")) {
+      return commandCenterGuard(request, reply);
+    }
+    if (url.includes("/supervisor/") || url.includes("/labour/allocations")) {
+      return supervisorAreaGuard(request, reply);
+    }
+    if (url.includes("/linelead")) {
+      return lineLeadAreaGuard(request, reply);
+    }
+    if (url.includes("/operator/")) {
+      return operatorAreaGuard(request, reply);
+    }
+  });
 
   // Plant Manager Command Center
   fastify.get("/command-center", { schema: { tags: ["Dashboards & Executive"], summary: "Get Plant Manager Command Center Overview" } }, dashboardsController.getCommandCenter.bind(dashboardsController));

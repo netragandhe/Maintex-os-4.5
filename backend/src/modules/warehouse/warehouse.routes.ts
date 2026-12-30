@@ -9,23 +9,44 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("move"));
   const warehouseRoles = [
-    "warehouse", "plant_manager", "supervisor", "line_lead", "operator", "planner",
+    "warehouse", "plant_manager", "supervisor", "line_lead", "planner",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ];
+  const floorWarehouseWriteGuard = authorizeRoles([...warehouseRoles, "operator"]);
   const warehouseGuard = authorizeRoles(warehouseRoles);
   const warehouseReadGuard = authorizeRoles([
-    ...warehouseRoles,
-    "maintenance", "quality", "ci_engineer", "executive",
+    ...warehouseRoles, "operator",
+    "maintenance", "quality", "qa_manager", "qa_lead", "ci_engineer", "executive",
   ]);
   // Inbound material inspection is a QA decision: Quality may call only this route.
-  const inspectionGuard = authorizeRoles([...warehouseRoles, "quality"]);
-  // Outbound stock movements (allocate, pick, pack, dispatch) are warehouse decisions, not floor roles.
+  const inspectionGuard = authorizeRoles([...warehouseRoles, "quality", "qa_manager", "qa_lead"]);
+  // Outbound stock movements, destructive deletes, and PO approvals are restricted from floor operators.
   const outboundGuard = authorizeRoles(["warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const poApprovalGuard = authorizeRoles(["warehouse", "planner", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const wmsDeleteGuard = authorizeRoles(["warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const wmsExportGuard = authorizeRoles(["warehouse", "planner", "plant_manager", "executive", "quality", "qa_manager", "qa_lead", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const wmsRecallGuard = authorizeRoles(["quality", "qa_manager", "qa_lead", "warehouse", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
+  const floorAllowedWritePatterns = [
+    /\/receiving\/scan$/,
+    /\/processing\/issue-raw-material$/,
+    /\/wip-lots$/,
+    /\/packaging\/(stage-material|create-finished-goods)$/,
+    /\/notifications(\/|$)/,
+    /\/profile(\/|$)/,
+  ];
   fastify.addHook("preHandler", async (request, reply) => {
-    const url = request.routeOptions?.url || "";
+    const url = (request.routeOptions?.url || request.url || "").split("?")[0];
     if (url.endsWith("/wms/inspect-accept")) return inspectionGuard(request, reply);
+    if (url.endsWith("/print") || url.endsWith("/scorecard") || url.endsWith("/reports/generate")) {
+      return wmsExportGuard(request, reply);
+    }
     if (request.method === "GET") return warehouseReadGuard(request, reply);
+    if (/\/traceability\/batch(\/|$)/.test(url)) return; // Handled by stricter route-level traceabilityWriteGuard/traceabilityDeleteGuard
+    if (url.endsWith("/traceability/recall")) return wmsRecallGuard(request, reply);
+    if (/\/purchase-orders\/[^/]+\/(approve|cancel)$/.test(url)) return poApprovalGuard(request, reply);
+    if (request.method === "DELETE" && !/\/notifications(\/|$)/.test(url)) return wmsDeleteGuard(request, reply);
     if (/\/(shipping|picking)(\/|$)/.test(url)) return outboundGuard(request, reply);
+    if (floorAllowedWritePatterns.some((rx) => rx.test(url))) return floorWarehouseWriteGuard(request, reply);
     return warehouseGuard(request, reply);
   });
 

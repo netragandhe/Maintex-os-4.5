@@ -17,7 +17,7 @@ export async function maintenanceRoutes(fastify: FastifyInstance) {
     [/\/breakdowns$/, "POST", ["maintenance", ...floor]], // anyone on the floor can report a breakdown
     [/\/work-orders$/, "POST", ["maintenance", "supervisor", "line_lead", "plant_manager"]],
     [/\/work-orders\/[^/]+\/comments$/, null, ["maintenance", ...floor]],
-    [/\/work-orders\/[^/]+\/sign-off$/, null, ["supervisor", "plant_manager"]], // independent verification
+    [/\/work-orders\/[^/]+\/sign-off$/, null, ["supervisor", "maintenance", "maintenance_supervisor", "plant_manager"]], // independent verification (self-sign-off blocked in service)
     [/\/rca\/investigations$/, null, ["maintenance", "ci_engineer", "quality", "plant_manager"]],
     [/\/(reports(\/.*)?|reliability\/export|history\/[^/]+\/export)$/, null, ["maintenance", "plant_manager", "ci_engineer", "executive"]],
     [/.*/, null, ["maintenance", "plant_manager"]], // all other maintenance changes
