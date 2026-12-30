@@ -313,13 +313,15 @@ export class DashboardsController {
 
   // ─── Escalations Console (P1 Control Tower) ─────────────────────────────────
   async getEscalations(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.getEscalations(request.user.tenantId);
+    const user = (request as any).user || {};
+    const data = await dashboardsService.getEscalations(user.tenantId, user.plantId);
     return reply.send(formatSuccess(data));
   }
 
   async dispatchEscalation(request: FastifyRequest, reply: FastifyReply) {
     const body = (request.body as any) || {};
-    const data = await dashboardsService.dispatchEscalation(request.user.tenantId, body);
+    const user = (request as any).user || {};
+    const data = await dashboardsService.dispatchEscalation(user.tenantId, body, user.userId || user.id, user.role, request.ip, user.plantId);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 
@@ -545,7 +547,8 @@ export class DashboardsController {
     const body = (request.body as any) || {};
     const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
     const actorUserId = (request as any).user?.userId || (request as any).user?.id || "";
-    const data = await dashboardsService.submitReportIssue(tenantId, body, actorUserId);
+    const plantId = (request as any).user?.plantId || (request as any).user?.plant_id || undefined;
+    const data = await dashboardsService.submitReportIssue(tenantId, body, actorUserId, plantId, request.ip);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 
@@ -553,7 +556,8 @@ export class DashboardsController {
     const body = (request.body as any) || {};
     const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
     const actorUserId = (request as any).user?.userId || (request as any).user?.id || "";
-    const data = await dashboardsService.triggerEmergencyCall(tenantId, body, actorUserId);
+    const plantId = (request as any).user?.plantId || (request as any).user?.plant_id || undefined;
+    const data = await dashboardsService.triggerEmergencyCall(tenantId, body, actorUserId, plantId, request.ip);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 

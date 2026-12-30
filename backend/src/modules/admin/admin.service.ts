@@ -6,6 +6,7 @@ import { eq, sql, inArray, desc, and, or, isNull } from "drizzle-orm";
 import { ValidationError, ConflictError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
 import { requireTenantId } from "../../shared/utils/tenantContext.js";
 import { normalizeRoleDisplayName, normalizeRoleDescription, resolveRoleCodeFromInput, isPrivilegedRole } from "../../shared/utils/roleNormalizer.js";
+import { normalizeSkuCategory } from "../../shared/utils/categoryNormalizer.js";
 import { mailAdapter } from "../../shared/services/mail.adapter.js";
 
 const isUuidString = (v: unknown): v is string =>
@@ -90,6 +91,15 @@ export class AdminService {
       } catch (_) {}
     }
 
+    const skusCount = skuList.length;
+    const activeSkusCount = skuList.filter((s) => s.isActive !== false).length;
+    const inactiveSkusCount = skusCount - activeSkusCount;
+    const skuCategoryCounts: Record<string, number> = {};
+    for (const s of skuList) {
+      const cat = normalizeSkuCategory(s.category);
+      skuCategoryCounts[cat.code] = (skuCategoryCounts[cat.code] || 0) + 1;
+    }
+
     return {
       systemHealth: null,
       status: "OPERATIONAL",
@@ -101,7 +111,10 @@ export class AdminService {
         rolesCount: roleList.length,
         sitesCount: plantList.length,
         linesCount: lineList.length,
-        skusCount: skuList.length,
+        skusCount,
+        activeSkusCount,
+        inactiveSkusCount,
+        skuCategoryCounts,
         syncedTablesCount: null,
         liveConnectors: null,
         totalConnectors: null,
@@ -1222,6 +1235,7 @@ export class AdminService {
           return {
             id: r.id,
             code: r.code,
+            scope: r.isSystem || !r.tenantId ? "system" : "company",
             name: normalizeRoleDisplayName(r.code, r.name),
             description: normalizeRoleDescription(r.code, r.description) || "Custom enterprise operational scope",
             userCount: assignedCount,

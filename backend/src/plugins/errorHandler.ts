@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { FastifyError, FastifyReply, FastifyRequest } from "fastify";
 import { ZodError } from "zod";
 import { AppError } from "../shared/errors/AppError.js";
@@ -70,12 +71,14 @@ export function errorHandler(error: FastifyError | Error, request: FastifyReques
     );
   }
 
-  // 6. Fallback Internal Server Error (Hide internal details in production)
-  const isProd = process.env.NODE_ENV === "production";
+  // 6. Fallback Internal Server Error (Never leak raw DB/internal errors in any environment)
+  const referenceId = randomUUID().slice(0, 8).toUpperCase();
+  request.log.error({ err: error, referenceId }, "Unhandled server error");
   return reply.status(500).send(
     formatError(
-      isProd ? "An internal server error occurred" : error.message,
-      "INTERNAL_SERVER_ERROR"
+      `An unexpected server error occurred. Reference: ${referenceId}`,
+      "INTERNAL_SERVER_ERROR",
+      { referenceId }
     )
   );
 }

@@ -6,6 +6,7 @@ import { eq, and, or, sql, desc, asc, ilike, isNull } from "drizzle-orm";
 import { CreateSkuInput, CreateBomInput } from "./masterData.schema.js";
 import { NotFoundError, BusinessRuleError, ValidationError, ConflictError, ForbiddenError } from "../../shared/errors/AppError.js";
 import { parsePositiveSpeed } from "../../shared/utils/validationHelpers.js";
+import { normalizeSkuCategory } from "../../shared/utils/categoryNormalizer.js";
 
 const isUuidValue = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.trim());
@@ -2184,13 +2185,17 @@ export class MasterDataService {
       const isTenantUuid = typeof tenantId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId);
       const query = isTenantUuid
         ? sql`
-            SELECT id, tenant_id, code, name, category, description, plant_id, allergen_risk, standard_margin, status, effective_from, effective_to, created_at
-            FROM public.product_families
-            WHERE tenant_id = ${tenantId}
-            ORDER BY created_at DESC
+            SELECT pf.id, pf.tenant_id, pf.code, pf.name, pf.category, pf.description, pf.plant_id,
+                   pf.allergen_risk, pf.standard_margin, pf.status, pf.effective_from, pf.effective_to, pf.created_at,
+                   COUNT(s.id)::int AS skus_count
+            FROM public.product_families pf
+            LEFT JOIN public.skus s ON s.family_id = pf.id AND s.tenant_id = pf.tenant_id
+            WHERE pf.tenant_id = ${tenantId}
+            GROUP BY pf.id
+            ORDER BY pf.created_at DESC
           `
         : sql`
-            SELECT id, tenant_id, code, name, category, description, plant_id, allergen_risk, standard_margin, status, effective_from, effective_to, created_at
+            SELECT id, tenant_id, code, name, category, description, plant_id, allergen_risk, standard_margin, status, effective_from, effective_to, created_at, 0::int AS skus_count
             FROM public.product_families
             WHERE false
             ORDER BY created_at DESC
@@ -2205,13 +2210,13 @@ export class MasterDataService {
           name: r.name,
           category: r.category || "Finished Goods",
           description: r.description || "",
-          plantId: r.plant_id || "PLT-01",
+          plantId: r.plant_id || null,
           allergenRisk: r.allergen_risk || "None",
           standardMargin: r.standard_margin || null,
           status: r.status || "Active",
           effectiveFrom: r.effective_from || "",
           effectiveTo: r.effective_to || "",
-          skusCount: 0,
+          skusCount: Number(r.skus_count || 0),
         }));
       }
     } catch (err: any) {
@@ -3311,27 +3316,34 @@ export class MasterDataService {
       `);
       const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
       if (rows) {
-        return rows.map((s: any) => ({
-          id: s.id,
-          skuId: s.id,
-          familyId: s.family_id || "",
-          family: s.family_name || "",
-          familyCode: s.family_code || "",
-          skuCode: s.sku_code || s.code || `SKU-${s.id.substring(0, 4)}`,
-          code: s.sku_code || s.code,
-          name: s.name || "Product SKU",
-          category: s.category === "FINISHED_GOODS" ? "Finished Goods" : s.category === "RAW_MATERIAL" ? "Raw Ingredients" : s.category === "PACKAGING" ? "Packaging" : (s.category || "Finished Goods"),
-          itemType: s.category === "FINISHED_GOODS" ? "Finished Good" : s.category === "RAW_MATERIAL" ? "Raw Material" : "Finished Good",
-          uom: s.uom || "Units",
-          plantId: s.plant_id || "PLT-01",
-          standardCost: s.standard_cost,
-          stdCost: s.standard_cost,
-          shelfLifeDays: s.shelf_life_days,
-          status: s.is_active ? "Active" : "Inactive",
-          isActive: s.is_active,
-          createdAt: s.created_at,
-          updatedAt: s.updated_at,
-        }));
+        return rows.map((s: any) => {
+          const normCat = normalizeSkuCategory(s.category);
+          const hasFamilyRef = Boolean(s.family_id);
+          const familyLinkStatus = !hasFamilyRef ? "NONE" : (s.family_name || s.family_code) ? "LINKED" : "UNMATCHED_REF";
+          return {
+            id: s.id,
+            skuId: s.id,
+            familyId: s.family_id || "",
+            family: s.family_name || "",
+            familyCode: s.family_code || "",
+            familyLinkStatus,
+            skuCode: s.sku_code || s.code || `SKU-${s.id.substring(0, 4)}`,
+            code: s.sku_code || s.code,
+            name: s.name || "Product SKU",
+            category: normCat.label,
+            categoryCode: normCat.code,
+            itemType: normCat.label,
+            uom: s.uom || "Units",
+            plantId: s.plant_id || null,
+            standardCost: s.standard_cost,
+            stdCost: s.standard_cost,
+            shelfLifeDays: s.shelf_life_days,
+            status: s.is_active ? "Active" : "Inactive",
+            isActive: s.is_active,
+            createdAt: s.created_at,
+            updatedAt: s.updated_at,
+          };
+        });
       }
       return [];
     } catch (err: any) {

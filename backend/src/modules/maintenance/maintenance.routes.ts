@@ -73,6 +73,7 @@ export async function maintenanceRoutes(fastify: FastifyInstance) {
   fastify.patch("/profile", { schema: { tags: ["Maintenance & CMMS"], summary: "Update Maintenance Technician Profile" } }, maintenanceController.updateProfile.bind(maintenanceController));
   fastify.put("/profile", { schema: { tags: ["Maintenance & CMMS"], summary: "Update Maintenance Technician Profile" } }, maintenanceController.updateProfile.bind(maintenanceController));
   fastify.get("/failure-codes", { schema: { tags: ["Maintenance & CMMS"], summary: "List Standardized Failure Codes" } }, maintenanceController.getFailureCodes.bind(maintenanceController));
+  fastify.get("/technicians", { schema: { tags: ["Maintenance & CMMS"], summary: "List Active Maintenance Technicians" } }, maintenanceController.getTechnicians.bind(maintenanceController));
   fastify.post("/failure-codes", { schema: { tags: ["Maintenance & CMMS"], summary: "Create Failure Code" } }, maintenanceController.createFailureCode.bind(maintenanceController));
   fastify.delete("/failure-codes/:id", { schema: { tags: ["Maintenance & CMMS"], summary: "Delete Failure Code" } }, maintenanceController.deleteFailureCode.bind(maintenanceController));
   fastify.post("/work-orders/:id/execution", { schema: { tags: ["Maintenance & CMMS"], summary: "Save Work Order Execution Record" } }, maintenanceController.saveWorkOrderExecution.bind(maintenanceController));

@@ -98,7 +98,7 @@ describe("Forecast Engine (devA)", () => {
         horizonWeeks: 4,
         seasonLength: 4,
       })
-    ).toThrow("Need at least 8 weeks of demand history for DM-FG-STRIP-01; found 7.");
+    ).toThrow("Insufficient history: need 8 weeks, found 7 (DM-FG-STRIP-01).");
 
     // 10 weeks >= 8 -> succeeds
     const res = runStatisticalForecastEngine({
@@ -136,7 +136,7 @@ describe("Forecast Engine (devA)", () => {
     }
     expect(caught).toBeInstanceOf(InsufficientDemandHistoryError);
     expect((caught as Error).message).toBe(
-      "Need at least 4 weeks of demand history for DM-FG-STRIP-01; found 2."
+      "Insufficient history: need 4 weeks, found 2 (DM-FG-STRIP-01)."
     );
   });
 });

@@ -123,12 +123,24 @@ describe("DevB: P1 Emergency & Mechanical Breakdown Linked Work Orders", () => {
     );
     expect(otherWoRes.rows).toHaveLength(0);
 
-    // 4. Resolving the exception must NOT auto-close the work order
+    // 4. Resolving the exception while linked WO is OPEN must return 409 (F03 lifecycle)
+    await expect(
+      dashboardsService.dispatchEscalation(TENANT_A, {
+        id: res.ticketId,
+        action: "resolve",
+        resolutionNotes: "Test resolution check",
+      }, actorUserId, "supervisor")
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    // Complete linked work order first, then resolve exception -> WO stays COMPLETED (not auto-closed)
+    await pool.query(`UPDATE public.work_orders SET status = 'COMPLETED', completed_at = NOW() WHERE id = $1::uuid`, [
+      res.workOrderId,
+    ]);
     await dashboardsService.dispatchEscalation(TENANT_A, {
       id: res.ticketId,
       action: "resolve",
       resolutionNotes: "Test resolution check",
-    });
+    }, actorUserId, "supervisor");
 
     const excAfter = await pool.query(`SELECT status FROM public.pm_exceptions WHERE id = $1 AND tenant_id = $2::uuid`, [
       res.ticketId,
@@ -140,7 +152,7 @@ describe("DevB: P1 Emergency & Mechanical Breakdown Linked Work Orders", () => {
       res.workOrderId,
       TENANT_A,
     ]);
-    expect(woAfter.rows[0].status).toBe("OPEN");
+    expect(woAfter.rows[0].status).toBe("COMPLETED");
   });
 
   it("submitReportIssue creates a linked work order for P1 Mechanical breakdown, and skips work order for P2", async () => {

@@ -37,6 +37,10 @@ import {
   buildFutureIsoWeeks,
   runStatisticalForecastEngine,
   InsufficientDemandHistoryError,
+  getIsoWeekInfo,
+  isoWeekStartDate,
+  addIsoWeeks,
+  parsePeriodToIsoWeek,
 } from "../../shared/engines/forecastEngine.js";
 import { calculateNetRequirements, calculateBomComponentConsumption } from "../../shared/engines/mrpEngine.js";
 import { convertQuantity, normalizeUom } from "../../shared/utils/unitConverter.js";
@@ -106,15 +110,19 @@ export class PlanningService {
 
   private async resolvePlantId(tenantId: string, plantId?: string): Promise<string> {
     if (!isValidUuid(tenantId)) throw new ValidationError("Organization context is required.");
-    if (plantId && isValidUuid(plantId)) {
-      const [existing] = await db.select({ id: plants.id }).from(plants).where(and(eq(plants.tenantId, tenantId), eq(plants.id, plantId))).limit(1);
-      if (existing) return existing.id;
+    const requestedPlant = String(plantId || "").trim();
+    if (requestedPlant && requestedPlant.toLowerCase() !== "all") {
+      if (isValidUuid(requestedPlant)) {
+        const [existing] = await db.select({ id: plants.id }).from(plants).where(and(eq(plants.tenantId, tenantId), eq(plants.id, requestedPlant))).limit(1);
+        if (existing) return existing.id;
+      } else {
+        const [byCode] = await db.select({ id: plants.id }).from(plants).where(and(eq(plants.tenantId, tenantId), eq(plants.code, requestedPlant))).limit(1);
+        if (byCode) return byCode.id;
+      }
+      const safePlantLabel = isValidUuid(requestedPlant) ? "Selected plant" : requestedPlant;
+      throw new ValidationError(`${safePlantLabel} was not found for this organization. Please select a valid plant.`);
     }
-    if (plantId) {
-      const [byCode] = await db.select({ id: plants.id }).from(plants).where(and(eq(plants.tenantId, tenantId), eq(plants.code, plantId))).limit(1);
-      if (byCode) return byCode.id;
-    }
-    // Default to the organization's own first plant only (never another company's plant).
+    // Default to the organization's own first plant only when no plant was supplied.
     const [firstPlant] = await db.select({ id: plants.id }).from(plants).where(eq(plants.tenantId, tenantId)).limit(1);
     if (firstPlant) return firstPlant.id;
     throw new ValidationError("No plant facility exists for this organization. Please configure a Plant first.");
@@ -122,21 +130,31 @@ export class PlanningService {
 
   private async resolveSkuId(
     tenantId: string,
-    skuIdOrCode?: string
-  ): Promise<{ id: string; skuCode: string; name: string; uom: string; category?: string; minStockLevel?: number }> {
+    skuIdOrCode?: string,
+    opts?: { activeOnly?: boolean; sellableOnly?: boolean; productCodeHint?: string }
+  ): Promise<{ id: string; skuCode: string; name: string; uom: string; category?: string; minStockLevel?: number; isActive?: boolean }> {
     const lookup = String(skuIdOrCode || "").trim();
     if (!lookup) {
       throw new ValidationError("Product SKU reference (skuId or itemCode/productCode) is required.");
     }
     if (!isValidUuid(tenantId)) throw new ValidationError("Organization context is required.");
     const rows = await db
-      .select({ id: skus.id, skuCode: skus.skuCode, name: skus.name, uom: skus.uom, category: skus.category, minStockLevel: skus.minStockLevel })
+      .select({ id: skus.id, skuCode: skus.skuCode, name: skus.name, uom: skus.uom, category: skus.category, minStockLevel: skus.minStockLevel, isActive: skus.isActive })
       .from(skus)
       .where(eq(skus.tenantId, tenantId));
     const exact = rows.find(
       (r) => r.id === lookup || r.skuCode.toLowerCase() === lookup.toLowerCase() || r.name.toLowerCase() === lookup.toLowerCase()
     );
-    if (!exact) throw new ValidationError(`Product SKU '${lookup}' was not found in Product Master.`);
+    if (!exact) {
+      const safeLabel = isValidUuid(lookup) ? (opts?.productCodeHint || "Selected product") : lookup;
+      throw new ValidationError(`${safeLabel} was not found in Product Master. Please select an active product from the Item Master.`);
+    }
+    if (opts?.activeOnly && exact.isActive === false) {
+      throw new ValidationError(`${exact.skuCode || "Selected product"} is inactive. Please select an active product.`);
+    }
+    if (opts?.sellableOnly && !["FINISHED_GOODS", "SEMI_FINISHED"].includes(String(exact.category || "").toUpperCase())) {
+      throw new ValidationError(`${exact.skuCode || "Selected product"} is not a finished or semi-finished product. Select a sellable product.`);
+    }
     return {
       id: exact.id,
       skuCode: exact.skuCode,
@@ -144,6 +162,7 @@ export class PlanningService {
       uom: normalizeUom(exact.uom, "Units"),
       category: exact.category,
       minStockLevel: Number(exact.minStockLevel ?? 0) || 0,
+      isActive: exact.isActive,
     };
   }
 
@@ -172,8 +191,12 @@ export class PlanningService {
       productCode: sku?.skuCode || null,
       productName: sku?.name || null,
       quantity: Number(row.quantity),
-      uom: sku?.uom || null,
-      requestedShipDate: row.requestedDate ? new Date(row.requestedDate).toISOString().substring(0, 10) : null,
+      uom: row.uom || sku?.uom || null,
+      requestedShipDate: row.requestedDate
+        ? (typeof row.requestedDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(row.requestedDate)
+            ? row.requestedDate.slice(0, 10)
+            : new Date(row.requestedDate).toISOString().substring(0, 10))
+        : null,
       priority: priority,
       plantId: row.plantId,
       status: status,
@@ -199,28 +222,56 @@ export class PlanningService {
 
   async createCustomerOrder(tenantId: string, plantId: string, input: CreateCustomerOrderInput) {
     const resolvedPlant = await this.resolvePlantId(tenantId, input.plantId || plantId);
-    const resolvedSku = await this.resolveSkuId(tenantId, input.skuId || input.productCode || input.productName);
+    const resolvedSku = await this.resolveSkuId(
+      tenantId,
+      input.skuId || input.productCode || input.productName,
+      {
+        activeOnly: true,
+        sellableOnly: true,
+        productCodeHint: input.productCode || input.itemCode || input.productName,
+      }
+    );
 
-    const orderNum = input.orderNumber || `PO-CUST-${randomUUID().slice(0, 6).toUpperCase()}`;
+    const orderNum = String(input.orderNumber || "").trim() || `PO-CUST-${randomUUID().slice(0, 6).toUpperCase()}`;
     const custName = input.customer || input.customerName || "Retail Partner";
-    const reqDate = input.requestedShipDate || input.requestedDate || new Date().toISOString().substring(0, 10);
+    const rawDate = String(input.requestedShipDate || input.requestedDate || "").trim();
+    const dateOnlyMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+    const reqDateObj = dateOnlyMatch
+      ? new Date(`${dateOnlyMatch[1]}T12:00:00Z`)
+      : (rawDate ? new Date(rawDate) : new Date());
+    const orderUom = String(input.uom || input.unit || "").trim() || resolvedSku.uom;
     const addressOrNotes = input.notes || input.deliveryAddress || "";
 
-    const [order] = await db
-      .insert(customerOrders)
-      .values({
-        tenantId,
-        plantId: resolvedPlant,
-        orderNumber: orderNum,
-        customerName: custName,
-        skuId: resolvedSku.id,
-        quantity: input.quantity.toString(),
-        priority: input.priority || "NORMAL",
-        requestedDate: new Date(reqDate),
-        status: input.status || "Open",
-        deliveryAddress: addressOrNotes,
-      })
-      .returning();
+    const order = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId}), hashtext(${orderNum.toLowerCase()}))`);
+      const dupRes = await tx.execute(sql`
+        SELECT id FROM public.customer_orders
+        WHERE tenant_id = ${tenantId}::uuid
+          AND LOWER(TRIM(order_number)) = LOWER(${orderNum})
+        LIMIT 1
+      `);
+      if (dupRes.rows && dupRes.rows.length > 0) {
+        throw new ConflictError(`Customer PO ${orderNum} already exists.`);
+      }
+
+      const [inserted] = await tx
+        .insert(customerOrders)
+        .values({
+          tenantId,
+          plantId: resolvedPlant,
+          orderNumber: orderNum,
+          customerName: custName,
+          skuId: resolvedSku.id,
+          quantity: input.quantity.toString(),
+          uom: orderUom,
+          priority: input.priority || "NORMAL",
+          requestedDate: reqDateObj,
+          status: input.status || "Open",
+          deliveryAddress: addressOrNotes,
+        })
+        .returning();
+      return inserted;
+    });
 
     const skuMap = new Map([[resolvedSku.id, resolvedSku]]);
     return this.mapOrderRow(order, skuMap);
@@ -1083,7 +1134,31 @@ export class PlanningService {
     const matchingIds = allMatchingSkus.map((s) => s.id);
     const skuIdsFilter = matchingIds.length > 0 ? matchingIds : [resolvedSku.id];
 
-    // 1. Customer orders (excluding CANCELLED), bucketed by requested ship date in plant timezone
+    const nowDate = new Date();
+    const currentIso = getIsoWeekInfo(nowDate, timeZone);
+    const currentWeekStartMs = isoWeekStartDate(currentIso.year, currentIso.week).getTime();
+
+    // 1. Planner Demand History DB records for completed past weeks in plant timezone
+    const dhRes = await pool.query(
+      `SELECT period, actual_shipped_volume
+         FROM public.demand_history
+        WHERE tenant_id = $1::uuid
+          AND (sku_id = ANY($2::uuid[]) OR ($3 <> '' AND UPPER(product_code) = UPPER($3)))`,
+      [tenantId, skuIdsFilter, targetCode]
+    );
+    const dhByWeek = new Map<string, { iso: ReturnType<typeof getIsoWeekInfo>; qty: number }>();
+    for (const row of dhRes.rows) {
+      const qty = Number(row.actual_shipped_volume);
+      if (!Number.isFinite(qty) || qty < 0) continue;
+      const iso = parsePeriodToIsoWeek(row.period, timeZone);
+      if (!iso) continue;
+      if (isoWeekStartDate(iso.year, iso.week).getTime() >= currentWeekStartMs) continue;
+      const prev = dhByWeek.get(iso.key);
+      if (prev) prev.qty += qty;
+      else dhByWeek.set(iso.key, { iso, qty });
+    }
+
+    // 2. Customer orders (excluding CANCELLED) for completed past weeks in plant timezone
     const skuOrders = await db
       .select({
         quantity: customerOrders.quantity,
@@ -1093,30 +1168,44 @@ export class PlanningService {
       .from(customerOrders)
       .where(and(eq(customerOrders.tenantId, tenantId), inArray(customerOrders.skuId, skuIdsFilter)));
 
-    const entries: Array<{ dateOrPeriod: Date | string | null; quantity: number }> = [];
+    const coByWeek = new Map<string, { iso: ReturnType<typeof getIsoWeekInfo>; qty: number }>();
     for (const o of skuOrders) {
       if (String(o.status || "").toUpperCase() === "CANCELLED") continue;
-      entries.push({ dateOrPeriod: o.requestedDate, quantity: Number(o.quantity || 0) });
+      const qty = Number(o.quantity);
+      if (!Number.isFinite(qty) || qty < 0) continue;
+      const iso = parsePeriodToIsoWeek(o.requestedDate, timeZone);
+      if (!iso) continue;
+      if (isoWeekStartDate(iso.year, iso.week).getTime() >= currentWeekStartMs) continue;
+      const prev = coByWeek.get(iso.key);
+      if (prev) prev.qty += qty;
+      else coByWeek.set(iso.key, { iso, qty });
     }
 
-    // 2. Planner Demand History DB records for the same tenant & SKU
-    const dhRes = await pool.query(
-      `SELECT period, actual_shipped_volume
-         FROM public.demand_history
-        WHERE tenant_id = $1::uuid
-          AND (sku_id = ANY($2::uuid[]) OR ($3 <> '' AND UPPER(product_code) = UPPER($3)))`,
-      [tenantId, skuIdsFilter, targetCode]
-    );
-    for (const row of dhRes.rows) {
-      entries.push({
-        dateOrPeriod: row.period,
-        quantity: Number(row.actual_shipped_volume || 0),
-      });
-    }
+    // Merge without double-counting: prefer demand_history for a week if present, else customer_orders
+    const mergedByWeek = new Map<string, { iso: ReturnType<typeof getIsoWeekInfo>; qty: number }>();
+    for (const [wk, val] of coByWeek.entries()) mergedByWeek.set(wk, val);
+    for (const [wk, val] of dhByWeek.entries()) mergedByWeek.set(wk, val);
 
-    const historicalSeries = bucketWeeklyDemand(entries, timeZone);
-    const horizonWeeks = Number(input.horizonWeeks ?? input.horizon ?? 4);
     const windowSize = Number(input.window ?? 4);
+    let lastWindowRecordedCount = 0;
+    for (let delta = -windowSize; delta <= -1; delta++) {
+      const wIso = addIsoWeeks(currentIso, delta);
+      if (mergedByWeek.has(wIso.key)) {
+        lastWindowRecordedCount += 1;
+      }
+    }
+
+    const sortedWeeks = Array.from(mergedByWeek.values()).sort(
+      (a, b) => isoWeekStartDate(a.iso.year, a.iso.week).getTime() - isoWeekStartDate(b.iso.year, b.iso.week).getTime()
+    );
+    const historicalSeries = {
+      weeks: sortedWeeks.map((x) => x.iso.key),
+      values: sortedWeeks.map((x) => Number(x.qty.toFixed(4))),
+      recordedWeeksCount: sortedWeeks.length,
+      lastWindowRecordedCount,
+    };
+
+    const horizonWeeks = Number(input.horizonWeeks ?? input.horizon ?? 4);
     const seasonLength = Number(input.seasonLength ?? 4);
     const skuLabel = resolvedSku.skuCode || resolvedSku.name || resolvedSku.id;
 
@@ -1133,6 +1222,7 @@ export class PlanningService {
         beta: input.beta,
         gamma: input.gamma,
         promoUpliftPercent: input.promoUpliftPercent ?? 0,
+        fromDate: nowDate,
         timeZone,
       });
     } catch (err) {
@@ -1142,36 +1232,103 @@ export class PlanningService {
       throw err;
     }
 
-    // Persist one forecast row per future ISO week
-    const savedRows = [];
+    // Persist one forecast row per future ISO week (idempotent: update only if unapproved and no manual override)
+    const savedRows: any[] = [];
+    const skippedRows: Array<{ period: string; reason: string }> = [];
     for (const point of engineResult.forecasts) {
-      const [saved] = await db
-        .insert(forecasts)
-        .values({
-          tenantId,
-          plantId: resolvedPlant,
-          skuId: resolvedSku.id,
-          period: point.period,
-          baselineDemand: point.baselineForecast.toString(),
-          promoUplift: point.promoUpliftUnits.toString(),
-          finalForecast: point.finalForecast.toString(),
+      const existingRows = await db
+        .select()
+        .from(forecasts)
+        .where(
+          and(
+            eq(forecasts.tenantId, tenantId),
+            eq(forecasts.plantId, resolvedPlant),
+            eq(forecasts.skuId, resolvedSku.id),
+            eq(forecasts.period, point.period),
+            eq(forecasts.modelType, engineResult.methodLabel)
+          )
+        )
+        .limit(1);
+      const existing = existingRows[0];
+
+      if (existing) {
+        const isApproved = String(existing.status || "").toUpperCase() === "APPROVED";
+        const hasManualOverride =
+          existing.overrideQuantity !== null &&
+          existing.overrideQuantity !== undefined &&
+          Number(existing.overrideQuantity) !== 0;
+        if (isApproved || hasManualOverride) {
+          skippedRows.push({
+            period: point.period,
+            reason: isApproved ? "Already approved" : "Has manual override",
+          });
+          savedRows.push({
+            ...existing,
+            baselineDemand: Number(existing.baselineDemand ?? point.baselineForecast),
+            baselineForecast: Number(existing.baselineDemand ?? point.baselineForecast),
+            promoUplift: Number(existing.promoUplift ?? point.promoUpliftUnits),
+            finalForecast: Number(existing.finalForecast ?? point.finalForecast),
+            mapeAccuracy: engineResult.mapeAccuracy,
+            productCode: resolvedSku.skuCode,
+            productName: resolvedSku.name,
+            uom: existing.uom || resolvedSku.uom || null,
+            skipped: true,
+          });
+          continue;
+        }
+
+        const [updated] = await db
+          .update(forecasts)
+          .set({
+            baselineDemand: point.baselineForecast.toString(),
+            promoUplift: point.promoUpliftUnits.toString(),
+            finalForecast: point.finalForecast.toString(),
+            uom: resolvedSku.uom || null,
+            mapeAccuracy: engineResult.mapeAccuracy !== null ? engineResult.mapeAccuracy.toFixed(2) : null,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(forecasts.id, existing.id), eq(forecasts.tenantId, tenantId)))
+          .returning();
+        savedRows.push({
+          ...updated,
+          baselineDemand: point.baselineForecast,
+          baselineForecast: point.baselineForecast,
+          promoUplift: point.promoUpliftUnits,
+          finalForecast: point.finalForecast,
+          mapeAccuracy: engineResult.mapeAccuracy,
+          productCode: resolvedSku.skuCode,
+          productName: resolvedSku.name,
           uom: resolvedSku.uom || null,
-          mapeAccuracy: engineResult.mapeAccuracy !== null ? engineResult.mapeAccuracy.toFixed(2) : null,
-          modelType: engineResult.methodLabel,
-          status: "Submitted",
-        })
-        .returning();
-      savedRows.push({
-        ...saved,
-        baselineDemand: point.baselineForecast,
-        baselineForecast: point.baselineForecast,
-        promoUplift: point.promoUpliftUnits,
-        finalForecast: point.finalForecast,
-        mapeAccuracy: engineResult.mapeAccuracy,
-        productCode: resolvedSku.skuCode,
-        productName: resolvedSku.name,
-        uom: resolvedSku.uom || null,
-      });
+        });
+      } else {
+        const [saved] = await db
+          .insert(forecasts)
+          .values({
+            tenantId,
+            plantId: resolvedPlant,
+            skuId: resolvedSku.id,
+            period: point.period,
+            baselineDemand: point.baselineForecast.toString(),
+            promoUplift: point.promoUpliftUnits.toString(),
+            finalForecast: point.finalForecast.toString(),
+            uom: resolvedSku.uom || null,
+            mapeAccuracy: engineResult.mapeAccuracy !== null ? engineResult.mapeAccuracy.toFixed(2) : null,
+            modelType: engineResult.methodLabel,
+            status: "Submitted",
+          })
+          .returning();
+        savedRows.push({
+          ...saved,
+          baselineDemand: point.baselineForecast,
+          baselineForecast: point.baselineForecast,
+          promoUplift: point.promoUpliftUnits,
+          finalForecast: point.finalForecast,
+          mapeAccuracy: engineResult.mapeAccuracy,
+          productCode: resolvedSku.skuCode,
+          productName: resolvedSku.name,
+          uom: resolvedSku.uom || null,
+        });
+      }
     }
 
     const firstSaved = savedRows[0];
@@ -1181,6 +1338,7 @@ export class PlanningService {
       canonicalMethod: engineResult.canonicalMethod,
       horizonWeeks: engineResult.horizonWeeks,
       forecasts: savedRows,
+      skippedPeriods: skippedRows,
       historicalWeeks: engineResult.historicalWeeks,
       historicalDemand: engineResult.historicalDemand,
       mapeAccuracy: engineResult.mapeAccuracy,
@@ -3531,21 +3689,33 @@ export class PlanningService {
   // ============================================================
   // 18. PLANNING REPORTS
   // ============================================================
-  async getPlanningReports(tenantId: string) {
-    const orders = await this.listCustomerOrders(tenantId);
-    const fcs = await this.listForecasts(tenantId);
-    const mrpData = await this.runMrpExplosion(tenantId, "PLT-01");
+  async getPlanningReports(tenantId: string, plantId?: string) {
+    const orders = await this.listCustomerOrders(tenantId, plantId);
+    const fcs = await this.listForecasts(tenantId, plantId);
+    let mrpData: any[] = [];
+    try {
+      mrpData = await this.runMrpExplosion(tenantId, plantId);
+    } catch {
+      mrpData = [];
+    }
     const capData = await this.getCapacityCalculations(tenantId);
     const capacityList = Array.isArray(capData?.lines) ? capData.lines : [];
+    const chgRes = await pool.query(`SELECT COUNT(*)::int AS c FROM public.changeover_rules WHERE tenant_id = $1::uuid`, [tenantId]);
+    const changeoverCount = Number(chgRes.rows[0]?.c || 0);
 
     return {
+      stage: "PLANNING",
+      period: "ALL",
       reports: [
         {
           id: "RPT-MRP-01",
           title: "MRP Gross-to-Net Bill of Materials Explosion",
           description: "Full material requirement breakdown, safety buffers, and vendor shortage deficits.",
           category: "Material Planning",
+          stage: "MRP",
+          period: "CURRENT",
           recordCount: `${mrpData.length} SKUs`,
+          count: mrpData.length,
           type: "CSV / Excel"
         },
         {
@@ -3553,7 +3723,10 @@ export class PlanningService {
           title: "APS Work Center Capacity Utilization Summary",
           description: "Line-by-line planned hours, remaining buffer time, and scheduled batch runs.",
           category: "Capacity & Scheduling",
-          recordCount: `${capacityList.length || 3} Lines`,
+          stage: "CAPACITY",
+          period: "CURRENT",
+          recordCount: `${capacityList.length} Lines`,
+          count: capacityList.length,
           type: "CSV / PDF"
         },
         {
@@ -3561,7 +3734,11 @@ export class PlanningService {
           title: "Commercial Demand vs Forecast Variance Matrix",
           description: "Actual firm purchase orders reconciled against statistical baseline projections.",
           category: "Demand Management",
-          recordCount: `${orders.length || 4} Orders`,
+          stage: "DEMAND",
+          period: "ALL",
+          recordCount: `${orders.length} Orders`,
+          count: orders.length,
+          forecastsCount: fcs.length,
           type: "CSV / Excel"
         },
         {
@@ -3569,7 +3746,10 @@ export class PlanningService {
           title: "SMED Changeover Loss & Washout Report",
           description: "Downtime loss audit across all consecutive product transitions and CIP flush runs.",
           category: "Operational Efficiency",
-          recordCount: "3 Standards",
+          stage: "CHANGEOVER",
+          period: "ALL",
+          recordCount: `${changeoverCount} Standards`,
+          count: changeoverCount,
           type: "CSV / PDF"
         }
       ]
@@ -3739,8 +3919,16 @@ export class PlanningService {
     const shipUoms = Array.from(new Set(pendingShipments.map((s) => s.uom).filter(Boolean)));
     const pendingShipmentsUom = shipUoms.length === 1 ? shipUoms[0] : (shipUoms.length > 1 ? "Mixed" : "Units");
 
+    const effectiveHorizon = horizon || "14d";
     return {
-      horizon: horizon || "14d",
+      horizon: effectiveHorizon,
+      countMeta: {
+        demand: { stage: "OPEN_AND_TOTAL", period: effectiveHorizon, totalCount: orders.length, openCount: openOrders.length },
+        forecasts: { stage: "ALL", period: effectiveHorizon, count: fcs.length },
+        mrpShortages: { stage: "NET_SHORTAGE_POSITIVE", period: effectiveHorizon, count: shortagesCount },
+        productionOrders: { stage: "ALL_AND_ACTIVE", period: "ALL_TIME", totalCount: productionOrdersCount, activeCount: activeProductionOrdersCount },
+        shipments: { stage: "PENDING_DISPATCH", period: "ALL_TIME", count: pendingShipmentsCount },
+      },
       metrics: {
         // 6 Core KPIs (all from real DB)
         openDemandVolume: Math.round(openDemandVolume),

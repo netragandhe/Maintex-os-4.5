@@ -1118,6 +1118,11 @@ export function Sidebar() {
             </button>
           )}
         </div>
+        {!collapsed && (
+          <div style={{ padding: "4px 16px 10px", fontSize: "10px", color: "var(--text-muted)", opacity: 0.75, fontFamily: "var(--font-mono)" }}>
+            Build: {typeof __BUILD_COMMIT__ !== "undefined" ? String(__BUILD_COMMIT__).slice(0, 7) : "unknown"}
+          </div>
+        )}
       </aside>
     </>
   );

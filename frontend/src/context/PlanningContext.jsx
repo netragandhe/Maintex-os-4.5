@@ -178,12 +178,16 @@ export function PlanningProvider({ children }) {
     const quantity = Number(orderData.quantity);
     if (!(quantity > 0)) throw new Error("Quantity must be greater than zero.");
 
+    const orderUom = String(orderData.uom || targetSku.uom || "").trim() || targetSku.uom;
     const res = await planningService.createDemandOrder({
-      orderNumber: orderData.orderNumber || undefined,
+      orderNumber: orderData.orderNumber ? String(orderData.orderNumber).trim() : undefined,
       customerName: customer,
       customer,
       skuId: targetSku.id || targetSku.skuId,
+      productCode: targetSku.skuCode,
       quantity,
+      uom: orderUom,
+      unit: orderUom,
       priority: orderData.priority || "Normal",
       requestedDate: orderData.requestedShipDate || undefined,
       requestedShipDate: orderData.requestedShipDate || undefined,
@@ -195,16 +199,23 @@ export function PlanningProvider({ children }) {
     const createdDbOrder = res?.data || res;
     if (!createdDbOrder?.id) throw new Error("The server did not confirm the order.");
 
+    const rawShipDate = createdDbOrder.requestedShipDate || createdDbOrder.requestedDate;
+    const normalizedShipDate = rawShipDate
+      ? (typeof rawShipDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(rawShipDate)
+          ? rawShipDate.slice(0, 10)
+          : new Date(rawShipDate).toISOString().substring(0, 10))
+      : (orderData.requestedShipDate || "");
+
     const newOrder = {
       id: createdDbOrder.id,
       orderNumber: createdDbOrder.orderNumber,
       customer: createdDbOrder.customer || createdDbOrder.customerName || customer,
       skuId: targetSku.skuId || targetSku.id,
-      productCode: targetSku.skuCode,
-      productName: targetSku.name,
+      productCode: createdDbOrder.productCode || targetSku.skuCode,
+      productName: createdDbOrder.productName || targetSku.name,
       quantity: Number(createdDbOrder.quantity) || quantity,
-      uom: targetSku.uom,
-      requestedShipDate: createdDbOrder.requestedDate ? new Date(createdDbOrder.requestedDate).toISOString().substring(0, 10) : (orderData.requestedShipDate || ""),
+      uom: createdDbOrder.uom || orderUom,
+      requestedShipDate: normalizedShipDate,
       priority: createdDbOrder.priority ? (createdDbOrder.priority.charAt(0).toUpperCase() + createdDbOrder.priority.slice(1).toLowerCase()) : "Normal",
       plantId: createdDbOrder.plantId || orderData.plantId || "",
       status: createdDbOrder.status || "Open",

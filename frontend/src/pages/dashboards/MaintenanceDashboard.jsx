@@ -127,7 +127,14 @@ export function MaintenanceDashboard() {
       String(e?.severity || "").toUpperCase() === "P1" &&
       String(e?.status || "").toUpperCase() !== "RESOLVED"
   );
-  const p1AlarmCount = criticalWOs.length + activeP1Exceptions.length;
+  const criticalWoIdSet = new Set(criticalWOs.map((w) => String(w.id || w.dbId || "")));
+  const criticalWoNumSet = new Set(criticalWOs.map((w) => String(w.woNumber || "")));
+  const unlinkedP1Exceptions = activeP1Exceptions.filter(
+    (exc) =>
+      (!exc.workOrderId || !criticalWoIdSet.has(String(exc.workOrderId))) &&
+      (!exc.workOrderNumber || !criticalWoNumSet.has(String(exc.workOrderNumber)))
+  );
+  const p1AlarmCount = criticalWOs.length + unlinkedP1Exceptions.length;
 
   const pmDueCount = pmSchedules.filter((p) => p.status === "Due Today" || p.status === "Upcoming").length;
   const pmOverdueCount = pmSchedules.filter((p) => p.status === "Overdue").length;

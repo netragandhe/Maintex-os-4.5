@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import masterDataService from "../services/masterDataService";
 import adminService from "../services/adminService";
 import apiClient from "../services/apiClient";
@@ -266,8 +266,25 @@ export function MasterDataProvider({ children }) {
   }, []);
 
   // Synchronize Master Data with Fastify REST API on mount & plant change
+  const sessionEpochRef = useRef(0);
+  const { currentRole, isAuthenticated } = useRole() || {};
+  const sessionUserId = currentRole?.user?.id || "";
+  const sessionTenantId = currentRole?.user?.tenantId || currentRole?.user?.tenant?.id || "";
+
   useEffect(() => {
+    const epoch = ++sessionEpochRef.current;
+    if (!isAuthenticated) {
+      setCompanies([]);
+      setPlants([]);
+      setActivePlantId("");
+      setSkus([]);
+      setBoms([]);
+      setLines([]);
+      setAssets([]);
+      return;
+    }
     async function fetchLiveMasterData() {
+      const requestEpoch = epoch;
       try {
         const [
           liveCompanies,
@@ -320,6 +337,8 @@ export function MasterDataProvider({ children }) {
           masterDataService.getStorageTypes(),
           masterDataService.getAssetTypes(),
         ]);
+
+        if (requestEpoch !== sessionEpochRef.current) return;
 
         const safeArr = (item) => {
           if (item?.status !== "fulfilled") return null;
@@ -503,12 +522,11 @@ export function MasterDataProvider({ children }) {
       window.removeEventListener("maintenx:tenant_changed", onTenantChanged);
       window.removeEventListener("maintenx:auth_ready", onTenantChanged);
     };
-  }, [activePlantId]);
+  }, [activePlantId, isAuthenticated, sessionUserId, sessionTenantId]);
 
   // ============================================================================
   // CENTRALIZED AUDIT LOGGING HELPER
   // ============================================================================
-  const { currentRole } = useRole() || {};
   const currentUserName = currentRole?.user?.name || null;
   const currentUserRoleLabel = currentRole?.label || currentRole?.user?.role || null;
 

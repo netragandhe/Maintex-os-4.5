@@ -20,7 +20,9 @@ import { verifySignature } from "../../shared/services/signature.service.js";
 import { productionService } from "../production/production.service.js";
 import { recordBatchCcpCheckSchema } from "../production/production.schema.js";
 import { qualityService } from "../quality/quality.service.js";
-import { UnauthorizedError, BusinessRuleError, ValidationError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { UnauthorizedError, BusinessRuleError, ValidationError, NotFoundError, ForbiddenError, ConflictError } from "../../shared/errors/AppError.js";
+import { logAuditTrail } from "../../middleware/auditContext.js";
+import { exceptionsService } from "../exceptions/exceptions.service.js";
 import { eq, and, or, inArray, ilike, desc, asc, sql } from "drizzle-orm";
 import { sealQaAudit } from "../../shared/utils/auditHash.js";
 
@@ -925,7 +927,7 @@ export class DashboardsService {
     const onHold = Number(holds.n) || 0;
     return {
       activeBatchesOnHold: onHold,
-      overallStatus: checks.length === 0 && onHold === 0 ? "No data" : anyFail || onHold > 0 ? "Red" : "Green",
+      overallStatus: checks.length === 0 && onHold === 0 ? null : anyFail || onHold > 0 ? "Red" : "Green",
       checkpoints: checks.map((c: any) => ({
         ccp: c.ccp_name || c.ccp_code,
         target: c.critical_limit || (c.target_value !== null && c.target_value !== undefined ? `${c.target_value} ${c.uom || ""}`.trim() : null),
@@ -2145,7 +2147,7 @@ export class DashboardsService {
           target,
           actual,
           variance: actual - target,
-          recoveryPace: rows.length ? `${actual.toLocaleString()} Units` : "No data",
+          recoveryPace: rows.length ? `${actual.toLocaleString()} Units` : null,
           eodProjection: actual,
           status: !rows.length ? "Idle" : actual >= target ? "Ahead" : "Behind",
         };
@@ -2229,20 +2231,20 @@ export class DashboardsService {
       const mtbf = Number(failures.n) > 0 && Number(assetCount.c) > 0
         ? Math.max(0, (Number(assetCount.c) * 30 * 24 - Number(failures.mins) / 60) / Number(failures.n))
         : null;
-      const f1 = (n: number | null) => (n === null ? "N/A" : n.toFixed(1));
+      const f1 = (n: number | null) => (n === null ? null : n.toFixed(1));
       const level = (n: number | null, good: number, warn: number) => (n === null ? "neutral" : n >= good ? "positive" : n >= warn ? "warning" : "negative");
 
       const pillars = {
         hbPacing: {
           value: totalActual.toLocaleString(),
           unit: `/ ${totalTarget.toLocaleString()} units`,
-          trend: totalTarget > 0 ? `Delta: ${netVariance > 0 ? "+" : ""}${netVariance} units (${((totalActual / totalTarget) * 100).toFixed(1)}% pacing)` : "No hour-by-hour data logged today",
+          trend: totalTarget > 0 ? `Delta: ${netVariance > 0 ? "+" : ""}${netVariance} units (${((totalActual / totalTarget) * 100).toFixed(1)}% pacing)` : null,
           status: totalTarget === 0 ? "neutral" : netVariance >= 0 ? "positive" : "warning",
         },
         oeeScore: {
-          value: oee.oee === null ? "N/A" : `${oee.oee}%`,
+          value: oee.oee === null ? null : `${oee.oee}%`,
           unit: "Overall",
-          trend: `A: ${f1(oee.availability)}% • P: ${f1(oee.performance)}% • Q: ${f1(oee.quality)}%`,
+          trend: oee.availability === null && oee.performance === null && oee.quality === null ? null : `A: ${f1(oee.availability) ?? "—"}% • P: ${f1(oee.performance) ?? "—"}% • Q: ${f1(oee.quality) ?? "—"}%`,
           status: level(oee.oee, 85, 65),
         },
         productionOutput: {
@@ -2252,19 +2254,19 @@ export class DashboardsService {
           status: oee.produced > 0 ? "positive" : "neutral",
         },
         qualityYield: {
-          value: passRate === null ? "N/A" : `${passRate.toFixed(1)}%`,
+          value: passRate === null ? null : `${passRate.toFixed(1)}%`,
           unit: "CCP Pass Rate (7 days)",
           trend: `${Number(holds.c || 0)} active quality holds`,
           status: Number(holds.c || 0) > 0 ? "warning" : level(passRate, 98, 90),
         },
         labourStaffing: {
-          value: Number(staffRow.total) > 0 ? `${Math.round((Number(staffRow.active) / Number(staffRow.total)) * 100)}%` : "N/A",
+          value: Number(staffRow.total) > 0 ? `${Math.round((Number(staffRow.active) / Number(staffRow.total)) * 100)}%` : null,
           unit: `${Number(staffRow.active || 0)} / ${Number(staffRow.total || 0)} Present`,
           trend: `${Number(staffRow.active || 0)} available staff`,
           status: Number(staffRow.total) > 0 ? level((Number(staffRow.active) / Number(staffRow.total)) * 100, 90, 75) : "neutral",
         },
         maintenanceMtbf: {
-          value: mtbf === null ? "N/A" : mtbf.toFixed(1),
+          value: mtbf === null ? null : mtbf.toFixed(1),
           unit: "hrs MTBF (30 days)",
           trend: `${Number(wos.c || 0)} open work orders`,
           status: Number(wos.c || 0) > 0 ? "warning" : "positive",
@@ -2276,9 +2278,9 @@ export class DashboardsService {
           status: Number(lots.expired || 0) > 0 ? "warning" : "positive",
         },
         scheduleRecovery: {
-          value: totalTarget === 0 ? "No data" : netVariance >= 0 ? "On Schedule" : `${Math.abs(netVariance)} Behind`,
+          value: totalTarget === 0 ? null : netVariance >= 0 ? "On Schedule" : `${Math.abs(netVariance)} Behind`,
           unit: "Shift Status",
-          trend: totalTarget === 0 ? "No hour-by-hour data logged today" : netVariance >= 0 ? "Pacing nominal" : "Catch-up strategy required",
+          trend: totalTarget === 0 ? null : netVariance >= 0 ? "Pacing nominal" : "Catch-up strategy required",
           status: totalTarget === 0 ? "neutral" : netVariance >= 0 ? "positive" : "warning",
         },
         riskRadar: {
@@ -2368,10 +2370,10 @@ export class DashboardsService {
       id,
       title,
       category,
-      current: value === null ? "N/A" : `${value.toFixed(1)}${unit}`,
-      target: "Not set",
-      variance: "N/A",
-      status: value === null ? (note || "No data") : "Measured",
+      current: value === null ? null : `${value.toFixed(1)}${unit}`,
+      target: null,
+      variance: null,
+      status: value === null ? (note || null) : "Measured",
       isPositive: value !== null,
     });
     return [
@@ -2938,9 +2940,15 @@ export class DashboardsService {
   }
 
   // ─── Escalations Console (P1 Control Tower) ─────────────────────────────────
-  async getEscalations(tenantId: string) {
+  async getEscalations(tenantId: string, plantId?: string | null) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
     try {
+      const params: any[] = [validTenant];
+      let plantClause = "";
+      if (plantId && isValidUuid(plantId) && plantId !== "ALL") {
+        params.push(plantId);
+        plantClause = ` AND pe.plant_id = $${params.length}`;
+      }
       const res = await pool.query(
         `SELECT pe.id,
                 pe.severity,
@@ -2949,17 +2957,19 @@ export class DashboardsService {
                 pe.impact_description AS "details",
                 pe.category,
                 pe.stage,
+                pe.plant_id AS "plantId",
                 pe.status,
                 pe.resolved_at AS "resolvedAt",
                 pe.created_at AS "createdAt",
                 pe.work_order_id AS "workOrderId",
-                wo.wo_number AS "workOrderNumber"
+                wo.wo_number AS "workOrderNumber",
+                wo.status AS "workOrderStatus"
          FROM public.pm_exceptions pe
          LEFT JOIN public.work_orders wo
            ON wo.id = pe.work_order_id AND wo.tenant_id = pe.tenant_id
-         WHERE pe.tenant_id = $1::uuid
+         WHERE pe.tenant_id = $1::uuid${plantClause}
          ORDER BY pe.created_at DESC`,
-        [validTenant]
+        params
       );
 
       if (res.rows && res.rows.length > 0) {
@@ -2971,11 +2981,13 @@ export class DashboardsService {
           details: r.details,
           category: r.category,
           stage: r.stage || "PACKAGING",
+          plantId: r.plantId || null,
           status: r.status || "Active",
           resolvedAt: r.resolvedAt,
           createdAt: r.createdAt,
           workOrderId: r.workOrderId || null,
           workOrderNumber: r.workOrderNumber || null,
+          workOrderStatus: r.workOrderStatus || null,
         }));
       }
     } catch (e: any) {
@@ -2984,50 +2996,44 @@ export class DashboardsService {
     return [];
   }
 
-  async dispatchEscalation(tenantId: string, payload: { id?: string; action?: string; resolutionNotes?: string; targetRole?: string; severity?: string; subject?: string; details?: string }) {
-    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+  async dispatchEscalation(
+    tenantId: string,
+    payload: { id?: string; action?: string; resolutionNotes?: string; targetRole?: string; severity?: string; subject?: string; details?: string; plantId?: string },
+    actorUserId?: string,
+    actorRole?: string,
+    ipAddress?: string,
+    userPlantId?: string
+  ) {
+    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, userPlantId || payload.plantId);
 
-    // Handle explicit resolve action cleanly instead of spawning a duplicate escalation
-    if (payload.action === "resolve" && payload.id) {
-      try {
-        const [resolved] = await db
-          .update(pmExceptions)
-          .set({
-            status: "Resolved",
-            resolutionNotes: payload.resolutionNotes || "Supervisor signed off resolution.",
-            resolvedAt: new Date(),
-            updatedAt: new Date()
-          })
-          .where(and(eq(pmExceptions.id, payload.id), eq(pmExceptions.tenantId, validTenant)))
-          .returning();
-
-        if (!resolved && isValidUuid(payload.id)) {
-          await db
-            .update(exceptions)
-            .set({ status: "RESOLVED", resolvedAt: new Date() })
-            .where(and(eq(exceptions.id, payload.id), eq(exceptions.tenantId, validTenant)));
-        }
-
-        await notifyHandoff({
-          tenantId: validTenant,
-          plantId: validPlant,
-          title: `Exception Resolved: ${payload.id}`,
-          message: `Exception ${payload.id} marked Resolved by Operations Supervisor.`,
-          category: "PRODUCTION",
-          severity: "INFO",
-          targetRole: "LINELEAD",
-          linkUrl: "/supervisor/exceptions"
-        });
-
-        return {
-          id: payload.id,
-          status: "Resolved",
-          resolvedAt: new Date().toISOString(),
-          message: `Exception #${payload.id} marked as Resolved in PostgreSQL.`
-        };
-      } catch (e: any) {
-        console.warn("dispatchEscalation resolve error:", e.message);
+    // Handle explicit resolve action cleanly: delegate to exceptionsService (enforces role, 404, 409 linked WO, audit log) and NEVER fall through on error.
+    if (payload.action === "resolve") {
+      if (!payload.id) {
+        throw new ValidationError("Exception ID is required to resolve.");
       }
+      const resolved = await exceptionsService.resolveException(
+        payload.id,
+        { resolutionNotes: payload.resolutionNotes || "Supervisor signed off resolution." },
+        validTenant,
+        { userId: actorUserId, role: actorRole, ipAddress }
+      );
+      await notifyHandoff({
+        tenantId: validTenant,
+        plantId: resolved.plantId && isValidUuid(resolved.plantId) ? resolved.plantId : validPlant,
+        title: `Exception Resolved: ${payload.id}`,
+        message: `Exception ${payload.id} marked Resolved.`,
+        category: "PRODUCTION",
+        severity: "INFO",
+        targetRole: "LINELEAD",
+        linkUrl: "/supervisor/exceptions"
+      }).catch(() => null);
+
+      return {
+        id: payload.id,
+        status: "Resolved",
+        resolvedAt: resolved.resolvedAt ? new Date(resolved.resolvedAt).toISOString() : new Date().toISOString(),
+        message: `Exception #${payload.id} marked as Resolved in PostgreSQL.`
+      };
     }
 
     const id = `EXC-2026-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -5221,13 +5227,15 @@ export class DashboardsService {
 
   async submitReportIssue(
     tenantId: string,
-    payload: { issueType: string; assetId: string; severity: string; description: string },
-    actorUserId: string
+    payload: { issueType: string; assetId: string; severity: string; description: string; plantId?: string },
+    actorUserId: string,
+    userPlantId?: string,
+    ipAddress?: string
   ) {
     if (!actorUserId || !isValidUuid(actorUserId)) {
       throw new UnauthorizedError("Authenticated user is required to log an issue.");
     }
-    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, userPlantId || payload.plantId);
     if (!validPlant) {
       throw new ValidationError("A valid plant is required for this organization.");
     }
@@ -5324,7 +5332,17 @@ export class DashboardsService {
       client.release();
     }
 
-    // Best-effort live notification after commit so a notification hiccup never masks a saved ticket.
+    // Best-effort live notification + audit log after commit
+    await logAuditTrail({
+      tenantId: validTenant,
+      plantId: validPlant,
+      userId: actorUserId,
+      action: "CREATE_EXCEPTION",
+      entityType: "pm_exceptions",
+      entityId: ticketId,
+      newValues: { ticketId, severity, issueType, plantId: validPlant, workOrderId: createdWorkOrderId, workOrderNumber: createdWorkOrderNumber },
+      ipAddress,
+    }).catch(() => null);
     try {
       await createLiveNotification({
         tenantId: validTenant,
@@ -5342,6 +5360,7 @@ export class DashboardsService {
     return {
       id: ticketId,
       ticketId,
+      plantId: validPlant,
       workOrderId: createdWorkOrderId,
       workOrderNumber: createdWorkOrderNumber,
       severity,
@@ -5356,13 +5375,15 @@ export class DashboardsService {
 
   async triggerEmergencyCall(
     tenantId: string,
-    payload: { hazardType: string },
-    actorUserId: string
+    payload: { hazardType: string; plantId?: string },
+    actorUserId: string,
+    userPlantId?: string,
+    ipAddress?: string
   ) {
     if (!actorUserId || !isValidUuid(actorUserId)) {
       throw new UnauthorizedError("Authenticated user is required to trigger an emergency call.");
     }
-    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+    const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, userPlantId || payload.plantId);
     if (!validPlant) {
       throw new ValidationError("A valid plant is required for this organization.");
     }
@@ -5415,7 +5436,17 @@ export class DashboardsService {
       client.release();
     }
 
-    // Best-effort live notification after commit so a notification hiccup never masks a saved emergency.
+    // Best-effort live notification + audit log after commit
+    await logAuditTrail({
+      tenantId: validTenant,
+      plantId: validPlant,
+      userId: actorUserId,
+      action: "CREATE_EXCEPTION",
+      entityType: "pm_exceptions",
+      entityId: ticketId,
+      newValues: { ticketId, severity: "P1", hazardType, plantId: validPlant, workOrderId: createdWorkOrderId, workOrderNumber: woNumber },
+      ipAddress,
+    }).catch(() => null);
     try {
       await createLiveNotification({
         tenantId: validTenant,
@@ -5433,6 +5464,7 @@ export class DashboardsService {
     return {
       id: ticketId,
       ticketId,
+      plantId: validPlant,
       workOrderId: createdWorkOrderId,
       workOrderNumber: woNumber,
       severity: "P1",
@@ -5489,8 +5521,21 @@ export class DashboardsService {
     if (!shiftFrom || !shiftTo) {
       throw new ValidationError("Outgoing and incoming shifts are required.");
     }
-    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase()) {
+    const normalizeShiftKey = (raw: string): "A" | "B" | "C" | null => {
+      const s = raw.trim().toUpperCase();
+      if (s === "A" || s === "SHIFT A" || s === "SHIFT_A" || s.includes("SHIFT A") || s.includes("MORNING")) return "A";
+      if (s === "B" || s === "SHIFT B" || s === "SHIFT_B" || s.includes("SHIFT B") || s.includes("EVENING") || s.includes("AFTERNOON")) return "B";
+      if (s === "C" || s === "SHIFT C" || s === "SHIFT_C" || s.includes("SHIFT C") || s.includes("NIGHT")) return "C";
+      return null;
+    };
+    const fromKey = normalizeShiftKey(shiftFrom);
+    const toKey = normalizeShiftKey(shiftTo);
+    const validTransitions: Record<string, string> = { A: "B", B: "C", C: "A" };
+    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase() || (fromKey && toKey && fromKey === toKey)) {
       throw new ValidationError("Incoming shift must be different from the outgoing shift.");
+    }
+    if (fromKey && toKey && validTransitions[fromKey] !== toKey) {
+      throw new ValidationError(`Invalid shift handoff transition from Shift ${fromKey} to Shift ${toKey}. Allowed transitions are A -> B, B -> C, and C -> A (next day).`);
     }
     if (!receivedBy) {
       throw new ValidationError("Receiving shift operator or lead is required.");
@@ -6327,7 +6372,7 @@ export class DashboardsService {
           hoursWorkedMonth: certs.hoursWorkedMonth ?? 0,
           plant: certs.plant || "",
           activeStation: certs.activeStation || `${certs.department || "Packaging"} Station`,
-          shiftTiming: (s.shiftCode || "").includes("Evening") ? "14:30 - 22:30" : ((s.shiftCode || "").includes("Night") ? "22:30 - 06:00" : "06:00 - 14:30"),
+          shiftTiming: null,
           phone: s.phone || "",
           avatar: s.name.trim().split(" ").map((n: string) => n[0]).join("").toUpperCase().slice(0, 2) || "OP",
           notes: certs.notes || ""
@@ -7416,7 +7461,7 @@ export class DashboardsService {
         id: sh.id,
         shiftCode: sh.code,
         shiftName: sh.name,
-        shiftTiming: `${sh.start_time || '06:00'} - ${sh.end_time || '14:30'}`,
+        shiftTiming: sh.start_time && sh.end_time ? `${sh.start_time} - ${sh.end_time}` : null,
         date: today,
         line: sh.line || "Line 1 — Packaging",
         supervisor: sh.supervisor || "Supervisor",
@@ -7493,44 +7538,53 @@ export class DashboardsService {
   async updateSupervisorStaffing(tenantId: string, id: string, payload: any) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
 
-    const timingParts = (payload.shiftTiming || "06:00 - 14:30").split("-").map((t: string) => t.trim());
-    const startTime = timingParts[0] || "06:00";
-    const endTime = timingParts[1] || "14:30";
-
-    try {
-      await pool.query(`
-        UPDATE public.shifts
-        SET name = COALESCE($1, name),
-            start_time = COALESCE($2, start_time),
-            end_time = COALESCE($3, end_time),
-            line = COALESCE($4, line),
-            supervisor = COALESCE($5, supervisor),
-            planned_headcount = COALESCE($6, planned_headcount),
-            actual_headcount = COALESCE($7, actual_headcount),
-            shift_status = COALESCE($8, shift_status),
-            is_active = COALESCE($9, is_active)
-        WHERE id = $10 AND tenant_id = $11;
-      `, [
-        payload.shiftName,
-        startTime,
-        endTime,
-        payload.line,
-        payload.supervisor,
-        payload.plannedHeadcount ? Number(payload.plannedHeadcount) : null,
-        payload.actualHeadcount ? Number(payload.actualHeadcount) : null,
-        payload.shiftStatus,
-        payload.shiftStatus ? payload.shiftStatus !== "Closed" : null,
-        id,
-        validTenant
-      ]);
-    } catch (e: any) {
-      console.warn("Could not update shift in public.shifts:", e.message);
+    let startTime: string | null = null;
+    let endTime: string | null = null;
+    if (payload?.shiftTiming && String(payload.shiftTiming).includes("-")) {
+      const timingParts = String(payload.shiftTiming).split("-").map((t: string) => t.trim());
+      if (timingParts[0] && timingParts[1]) {
+        startTime = timingParts[0];
+        endTime = timingParts[1];
+      }
     }
 
-    return {
+    const upd = await pool.query(`
+      UPDATE public.shifts
+      SET name = COALESCE($1, name),
+          start_time = COALESCE($2, start_time),
+          end_time = COALESCE($3, end_time),
+          line = COALESCE($4, line),
+          supervisor = COALESCE($5, supervisor),
+          planned_headcount = COALESCE($6, planned_headcount),
+          actual_headcount = COALESCE($7, actual_headcount),
+          shift_status = COALESCE($8, shift_status),
+          is_active = COALESCE($9, is_active)
+      WHERE id = $10 AND tenant_id = $11
+      RETURNING id, name, start_time, end_time;
+    `, [
+      payload.shiftName ?? null,
+      startTime,
+      endTime,
+      payload.line ?? null,
+      payload.supervisor ?? null,
+      payload.plannedHeadcount !== undefined && payload.plannedHeadcount !== null ? Number(payload.plannedHeadcount) : null,
+      payload.actualHeadcount !== undefined && payload.actualHeadcount !== null ? Number(payload.actualHeadcount) : null,
+      payload.shiftStatus ?? null,
+      payload.shiftStatus ? payload.shiftStatus !== "Closed" : null,
       id,
+      validTenant
+    ]);
+    if (!upd.rows.length) {
+      throw new NotFoundError("Shift roster", id);
+    }
+    const updated = upd.rows[0];
+
+    return {
+      id: updated.id,
+      shiftName: updated.name,
+      shiftTiming: updated.start_time && updated.end_time ? `${updated.start_time} - ${updated.end_time}` : null,
       ...payload,
-      message: `Shift details for ${payload.shiftName || id} updated in PostgreSQL database.`
+      message: `Shift details for ${updated.name || id} updated in PostgreSQL database.`
     };
   }
 

@@ -27,6 +27,8 @@ import {
   pmSchedules,
   spareParts,
   customerOrders,
+  failureCodes,
+  qualityHolds,
 } from "../db/schema/index.js";
 import { authService } from "../modules/auth/auth.service.js";
 import { CORE_MODULES } from "../config/planModules.js";
@@ -762,6 +764,121 @@ export async function seedDemoCompany() {
   );
 
   await db.insert(customerOrders).values(orderRows).onConflictDoNothing();
+
+  // Failure codes per category (F08/F10/F15 — idempotent demo data for DEMO_TENANT_ID only)
+  const demoFailureCodes = [
+    { id: "00000000-0000-4000-8000-00000000d3b1", code: "MEC-01", symptom: "Conveyor belt drive slippage", category: "Mechanical", standardResolution: "Inspect tensioner and replace drive belt" },
+    { id: "00000000-0000-4000-8000-00000000d3b2", code: "ELC-01", symptom: "Motor overload trip", category: "Electrical", standardResolution: "Verify amp draw and reset thermal relay" },
+    { id: "00000000-0000-4000-8000-00000000d3b3", code: "THM-01", symptom: "Smokehouse temperature drift", category: "Thermal", standardResolution: "Calibrate RTD probe and damper actuator" },
+    { id: "00000000-0000-4000-8000-00000000d3b4", code: "SAF-01", symptom: "Safety interlock guard fault", category: "Safety", standardResolution: "Inspect magnetic interlock switch before restart" },
+    { id: "00000000-0000-4000-8000-00000000d3b5", code: "INS-01", symptom: "Checkweigher load cell drift", category: "Instrumentation", standardResolution: "Zero and span verify with certified test weight" },
+  ];
+  for (const fc of demoFailureCodes) {
+    await db
+      .insert(failureCodes)
+      .values({ ...fc, tenantId: DEMO_TENANT_ID, successCount: 1 })
+      .onConflictDoNothing();
+  }
+
+  // Held & expired demo lots (0 available stock so existing stock-balance tests remain exact)
+  const DEMO_HOLD_LOT_ID = "00000000-0000-4000-8000-00000000d353";
+  const DEMO_EXP_LOT_ID = "00000000-0000-4000-8000-00000000d354";
+  await db
+    .insert(inventoryLots)
+    .values([
+      {
+        id: DEMO_HOLD_LOT_ID,
+        tenantId: DEMO_TENANT_ID,
+        plantId: DEMO_PLANT_ID,
+        skuId: DEMO_SKU_RM_ID,
+        lotNumber: "DEMO-LOT-HOLD-01",
+        lotType: "RAW_MATERIAL",
+        supplierName: "Midwest Ranchers Co.",
+        initialQuantity: "0.0000",
+        currentQuantity: "0.0000",
+        uom: "kg",
+        locationBinId: DEMO_BIN_QUARANTINE,
+        companyId: DEMO_COMPANY_ID,
+        expiryDate: new Date(nowMs + 30 * 86400000),
+        status: "HOLD",
+      },
+      {
+        id: DEMO_EXP_LOT_ID,
+        tenantId: DEMO_TENANT_ID,
+        plantId: DEMO_PLANT_ID,
+        skuId: DEMO_SKU_RM_ID,
+        lotNumber: "DEMO-LOT-EXP-01",
+        lotType: "RAW_MATERIAL",
+        supplierName: "Midwest Ranchers Co.",
+        initialQuantity: "0.0000",
+        currentQuantity: "0.0000",
+        uom: "kg",
+        locationBinId: DEMO_BIN_QUARANTINE,
+        companyId: DEMO_COMPANY_ID,
+        expiryDate: new Date(nowMs - 10 * 86400000),
+        status: "EXPIRED",
+      },
+    ])
+    .onConflictDoNothing();
+
+  await db
+    .insert(qualityHolds)
+    .values({
+      id: "00000000-0000-4000-8000-00000000d365",
+      tenantId: DEMO_TENANT_ID,
+      plantId: DEMO_PLANT_ID,
+      holdId: "DEMO-BLK-01",
+      lotNumber: "DEMO-LOT-HOLD-01",
+      batch: "DEMO-LOT-HOLD-01",
+      reason: "Demo QA hold sample — seal integrity check",
+      severity: "HIGH",
+      status: "ACTIVE_HOLD",
+      date: new Date().toISOString().slice(0, 10),
+    })
+    .onConflictDoNothing();
+
+  // Demo Purchase Order for 30 cartons with receipts of 10 then 20 (idempotent)
+  const poLines = [
+    {
+      skuId: DEMO_SKU_PK_ID,
+      skuCode: "DM-PK-BOX-01",
+      name: "Demo Vacuum Pouches",
+      orderedQty: 30,
+      receivedQty: 30,
+      uom: "Cartons",
+      receipts: [
+        { receiptNumber: "DEMO-RCV-01", qty: 10, uom: "Cartons" },
+        { receiptNumber: "DEMO-RCV-02", qty: 20, uom: "Cartons" },
+      ],
+    },
+  ];
+  await pool.query(
+    `INSERT INTO public.purchase_orders (
+      id, tenant_id, po_number, supplier_id, supplier_name, supplier_code,
+      order_date, delivery_due_date, tax_amount, total_amount_usd, currency, items_count,
+      status, receiving_status, buyer, priority, lines
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb)
+    ON CONFLICT (id) DO NOTHING`,
+    [
+      "00000000-0000-4000-8000-00000000d3f1",
+      DEMO_TENANT_ID,
+      "DEMO-PO-001",
+      DEMO_SUPPLIER_ID,
+      "Midwest Protein Supply",
+      "SUP-DEMO-01",
+      new Date().toISOString().slice(0, 10),
+      new Date(nowMs + 7 * 86400000).toISOString().slice(0, 10),
+      0,
+      900,
+      "USD",
+      1,
+      "Completed",
+      "Fully Received",
+      "Demo Planner",
+      "Standard",
+      JSON.stringify(poLines),
+    ]
+  );
 
   // Default role permissions (only for roles that have none yet).
   await adminService.ensurePermissionsSeeded();

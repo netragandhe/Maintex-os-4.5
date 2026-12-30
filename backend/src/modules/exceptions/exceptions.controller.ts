@@ -24,28 +24,39 @@ export class ExceptionsController {
       title: body.title,
       severity: body.severity,
       category: body.category,
+      stage: body.stage,
       assetOrOrder: body.assetOrOrder,
       impactDescription: body.impactDescription || body.description,
       owner: body.owner,
       escalationLevel: body.escalationLevel,
       plantId: body.plantId || request.user?.plantId,
+      actorUserId: (request.user as any)?.userId || (request.user as any)?.id,
+      ipAddress: request.ip,
     });
     return reply.status(201).send(formatSuccess(data, "Exception alert logged in Control Tower"));
   }
 
   async assignException(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const body = request.body as any;
-    const tenantId = (request as any).user?.tenantId;
-    const data = await exceptionsService.assignException(request.params.id, body, tenantId);
+    const user = (request as any).user || {};
+    const data = await exceptionsService.assignException(request.params.id, body, user.tenantId, {
+      userId: user.userId || user.id,
+      role: user.role,
+      ipAddress: request.ip,
+    });
     return reply.send(formatSuccess(data, "Exception assigned & escalated"));
   }
 
   async resolveException(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const body = request.body as any;
-    const tenantId = (request as any).user?.tenantId;
+    const user = (request as any).user || {};
     const data = await exceptionsService.resolveException(request.params.id, {
       resolutionNotes: body.resolutionNotes || body.notes || "Resolved successfully by Plant Manager",
-    }, tenantId);
+    }, user.tenantId, {
+      userId: user.userId || user.id,
+      role: user.role,
+      ipAddress: request.ip,
+    });
     return reply.send(formatSuccess(data, "Exception marked as resolved"));
   }
 }

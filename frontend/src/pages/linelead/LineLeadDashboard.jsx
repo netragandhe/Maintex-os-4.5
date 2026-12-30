@@ -311,7 +311,10 @@ export function LineLeadDashboard() {
         </h3>
         {(() => {
           const actions = [];
-          (exceptions || []).filter((e) => e.status !== "CLOSED" && e.status !== "RESOLVED").slice(0, 3).forEach((ex) => {
+          (exceptions || []).filter((e) => {
+            const st = String(e.status || "").toLowerCase();
+            return st !== "closed" && st !== "resolved";
+          }).slice(0, 3).forEach((ex) => {
             actions.push({ label: `${ex.title || ex.type || "Open alert"} (${ex.severity || "OPEN"})`, path: "/linelead/escalations" });
           });
           if (actual < target && target > 0) {

@@ -8,7 +8,7 @@ import { AlertOctagon, Check, Zap, Box } from "lucide-react";
 import { dashboardService } from "../../services/dashboardService";
 
 export function Exceptions() {
-  const { exceptions, updateExceptionStatus } = useExceptions();
+  const { exceptions, loadError, refreshExceptions, updateExceptionStatus } = useExceptions();
   const { addToast } = useApp();
   const [list, setList] = useState([]);
   const [stageFilter, setStageFilter] = useState("ALL"); // ALL | PROCESSING | PACKAGING
@@ -58,7 +58,6 @@ export function Exceptions() {
 
   const handleResolveException = async (id) => {
     try {
-      await dashboardService.dispatchEscalation({ id, action: "resolve" });
       await updateExceptionStatus(id, "Resolved", "Supervisor signed off resolution.");
       setList((prev) =>
         prev.map((e) => (e.id === id ? { ...e, status: "Resolved" } : e))
@@ -155,7 +154,9 @@ export function Exceptions() {
                     {stg === "SAFETY" ? "🚨 Safety (Plant-Wide)" : stg === "PROCESSING" ? "⚡ Processing Hall" : "📦 Packaging Line"}
                   </Badge>
                   {ex.workOrderNumber && (
-                    <Badge variant="cyan">WO: {ex.workOrderNumber}</Badge>
+                    <Badge variant="cyan">
+                      WO: {ex.workOrderNumber}{ex.workOrderStatus ? ` (${ex.workOrderStatus})` : ""}
+                    </Badge>
                   )}
                 </div>
                 <div style={{ fontWeight: 700, marginTop: "6px", color: "var(--text-primary)" }}>{ex.title}</div>

@@ -5,7 +5,7 @@ import { assets, productionLines, staff } from "../../db/schema/masterData.js";
 import { downtimeLogs } from "../../db/schema/production.js";
 import { ciRcaInvestigations, ciLosses } from "../../db/schema/ci.js";
 import { tenants, plants } from "../../db/schema/tenants.js";
-import { users } from "../../db/schema/users.js";
+import { users, roles, userRoles } from "../../db/schema/users.js";
 import { notifications } from "../../db/schema/common.js";
 import { eq, and, or, ne, inArray, sql, ilike, desc, isNotNull, isNull } from "drizzle-orm";
 import { CreateWorkOrderInput, UpdateWorkOrderStatusInput } from "./maintenance.schema.js";
@@ -254,7 +254,7 @@ export class MaintenanceService {
         stage,
         plant: ast?.plantName || "Plant 1",
         department: stage === "PROCESSING" ? "Processing" : "Packaging",
-        line: pline?.name || ast?.lineName || "—",
+        line: pline?.name || ast?.lineName || null,
         startTime: dt.startTime ? new Date(dt.startTime).toISOString() : "",
         endTime: dt.endTime ? new Date(dt.endTime).toISOString() : null,
         durationMinutes: dt.durationMinutes || 0,
@@ -297,7 +297,7 @@ export class MaintenanceService {
         stage: detectEquipmentStage(ast?.name, ast?.criticalLevel),
         plant: ast?.plantName || "Plant 1",
         department: "Packaging",
-        line: ast?.lineName || "—",
+        line: ast?.lineName || null,
         startTime: wo.createdAt ? new Date(wo.createdAt).toISOString() : "",
         endTime: wo.completedAt ? new Date(wo.completedAt).toISOString() : null,
         durationMinutes: wo.actualHours ? Math.round(Number(wo.actualHours) * 60) : 0,
@@ -344,7 +344,11 @@ export class MaintenanceService {
       const [line] = await db
         .select({ id: productionLines.id })
         .from(productionLines)
-        .where(and(eq(productionLines.tenantId, tId), isValidUuid(input.lineId) ? eq(productionLines.id, input.lineId) : eq(productionLines.name, String(input.lineId))))
+        .where(and(
+          eq(productionLines.tenantId, tId),
+          ne(productionLines.status, "INACTIVE"),
+          isValidUuid(input.lineId) ? eq(productionLines.id, input.lineId) : eq(productionLines.name, String(input.lineId))
+        ))
         .limit(1);
       lineId = line?.id || null;
     }
@@ -353,6 +357,11 @@ export class MaintenanceService {
     if (!finalPlantId) throw new ValidationError("Plant could not be determined for this breakdown.");
 
     const assignedUserId = input.technician ? await this.resolveTechnicianUserId(input.technician, tId) : null;
+    const validatedFailureCode = await this.validateFailureCodeForCategory(
+      tId,
+      input.failureCode,
+      input.failureCategory
+    );
     const reporterId = userId && isValidUuid(userId) ? userId : null;
     const critical = String(input.severity || "").toLowerCase() === "critical";
     const woNumber = `WO-${new Date().getFullYear()}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -365,7 +374,7 @@ export class MaintenanceService {
           plantId: finalPlantId,
           lineId,
           assetId: asset.id,
-          reasonCode: input.failureCode || "UNPLANNED_STOPPAGE",
+          reasonCode: validatedFailureCode || "UNPLANNED_STOPPAGE",
           category: input.failureCategory || "UNPLANNED_STOPPAGE",
           startTime: new Date(),
           durationMinutes: 0,
@@ -391,7 +400,9 @@ export class MaintenanceService {
         })
         .returning();
       await tx.execute(sql`UPDATE work_orders SET downtime_log_id = ${dt.id} WHERE id = ${wo.id} AND tenant_id = ${tId}`);
-      await tx.update(assets).set({ status: "DOWN", updatedAt: new Date() }).where(and(eq(assets.id, asset.id), eq(assets.tenantId, tId)));
+      if (critical) {
+        await tx.update(assets).set({ status: "DOWN", updatedAt: new Date() }).where(and(eq(assets.id, asset.id), eq(assets.tenantId, tId)));
+      }
       return { newDowntime: dt, newWO: wo };
     });
 
@@ -921,7 +932,8 @@ export class MaintenanceService {
 
   async saveTroubleshootingDraft(tenantId: string, input: any) {
     const draftId = `DRAFT-${Date.now()}`;
-    const assetId = input.assetId || "FM-001";
+    const assetId = input.assetId || null;
+    if (!assetId) throw new ValidationError("Asset is required to save a troubleshooting draft.");
     const symptom = input.symptom || "Draft Symptom";
     const rootCause = input.selectedCause || input.rootCause || "Draft Root Cause";
     const steps = [
@@ -961,7 +973,7 @@ export class MaintenanceService {
           draftId,
           assetCode,
           assetName,
-          input.failureCode || "MEC-004",
+          input.failureCode || null,
           symptom,
           rootCause,
           steps,
@@ -986,7 +998,8 @@ export class MaintenanceService {
 
   async saveTroubleshootingSolution(tenantId: string, input: any) {
     const solId = input.id || `SOL-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
-    const assetId = input.assetId || (Array.isArray(input.applicableMachines) && input.applicableMachines[0]) || "FM-001";
+    const assetId = input.assetId || (Array.isArray(input.applicableMachines) && input.applicableMachines[0]) || null;
+    if (!assetId) throw new ValidationError("Asset is required to save a troubleshooting solution.");
     const symptom = input.problemSymptom || input.symptom || "Industrial Machine Anomaly";
     const rootCause = input.rootCause || input.selectedCause || "Defect Identified & Repaired";
     const solutionSteps = Array.isArray(input.repairProcedure) 
@@ -997,7 +1010,7 @@ export class MaintenanceService {
       : (input.partsUsed || "Standard Tools");
     const verifiedBy = input.verifiedBy || "Senior Reliability Specialist";
     const verifiedDate = input.verificationDate || new Date().toISOString().substring(0, 10);
-    const failureMode = input.failureCode || "MEC-004";
+    const failureMode = input.failureCode || null;
 
     let resolvedAsset: any = null;
     if (assetId) {
@@ -1067,6 +1080,55 @@ export class MaintenanceService {
     };
   }
 
+  async validateFailureCodeForCategory(
+    tenantId: string,
+    failureCode?: string | null,
+    category?: string | null
+  ): Promise<string | null> {
+    if (!failureCode || !String(failureCode).trim()) return null;
+    const tId = requireTenantId(tenantId);
+    const codeClean = String(failureCode).trim().toUpperCase();
+    const [fc] = await db
+      .select()
+      .from(failureCodes)
+      .where(and(eq(failureCodes.tenantId, tId), sql`UPPER(${failureCodes.code}) = ${codeClean}`))
+      .limit(1);
+    if (!fc) {
+      throw new ValidationError(`Failure code '${failureCode}' was not found for this company.`);
+    }
+    if (category && String(category).trim() && fc.category.toLowerCase() !== String(category).trim().toLowerCase()) {
+      throw new ValidationError(`Failure code '${fc.code}' belongs to category '${fc.category}', not '${category}'.`);
+    }
+    return fc.code;
+  }
+
+  async listMaintenanceTechnicians(tenantId: string) {
+    const tId = requireTenantId(tenantId);
+    const rows = await db
+      .select({
+        id: users.id,
+        firstName: users.firstName,
+        lastName: users.lastName,
+        email: users.email,
+        plantId: users.plantId,
+      })
+      .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(and(
+        eq(users.tenantId, tId),
+        eq(users.status, "ACTIVE"),
+        or(sql`LOWER(${roles.code}) = 'maintenance'`, sql`LOWER(${roles.name}) = 'maintenance'`)
+      ));
+    return rows.map((u) => ({
+      id: u.id,
+      name: `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email,
+      email: u.email,
+      plantId: u.plantId || null,
+      qualifications: null,
+    }));
+  }
+
   async resolveTechnicianUserId(identifier?: string | null, tenantId?: string): Promise<string | null> {
     if (!identifier || typeof identifier !== "string" || identifier.trim() === "" || identifier.trim().toLowerCase() === "unassigned") {
       return null;
@@ -1077,8 +1139,12 @@ export class MaintenanceService {
     const [user] = await db
       .select({ id: users.id })
       .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
       .where(and(
         eq(users.tenantId, tId),
+        eq(users.status, "ACTIVE"),
+        or(sql`LOWER(${roles.code}) = 'maintenance'`, sql`LOWER(${roles.name}) = 'maintenance'`),
         isValidUuid(raw)
           ? eq(users.id, raw)
           : or(
@@ -1088,7 +1154,7 @@ export class MaintenanceService {
       ))
       .limit(1);
     if (!user) {
-      throw new ValidationError(`Technician "${raw}" is not a user of this company.`);
+      throw new ValidationError(`Technician "${raw}" must be an active user with the maintenance role.`);
     }
     return user.id;
   }
@@ -1186,6 +1252,13 @@ export class MaintenanceService {
       })
       .where(and(eq(workOrders.id, wo.id), eq(workOrders.tenantId, wo.tenantId)))
       .returning();
+    if (next === "COMPLETED") {
+      await db.execute(sql`
+        UPDATE public.pm_exceptions
+        SET status = 'In Review', updated_at = NOW()
+        WHERE work_order_id = ${wo.id}::uuid AND tenant_id = ${wo.tenantId}::uuid AND UPPER(status) = 'ACTIVE'
+      `);
+    }
     return updated;
   }
 
@@ -2443,7 +2516,7 @@ export class MaintenanceService {
       phone: targetUser?.phone || staffRec?.phone || "",
       role: staffRec?.designation || "Maintenance",
       plant: plantDisplay,
-      shift: staffRec?.shiftCode || "",
+      shift: staffRec?.shiftCode || null,
       avatar: initials,
       bio: staffRec?.designation ? `Certified technician assigned to ${plantDisplay}.` : "",
       activeWorkOrdersCount: activeWos.length,
@@ -2524,9 +2597,13 @@ export class MaintenanceService {
     };
   }
 
-  async listFailureCodes(tenantId: string) {
+  async listFailureCodes(tenantId: string, category?: string) {
     if (!isValidUuid(tenantId)) return [];
-    const rows = await db.select().from(failureCodes).where(eq(failureCodes.tenantId, tenantId));
+    const rows = await db.select().from(failureCodes).where(
+      category && category.trim()
+        ? and(eq(failureCodes.tenantId, tenantId), sql`LOWER(${failureCodes.category}) = ${category.trim().toLowerCase()}`)
+        : eq(failureCodes.tenantId, tenantId)
+    );
     const dtRows = await db.select().from(downtimeLogs).where(eq(downtimeLogs.tenantId, tenantId));
     const countMap = new Map<string, number>();
     for (const dt of dtRows) {
@@ -3116,6 +3193,11 @@ export class MaintenanceService {
              description = CASE WHEN ${note}::text = '' THEN description ELSE CONCAT(COALESCE(description, ''), E'\n[Sign-off]: ', ${note}::text) END,
              updated_at = ${now}
        WHERE id = ${wo.id} AND tenant_id = ${wo.tenantId}`);
+    await db.execute(sql`
+      UPDATE public.pm_exceptions
+      SET status = 'In Review', updated_at = NOW()
+      WHERE work_order_id = ${wo.id}::uuid AND tenant_id = ${wo.tenantId}::uuid AND UPPER(status) = 'ACTIVE'
+    `);
     return { ...(await this.findTenantWorkOrder(tenantId, wo.id)), signedOffBy: signerUserId, signedOffAt: now };
   }
 
@@ -3180,8 +3262,8 @@ export class MaintenanceService {
     const totalReports = reports.length;
     const latestExport = reports.find((r) => r.lastGeneratedAt !== null);
 
-    let lastExportDisplay = "Today, 06:00";
-    let lastExportSub = "Shift A";
+    let lastExportDisplay: string | null = null;
+    let lastExportSub: string | null = null;
     if (latestExport && latestExport.lastGeneratedAt) {
       const d = new Date(latestExport.lastGeneratedAt);
       const isToday = d.toDateString() === new Date().toDateString();

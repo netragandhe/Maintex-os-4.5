@@ -1436,7 +1436,11 @@ export class QualityService {
       holdId: hold.holdId || hold.id,
       batch: hold.batch,
       lotNumber: hold.lotNumber,
-      status: hold.status
+      status: hold.status,
+      appliesTo: {
+        type: resolvedBatchId ? "batch" : "lot",
+        reference: resolvedBatchNumber || hold.lotNumber,
+      },
     };
   }
 

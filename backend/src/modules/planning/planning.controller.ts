@@ -474,9 +474,9 @@ export class PlanningController {
     const data = await planningService.createSchedule({
       sku: body.sku,
       line: body.line,
-      quantity: Number(body.quantity || body.plannedQty || 30000),
-      startTime: body.startTime || "06:00",
-      endTime: body.endTime || "14:30",
+      quantity: Number(body.quantity || body.plannedQty || 0),
+      startTime: body.startTime,
+      endTime: body.endTime,
       plantId: body.plantId || request.user.plantId,
     }, request.user.tenantId);
     return reply.status(201).send(formatSuccess(data, "Schedule run created successfully"));

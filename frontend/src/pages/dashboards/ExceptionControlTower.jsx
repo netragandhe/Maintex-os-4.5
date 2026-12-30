@@ -61,7 +61,7 @@ function formatExceptionTime(exc) {
 }
 
 export function ExceptionControlTower() {
-  const { exceptions, addException, updateExceptionStatus, assignException, refreshExceptions } = useExceptions();
+  const { exceptions, loadError, addException, updateExceptionStatus, assignException, refreshExceptions } = useExceptions();
 
   useEffect(() => {
     refreshExceptions?.();
@@ -151,34 +151,42 @@ export function ExceptionControlTower() {
   const p3Count = exceptions.filter((e) => e.severity === "P3" && e.status !== "Resolved").length;
   const resolvedCount = exceptions.filter((e) => e.status === "Resolved").length;
 
-  const handleAssign = (e) => {
+  const handleAssign = async (e) => {
     e.preventDefault();
     if (!assignModalException) return;
-    assignException(assignModalException.id, newOwner, newEscalation);
-    addToast(`Exception ${assignModalException.id} assigned to ${newOwner} (${newEscalation})`);
-    setAssignModalException(null);
-    if (activeDrawerException?.id === assignModalException.id) {
-      setActiveDrawerException((prev) => ({ ...prev, owner: newOwner, escalationLevel: newEscalation, status: "Active - In Repair" }));
+    try {
+      await assignException(assignModalException.id, newOwner, newEscalation);
+      addToast(`Exception ${assignModalException.id} assigned to ${newOwner} (${newEscalation})`);
+      setAssignModalException(null);
+      if (activeDrawerException?.id === assignModalException.id) {
+        setActiveDrawerException((prev) => ({ ...prev, owner: newOwner, escalationLevel: newEscalation, status: "In Review" }));
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to assign exception.", "error");
     }
   };
 
-  const handleResolve = (e) => {
+  const handleResolve = async (e) => {
     e.preventDefault();
     if (!resolveModalException) return;
     const author = resolverName.trim() || currentRole?.user?.name || "Plant Manager";
     const fullNotes = `[Resolved by ${author}]: ${resolutionNotes.trim()}`;
     const nowIso = new Date().toISOString();
-    updateExceptionStatus(resolveModalException.id, "Resolved", fullNotes);
-    addToast(`Exception ${resolveModalException.id} marked as Resolved by ${author}!`);
-    setResolveModalException(null);
-    setResolutionNotes("");
-    if (activeDrawerException?.id === resolveModalException.id) {
-      setActiveDrawerException((prev) => ({ 
-        ...prev, 
-        status: "Resolved", 
-        resolutionNotes: fullNotes,
-        resolvedAt: nowIso
-      }));
+    try {
+      await updateExceptionStatus(resolveModalException.id, "Resolved", fullNotes);
+      addToast(`Exception ${resolveModalException.id} marked as Resolved by ${author}!`);
+      setResolveModalException(null);
+      setResolutionNotes("");
+      if (activeDrawerException?.id === resolveModalException.id) {
+        setActiveDrawerException((prev) => ({ 
+          ...prev, 
+          status: "Resolved", 
+          resolutionNotes: fullNotes,
+          resolvedAt: nowIso
+        }));
+      }
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to resolve exception.", "error");
     }
   };
 
@@ -407,7 +415,20 @@ export function ExceptionControlTower() {
 
       {/* Exception Queue List */}
       <div ref={listSectionRef} style={{ display: "flex", flexDirection: "column", gap: "12px", scrollMarginTop: "16px" }}>
-        {filteredExceptions.length === 0 ? (
+        {loadError ? (
+          <Card style={{ textAlign: "center", padding: "48px 24px" }}>
+            <AlertTriangle size={40} style={{ color: "#D97706", margin: "0 auto 12px" }} />
+            <h3 style={{ fontSize: "16px", fontWeight: 600, color: "var(--text-primary)" }}>
+              Status unavailable
+            </h3>
+            <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px", marginBottom: "14px" }}>
+              {loadError}
+            </p>
+            <Button variant="secondary" onClick={() => refreshExceptions?.()}>
+              Retry
+            </Button>
+          </Card>
+        ) : filteredExceptions.length === 0 ? (
           <Card style={{ textAlign: "center", padding: "48px 24px" }}>
             <CheckCircle2 size={40} style={{ color: "#10B981", margin: "0 auto 12px" }} />
             <h3 style={{ fontSize: "16px", fontWeight: 600, color: "var(--text-primary)" }}>
@@ -451,7 +472,7 @@ export function ExceptionControlTower() {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Badge variant={isResolved ? "emerald" : exc.status === "In Review" || exc.status === "Active - In Repair" ? "amber" : "rose"}>
+                    <Badge variant={isResolved ? "emerald" : String(exc.status || "").toLowerCase() === "in review" ? "amber" : "rose"}>
                       {exc.status}
                     </Badge>
                     <span style={{ fontSize: "11px", color: isResolved ? "#10B981" : "var(--text-muted)", fontWeight: isResolved ? 600 : 400 }}>
@@ -614,7 +635,7 @@ export function ExceptionControlTower() {
                       textDecoration: "underline"
                     }}
                   >
-                    {activeDrawerException.workOrderNumber}
+                    {activeDrawerException.workOrderNumber}{activeDrawerException.workOrderStatus ? ` (${activeDrawerException.workOrderStatus})` : ""}
                   </button>
                 </div>
               )}
