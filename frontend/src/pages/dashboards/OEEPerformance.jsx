@@ -1,92 +1,177 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Gauge,
-  TrendingUp,
-  Activity,
-  Layers,
-  Filter,
   Download,
-  Calendar,
-  AlertCircle,
   CheckCircle2,
   Clock,
   Zap,
-  ArrowDownRight,
-  ArrowUpRight
 } from "lucide-react";
 import { Card } from "../../components/common/Card";
 import { StatCard } from "../../components/common/StatCard";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { OEEGauges } from "../../components/charts/OEEGauges";
-import { BarChart } from "../../components/charts/BarChart";
 import { AreaChart } from "../../components/charts/AreaChart";
 import { ParetoChart } from "../../components/charts/ParetoChart";
 import { useApp } from "../../context/AppContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import productionService from "../../services/productionService";
+
+function toNum(val) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function fmtStat(val) {
+  const n = toNum(val);
+  return n === null ? "—" : n.toFixed(1);
+}
+
+function fmtPctCell(val) {
+  const n = toNum(val);
+  return n === null ? "—" : `${n.toFixed(1)}%`;
+}
 
 export function OEEPerformance() {
   const { addToast, selectedPlant } = useApp();
+  const { lines = [] } = useMasterData();
   const [selectedLine, setSelectedLine] = useState("all");
   const [selectedPeriod, setSelectedPeriod] = useState("daily"); // daily, weekly, monthly
-  const [selectedShiftFilter, setSelectedShiftFilter] = useState("all");
   const [liveOeeData, setLiveOeeData] = useState(null);
 
   React.useEffect(() => {
     let isMounted = true;
     async function loadOee() {
       try {
-        const res = await productionService.getOEE(selectedPlant?.id || "PLT-01", selectedPeriod);
-        if (res?.data && isMounted) {
-          setLiveOeeData(res.data);
+        const res = await productionService.getOEE(selectedPlant?.id || "", selectedPeriod);
+        if (isMounted) {
+          setLiveOeeData(res?.data || null);
         }
       } catch (err) {
-        console.warn("Using default OEE mock data:", err.message);
+        if (isMounted) setLiveOeeData(null);
+        console.warn("Failed to load OEE data:", err.message);
       }
     }
     loadOee();
     return () => { isMounted = false; };
   }, [selectedPlant, selectedPeriod]);
 
-  const trendData =
-    selectedPeriod === "daily"
-      ? [
-          { label: "06:00", value: 84.2 },
-          { label: "07:00", value: 87.5 },
-          { label: "08:00", value: 86.4 },
-          { label: "09:00", value: 82.0 },
-          { label: "10:00", value: 89.1 },
-          { label: "11:00", value: 88.3 },
-          { label: "12:00", value: 85.9 },
-          { label: "13:00", value: 87.0 }
-        ]
-      : selectedPeriod === "weekly"
-      ? [
-          { label: "Mon", value: 83.1 },
-          { label: "Tue", value: 85.4 },
-          { label: "Wed", value: 88.0 },
-          { label: "Thu", value: 86.2 },
-          { label: "Fri", value: 87.4 },
-          { label: "Sat", value: 89.2 },
-          { label: "Sun", value: 86.4 }
-        ]
-      : [
-          { label: "Mar", value: 81.5 },
-          { label: "Apr", value: 83.2 },
-          { label: "May", value: 84.8 },
-          { label: "Jun", value: 85.5 },
-          { label: "Jul", value: 86.0 },
-          { label: "Aug", value: 86.4 }
-        ];
+  const apiLineMatrix = Array.isArray(liveOeeData?.lineMatrix) ? liveOeeData.lineMatrix : [];
 
-  const sixBigLosses = [
-    { name: "1. Unplanned Equipment Breakdown", durationMin: 185, category: "Availability Loss", impactOEE: "-4.2%", color: "#EF4444" },
-    { name: "2. Setup & SKU Changeovers", durationMin: 45, category: "Availability Loss", impactOEE: "-1.8%", color: "#F59E0B" },
-    { name: "3. Idling & Micro-Stops (< 5 min)", durationMin: 28, category: "Performance Loss", impactOEE: "-1.2%", color: "#38BDF8" },
-    { name: "4. Reduced Speed Operation (580 vs 600 BPM)", durationMin: 18, category: "Performance Loss", impactOEE: "-0.8%", color: "#38BDF8" },
-    { name: "5. In-Process Scrap & Rejects (210 btls)", durationMin: 14, category: "Quality Loss", impactOEE: "-0.6%", color: "#10B981" },
-    { name: "6. Startup Yield Stabilization", durationMin: 8, category: "Quality Loss", impactOEE: "-0.3%", color: "#10B981" }
-  ];
+  // Combine tenant master lines with API lineMatrix rows
+  const combinedLineRows = useMemo(() => {
+    const byId = new Map();
+    const byName = new Map();
+    const rows = [];
+
+    lines.forEach((l) => {
+      const id = l.id || l.lineId || "";
+      const name = l.name || l.lineCode || String(id || "Unnamed Line");
+      const entry = {
+        key: String(id || name),
+        lineId: id,
+        lineName: name,
+        department: l.department || l.area || "—",
+        status: l.status || "—",
+        availability: null,
+        performance: null,
+        quality: null,
+        oee: null,
+        produced: null,
+        scrap: null,
+      };
+      rows.push(entry);
+      if (id) byId.set(String(id), entry);
+      byName.set(String(name).trim().toLowerCase(), entry);
+    });
+
+    apiLineMatrix.forEach((m) => {
+      const match =
+        (m.lineId && byId.get(String(m.lineId))) ||
+        (m.lineName && byName.get(String(m.lineName).trim().toLowerCase()));
+      if (match) {
+        match.availability = toNum(m.availability);
+        match.performance = toNum(m.performance);
+        match.quality = toNum(m.quality);
+        match.oee = toNum(m.oee);
+        match.produced = toNum(m.produced);
+        match.scrap = toNum(m.scrap);
+      } else {
+        rows.push({
+          key: String(m.lineId || m.lineName || rows.length),
+          lineId: m.lineId || "",
+          lineName: m.lineName || "Unnamed Line",
+          department: "—",
+          status: "—",
+          availability: toNum(m.availability),
+          performance: toNum(m.performance),
+          quality: toNum(m.quality),
+          oee: toNum(m.oee),
+          produced: toNum(m.produced),
+          scrap: toNum(m.scrap),
+        });
+      }
+    });
+
+    return rows;
+  }, [lines, apiLineMatrix]);
+
+  const activeLineRow =
+    selectedLine === "all"
+      ? null
+      : combinedLineRows.find(
+          (r) => String(r.lineId) === String(selectedLine) || String(r.lineName) === String(selectedLine)
+        ) || null;
+
+  const displayMetrics = activeLineRow
+    ? {
+        oee: activeLineRow.oee,
+        availability: activeLineRow.availability,
+        performance: activeLineRow.performance,
+        quality: activeLineRow.quality,
+      }
+    : {
+        oee: toNum(liveOeeData?.overallOEE),
+        availability: toNum(liveOeeData?.availability),
+        performance: toNum(liveOeeData?.performance),
+        quality: toNum(liveOeeData?.qualityRate),
+      };
+
+  const hasAnyOeeMetric =
+    displayMetrics.oee !== null ||
+    displayMetrics.availability !== null ||
+    displayMetrics.performance !== null ||
+    displayMetrics.quality !== null;
+
+  const lossRows = Array.isArray(liveOeeData?.sixBigLosses) ? liveOeeData.sixBigLosses : [];
+  const totalLossMinutes = Number(
+    lossRows.reduce((sum, l) => sum + (toNum(l.minutes) || 0), 0).toFixed(1)
+  );
+
+  const paretoItems = useMemo(() => {
+    const total = lossRows.reduce((sum, l) => sum + (toNum(l.minutes) || 0), 0);
+    let cumulative = 0;
+    return lossRows.map((l) => {
+      const mins = toNum(l.minutes) || 0;
+      cumulative += mins;
+      return {
+        label: l.reason || "Unclassified",
+        count: mins,
+        percentage: total > 0 ? Number(((cumulative / total) * 100).toFixed(1)) : 0,
+      };
+    });
+  }, [lossRows]);
+
+  const trendData = useMemo(() => {
+    const raw = Array.isArray(liveOeeData?.hourlyTrend) ? liveOeeData.hourlyTrend : [];
+    return raw.map((h) => ({
+      label: h.hour || "",
+      value: toNum(h.good) || 0,
+    }));
+  }, [liveOeeData]);
+
+  const totalGoodUnits = trendData.reduce((sum, d) => sum + d.value, 0);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
@@ -100,7 +185,7 @@ export function OEEPerformance() {
             <Badge variant="cyan">TPM Standard</Badge>
           </div>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-            Overall Equipment Effectiveness breakdown, Six Big Losses waterfall, and rate attainment.
+            Overall Equipment Effectiveness breakdown, recorded downtime losses, and rate attainment.
           </p>
         </div>
 
@@ -108,23 +193,29 @@ export function OEEPerformance() {
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
           <select
             className="form-select"
+            aria-label="Filter OEE by production line"
             style={{ width: "auto", height: "36px", fontSize: "12px" }}
             value={selectedLine}
             onChange={(e) => {
               setSelectedLine(e.target.value);
-              addToast(`Filtered OEE by line: ${e.target.value}`);
+              const label = e.target.selectedOptions?.[0]?.text || e.target.value;
+              addToast(`Filtered OEE by line: ${label}`);
             }}
           >
             <option value="all">All Manufacturing Lines</option>
-            <option value="line-1">Line 1 (Processing Line)</option>
-            <option value="line-2">Line 2 (Formulation & Blending)</option>
-            <option value="line-3">Line 3 (Packaging Line)</option>
+            {combinedLineRows.map((row) => (
+              <option key={row.key} value={row.lineId || row.lineName}>
+                {row.lineName}
+              </option>
+            ))}
           </select>
 
           <div style={{ display: "flex", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)", padding: "2px" }}>
             {["daily", "weekly", "monthly"].map((p) => (
               <button
                 key={p}
+                type="button"
+                aria-pressed={selectedPeriod === p}
                 onClick={() => setSelectedPeriod(p)}
                 style={{
                   padding: "5px 12px",
@@ -158,33 +249,49 @@ export function OEEPerformance() {
       <div className="grid-4">
         <StatCard
           title="Overall OEE"
-          value="86.4"
-          unit="%"
-          trend={{ value: "+2.1%", isPositive: true, text: "vs 85% benchmark" }}
+          value={fmtStat(displayMetrics.oee)}
+          unit={displayMetrics.oee !== null ? "%" : ""}
+          trend={
+            displayMetrics.oee !== null
+              ? { value: displayMetrics.oee >= 85 ? "World Class" : "Below 85%", isPositive: displayMetrics.oee >= 85, text: "vs 85% benchmark" }
+              : { value: "No data", isPositive: true, text: "recorded yet" }
+          }
           icon={Gauge}
           colorVariant="cyan"
         />
         <StatCard
           title="Availability (A)"
-          value="91.2"
-          unit="%"
-          trend={{ value: "-1.8%", isPositive: false, text: "downtime impact" }}
+          value={fmtStat(displayMetrics.availability)}
+          unit={displayMetrics.availability !== null ? "%" : ""}
+          trend={
+            displayMetrics.availability !== null
+              ? { value: `${liveOeeData?.downtimeMinutes ?? 0}m down`, isPositive: (liveOeeData?.downtimeMinutes ?? 0) === 0, text: "in period" }
+              : { value: "No data", isPositive: true, text: "recorded yet" }
+          }
           icon={Clock}
           colorVariant="amber"
         />
         <StatCard
           title="Performance (P)"
-          value="96.6"
-          unit="%"
-          trend={{ value: "+0.6%", isPositive: true, text: "580/600 BPM run rate" }}
+          value={fmtStat(displayMetrics.performance)}
+          unit={displayMetrics.performance !== null ? "%" : ""}
+          trend={
+            displayMetrics.performance !== null
+              ? { value: `${liveOeeData?.runMinutes ?? 0}m run`, isPositive: displayMetrics.performance >= 85, text: "in period" }
+              : { value: "No data", isPositive: true, text: "recorded yet" }
+          }
           icon={Zap}
           colorVariant="blue"
         />
         <StatCard
           title="Quality Rate (Q)"
-          value="98.1"
-          unit="%"
-          trend={{ value: "+0.4%", isPositive: true, text: "first pass yield" }}
+          value={fmtStat(displayMetrics.quality)}
+          unit={displayMetrics.quality !== null ? "%" : ""}
+          trend={
+            displayMetrics.quality !== null
+              ? { value: "First pass", isPositive: displayMetrics.quality >= 95, text: "recorded yield" }
+              : { value: "No data", isPositive: true, text: "recorded yet" }
+          }
           icon={CheckCircle2}
           colorVariant="emerald"
         />
@@ -193,7 +300,7 @@ export function OEEPerformance() {
       {/* Gauges & Historical Trend Area Chart */}
       <div className="grid-2">
         <Card>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
             <div>
               <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
                 OEE Component Deconstruction
@@ -202,172 +309,191 @@ export function OEEPerformance() {
                 Formula: OEE = Availability × Performance × Quality
               </p>
             </div>
-            <Badge variant="emerald">World Class Tier</Badge>
+            <Badge variant={displayMetrics.oee === null ? "slate" : displayMetrics.oee >= 85 ? "emerald" : "amber"}>
+              {displayMetrics.oee === null ? "No Data" : displayMetrics.oee >= 85 ? "World Class Tier" : "Below Target"}
+            </Badge>
           </div>
 
-          <OEEGauges oee={86.4} availability={91.2} performance={96.6} quality={98.1} />
+          {hasAnyOeeMetric ? (
+            <OEEGauges
+              oee={displayMetrics.oee}
+              availability={displayMetrics.availability}
+              performance={displayMetrics.performance}
+              quality={displayMetrics.quality}
+            />
+          ) : (
+            <div role="img" aria-label="OEE chart, no data recorded yet" style={{ padding: "36px 16px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              <div>No OEE data recorded yet</div>
+              {liveOeeData?.note && (
+                <div style={{ fontSize: "12px", marginTop: "6px" }}>{liveOeeData.note}</div>
+              )}
+            </div>
+          )}
         </Card>
 
         <Card>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
             <div>
               <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
-                {selectedPeriod === "daily" ? "Hourly OEE Progression" : selectedPeriod === "weekly" ? "7-Day Weekly OEE Trend" : "6-Month Historical OEE"}
+                Hourly Good Output Trend
               </h3>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                Continuously calculated from edge SCADA telemetry
+                Recorded from shift production logs
               </p>
             </div>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: "#38BDF8", fontWeight: 700 }}>
-              Mean: 86.4%
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: "13px", color: trendData.length > 0 ? "#38BDF8" : "var(--text-muted)", fontWeight: 700 }}>
+              {trendData.length > 0 ? `Total: ${totalGoodUnits.toLocaleString()} units` : "—"}
             </span>
           </div>
 
-          <AreaChart data={trendData} height={200} color="#38BDF8" unit="%" />
+          {trendData.length >= 2 ? (
+            <AreaChart data={trendData} height={200} color="#38BDF8" unit=" units" />
+          ) : (
+            <div role="img" aria-label="Hourly good output trend chart, no data recorded yet" style={{ height: "200px", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              No OEE data recorded yet
+            </div>
+          )}
         </Card>
       </div>
 
-      {/* Six Big Losses Breakdown & Loss Waterfall */}
+      {/* Recorded Downtime Losses & Pareto */}
       <div className="grid-2">
-        {/* Six Big Losses Table */}
         <Card>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
             <div>
               <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
-                TPM Six Big Losses Analysis
+                Recorded Downtime Losses
               </h3>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                Detailed impact on scheduled shift availability and output
+                Downtime duration grouped by recorded reason
               </p>
             </div>
-            <Badge variant="rose">Total Loss: 298 mins</Badge>
+            <Badge variant={totalLossMinutes > 0 ? "rose" : "slate"}>Total Loss: {totalLossMinutes} mins</Badge>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-            {sixBigLosses.map((loss, i) => (
-              <div
-                key={i}
-                style={{
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  backgroundColor: "var(--bg-card-subtle)",
-                  border: "1px solid var(--border-subtle)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between"
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>
-                    {loss.name}
+          {lossRows.length === 0 ? (
+            <div style={{ padding: "36px 16px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              No OEE data recorded yet
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              {lossRows.map((loss, i) => (
+                <div
+                  key={i}
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: "8px",
+                    backgroundColor: "var(--bg-card-subtle)",
+                    border: "1px solid var(--border-subtle)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between"
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>
+                      {loss.reason || "Unclassified"}
+                    </div>
+                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
+                      {loss.events ?? 0} event{(loss.events ?? 0) === 1 ? "" : "s"}
+                    </div>
                   </div>
-                  <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
-                    {loss.category}
-                  </div>
-                </div>
 
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ fontFamily: "var(--font-mono)", fontSize: "13px", fontWeight: 700, color: loss.color }}>
-                    {loss.durationMin} mins
-                  </div>
-                  <div style={{ fontSize: "11px", color: "#F87171", fontWeight: 600 }}>
-                    {loss.impactOEE} OEE
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontFamily: "var(--font-mono)", fontSize: "13px", fontWeight: 700, color: "#EF4444" }}>
+                      {toNum(loss.minutes) ?? 0} mins
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
 
         {/* Pareto Downtime Breakdown */}
         <Card>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
             <div>
               <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
                 Loss Pareto 80/20 Distribution
               </h3>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                Root cause loss categories ranked by frequency and downtime duration
+                Root cause loss categories ranked by recorded downtime minutes
               </p>
             </div>
             <Badge variant="amber">Pareto Priority</Badge>
           </div>
 
-          <ParetoChart
-            items={[
-              { label: "Bearing & Spindle", count: 185, percentage: 62.0 },
-              { label: "CIP Changeover", count: 45, percentage: 77.1 },
-              { label: "Micro-Stops", count: 28, percentage: 86.5 },
-              { label: "Speed Derating", count: 18, percentage: 92.6 },
-              { label: "Quality Scraps", count: 14, percentage: 97.3 },
-              { label: "Startup Tuning", count: 8, percentage: 100.0 }
-            ]}
-            height={200}
-          />
+          <ParetoChart items={paretoItems} height={200} />
         </Card>
       </div>
 
       {/* Line-by-Line OEE Comparison Grid */}
       <Card>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
           <div>
             <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
               Plant Line Performance Matrix
             </h3>
             <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              Cross-line benchmarking across Packaging and Processing departments
+              Cross-line performance from recorded production orders and output logs
             </p>
           </div>
         </div>
 
-        <div className="data-table-container">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Production Line</th>
-                <th>Department</th>
-                <th>Current Status</th>
-                <th>Availability (A)</th>
-                <th>Performance (P)</th>
-                <th>Quality (Q)</th>
-                <th>Overall OEE</th>
-                <th>Target vs Actual</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 1 (Processing Line)</td>
-                <td>Packaging</td>
-                <td><Badge variant="emerald" dot>Running</Badge></td>
-                <td>91.2%</td>
-                <td>96.6%</td>
-                <td>98.1%</td>
-                <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#38BDF8" }}>86.4%</td>
-                <td><span style={{ color: "#34D399", fontWeight: 600 }}>+1.4% vs Plan</span></td>
-              </tr>
-              <tr>
-                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 2 (Formulation & Blending)</td>
-                <td>Processing</td>
-                <td><Badge variant="rose" dot>Breakdown Paused</Badge></td>
-                <td>48.0%</td>
-                <td>89.0%</td>
-                <td>98.2%</td>
-                <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#EF4444" }}>42.0%</td>
-                <td><span style={{ color: "#F87171", fontWeight: 600 }}>-43.0% vs Plan</span></td>
-              </tr>
-              <tr>
-                <td style={{ fontWeight: 700, color: "#FFFFFF" }}>Line 3 (Packaging Line)</td>
-                <td>Packaging</td>
-                <td><Badge variant="slate">Batch Completed</Badge></td>
-                <td>94.5%</td>
-                <td>98.0%</td>
-                <td>99.1%</td>
-                <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#10B981" }}>91.8%</td>
-                <td><span style={{ color: "#34D399", fontWeight: 600 }}>+6.8% vs Plan</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {combinedLineRows.length === 0 ? (
+          <div style={{ padding: "36px 16px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+            No OEE data recorded yet
+          </div>
+        ) : (
+          <div className="data-table-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Production Line</th>
+                  <th>Department</th>
+                  <th>Status</th>
+                  <th>Availability (A)</th>
+                  <th>Performance (P)</th>
+                  <th>Quality (Q)</th>
+                  <th>Overall OEE</th>
+                  <th>Recorded Output</th>
+                </tr>
+              </thead>
+              <tbody>
+                {combinedLineRows.map((row) => (
+                  <tr key={row.key}>
+                    <td style={{ fontWeight: 700, color: "var(--text-primary)" }}>{row.lineName}</td>
+                    <td>{row.department}</td>
+                    <td>
+                      {row.status && row.status !== "—" ? (
+                        <Badge variant="slate">{row.status}</Badge>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td>{fmtPctCell(row.availability)}</td>
+                    <td>{fmtPctCell(row.performance)}</td>
+                    <td>{fmtPctCell(row.quality)}</td>
+                    <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: row.oee === null ? "var(--text-muted)" : row.oee >= 85 ? "#10B981" : "#38BDF8" }}>
+                      {fmtPctCell(row.oee)}
+                    </td>
+                    <td>
+                      {row.produced !== null
+                        ? `${row.produced.toLocaleString()} good / ${(row.scrap ?? 0).toLocaleString()} scrap`
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!liveOeeData && (
+              <div style={{ padding: "12px 16px", textAlign: "center", color: "var(--text-muted)", fontSize: "12px" }}>
+                No OEE data recorded yet
+              </div>
+            )}
+          </div>
+        )}
       </Card>
     </div>
   );

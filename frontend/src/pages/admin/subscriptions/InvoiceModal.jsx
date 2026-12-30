@@ -2,6 +2,7 @@ import React from "react";
 import { Modal } from "../../../components/common/Modal";
 import { Button } from "../../../components/common/Button";
 import { FileText, Download, CheckCircle, AlertCircle } from "lucide-react";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function InvoiceModal({ isOpen, onClose, invoice = null, onDownload, onMarkPaid }) {
   if (!invoice) return null;
@@ -60,6 +61,13 @@ export function InvoiceModal({ isOpen, onClose, invoice = null, onDownload, onMa
             <div>
               <div style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary)" }}>{invoice.company}</div>
               <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>Billed to Primary Admin</div>
+              <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "10px", display: "flex", flexDirection: "column", gap: "2px" }}>
+                <span style={{ fontWeight: 700, color: "var(--text-secondary)" }}>Issued by: {CLIENT_BRANDING.companyName}</span>
+                {CLIENT_BRANDING.companyAddress ? <span>{CLIENT_BRANDING.companyAddress}</span> : null}
+                {CLIENT_BRANDING.supportEmail ? <span>{CLIENT_BRANDING.supportEmail}</span> : null}
+                {CLIENT_BRANDING.supportPhone ? <span>{CLIENT_BRANDING.supportPhone}</span> : null}
+                {CLIENT_BRANDING.websiteUrl ? <span>{CLIENT_BRANDING.websiteUrl}</span> : null}
+              </div>
             </div>
             <div style={{ textAlign: "right" }}>
               <div style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Invoice Date</div>

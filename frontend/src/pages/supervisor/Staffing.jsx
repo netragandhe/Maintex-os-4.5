@@ -97,7 +97,7 @@ export function Staffing() {
     shiftTiming: "",
     date: new Date().toISOString().substring(0, 10),
     line: "",
-    supervisor: "Operations Supervisor",
+    supervisor: "Supervisor",
     plannedHeadcount: 1,
     actualHeadcount: 1,
     shiftStatus: "Scheduled"

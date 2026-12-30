@@ -21,8 +21,10 @@ export function BarChart({
   const hasAnyTarget = data.some((d) => d.target !== undefined && d.target !== null);
   const maxVal = Math.max(...data.map((d) => Math.max(d.actual ?? d.value ?? 0, d.target || 0))) * 1.15 || 100;
 
+  const ariaSummary = `Bar chart with ${data.length} ${data.length === 1 ? "item" : "items"} in ${resolvedUnit}`;
+
   return (
-    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "10px" }}>
+    <div role="img" aria-label={ariaSummary} style={{ width: "100%", display: "flex", flexDirection: "column", gap: "10px" }}>
       <div style={{ display: "flex", alignItems: "flex-end", height: `${height}px`, gap: "12px", paddingBottom: "24px", position: "relative", borderBottom: "1px solid var(--border-subtle)" }}>
         {/* Background grid lines */}
         <div style={{ position: "absolute", inset: "0 0 24px 0", display: "flex", flexDirection: "column", justifyContent: "space-between", pointerEvents: "none", opacity: 0.25 }}>

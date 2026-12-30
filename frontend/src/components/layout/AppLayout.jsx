@@ -63,6 +63,9 @@ export function AppLayout() {
 
   return (
     <div className="app-shell-root">
+      <a href="#main-content" className="skip-to-main">
+        Skip to main content
+      </a>
       {/* Global Header - Full Width */}
       <ErrorBoundary>
         <Header />
@@ -82,7 +85,7 @@ export function AppLayout() {
           </ErrorBoundary>
 
           {/* Dynamic Page Content wrapper */}
-          <main className="page-content-wrapper" style={{ flex: 1, minWidth: 0, width: "100%", height: "100%", overflowY: "auto", overflowX: "hidden" }}>
+          <main id="main-content" tabIndex={-1} className="page-content-wrapper" style={{ flex: 1, minWidth: 0, width: "100%", height: "100%", overflowY: "auto", overflowX: "hidden" }}>
             <ErrorBoundary>
               <PageTabs />
               <Outlet />
@@ -98,6 +101,9 @@ export function AppLayout() {
 
       {/* Toast Notification Stack */}
       <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="false"
         style={{
           position: "fixed",
           bottom: "max(16px, env(safe-area-inset-bottom))",
@@ -118,6 +124,8 @@ export function AppLayout() {
           return (
             <div
               key={t.id}
+              role={isError ? "alert" : "status"}
+              aria-live={isError ? "assertive" : "polite"}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -133,9 +141,11 @@ export function AppLayout() {
                 animation: "slideInRight 0.2s ease-out"
               }}
             >
-              {isError ? <AlertOctagon size={16} color={iconColor} style={{ flexShrink: 0 }} /> : isWarn ? <AlertTriangle size={16} color={iconColor} style={{ flexShrink: 0 }} /> : <CheckCircle2 size={16} color={iconColor} style={{ flexShrink: 0 }} />}
+              {isError ? <AlertOctagon size={16} color={iconColor} aria-hidden="true" style={{ flexShrink: 0 }} /> : isWarn ? <AlertTriangle size={16} color={iconColor} aria-hidden="true" style={{ flexShrink: 0 }} /> : <CheckCircle2 size={16} color={iconColor} aria-hidden="true" style={{ flexShrink: 0 }} />}
               <span style={{ flex: 1 }}>{t.message}</span>
               <button
+                type="button"
+                aria-label="Close notification"
                 onClick={() => removeToast(t.id)}
                 style={{
                   background: "transparent",
@@ -145,7 +155,7 @@ export function AppLayout() {
                   padding: "2px"
                 }}
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
           );

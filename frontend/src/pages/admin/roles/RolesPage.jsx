@@ -24,7 +24,7 @@ import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 import { useNavigate, useLocation } from "react-router-dom";
 import { adminService } from "../../../services/adminService";
-import { isAdminRole } from "../../../utils/roleNormalizer";
+import { isAdminRole, normalizeRoleDisplayName, normalizeRoleDescription } from "../../../utils/roleNormalizer";
 import {
   getQuickCreateTargetContext,
   completeQuickCreateAndReturn,
@@ -81,8 +81,8 @@ export function RolesPage() {
   const handleStartEdit = (r) => {
     setEditingRole(r);
     setEditFormData({
-      name: r.name || "",
-      description: r.description || "",
+      name: normalizeRoleDisplayName(r.code, r.name) || "",
+      description: normalizeRoleDescription(r.code, r.description) || "",
     });
   };
 
@@ -153,9 +153,15 @@ export function RolesPage() {
 
 
   const displayRoles = React.useMemo(() => {
-    return (roles || []).filter(
-      (r) => r.code !== "master_admin" && r.name !== "Master Admin"
-    );
+    return (roles || [])
+      .filter(
+        (r) => r.code !== "master_admin" && normalizeRoleDisplayName(r.code, r.name) !== "Master Admin"
+      )
+      .map((r) => ({
+        ...r,
+        name: normalizeRoleDisplayName(r.code, r.name),
+        description: normalizeRoleDescription(r.code, r.description),
+      }));
   }, [roles]);
 
   const totalUsers = displayRoles.reduce((sum, r) => sum + (r.userCount || 0), 0);
@@ -260,6 +266,8 @@ export function RolesPage() {
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                   <button
+                    type="button"
+                    aria-label={`View role ${r.name}`}
                     onClick={() => setViewingRole(r)}
                     title="View Role Details"
                     style={{
@@ -278,9 +286,11 @@ export function RolesPage() {
                     <Eye size={13} />
                   </button>
                   <button
+                    type="button"
+                    aria-label={`Edit role ${r.name}`}
                     onClick={() => {
                       setEditingRole(r);
-                      setEditFormData({ name: r.name || "", description: r.description || "" });
+                      setEditFormData({ name: normalizeRoleDisplayName(r.code, r.name) || "", description: normalizeRoleDescription(r.code, r.description) || "" });
                     }}
                     title="Edit Role"
                     style={{
@@ -319,6 +329,8 @@ export function RolesPage() {
                     <ArrowRight size={11} />
                   </button>
                   <button
+                    type="button"
+                    aria-label={`Delete role ${r.name}`}
                     onClick={() => setDeletingRole(r)}
                     title="Delete Role"
                     style={{
@@ -346,25 +358,27 @@ export function RolesPage() {
       {/* EDIT ROLE MODAL */}
       {editingRole && (
         <div className="modal-backdrop" onClick={() => setEditingRole(null)}>
-          <div className="modal-content" style={{ maxWidth: "480px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-role-title" className="modal-content" style={{ maxWidth: "480px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Pencil size={18} color="#D97706" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <Pencil size={18} color="#D97706" aria-hidden="true" />
+                <h2 id="edit-role-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
                   Edit RBAC Role Profile
                 </h2>
               </div>
-              <button onClick={() => setEditingRole(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setEditingRole(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleEditSubmit} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
               <div>
-                <label className="form-label">Role Title *</label>
+                <label htmlFor="edit-role-name" className="form-label">Role Title *</label>
                 <input
+                  id="edit-role-name"
                   type="text"
                   required
+                  aria-required="true"
                   value={editFormData.name}
                   onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
                   className="form-input"
@@ -373,8 +387,9 @@ export function RolesPage() {
               </div>
 
               <div>
-                <label className="form-label">Role Scope / Description</label>
+                <label htmlFor="edit-role-desc" className="form-label">Role Scope / Description</label>
                 <textarea
+                  id="edit-role-desc"
                   rows={3}
                   value={editFormData.description}
                   onChange={(e) => setEditFormData({ ...editFormData, description: e.target.value })}
@@ -399,16 +414,16 @@ export function RolesPage() {
       {/* VIEW ROLE DETAILS MODAL */}
       {viewingRole && (
         <div className="modal-backdrop" onClick={() => setViewingRole(null)}>
-          <div className="modal-content" style={{ maxWidth: "480px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="view-role-title" className="modal-content" style={{ maxWidth: "480px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Eye size={18} color="#0284C7" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <Eye size={18} color="#0284C7" aria-hidden="true" />
+                <h2 id="view-role-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
                   Role Profile Details
                 </h2>
               </div>
-              <button onClick={() => setViewingRole(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setViewingRole(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -465,18 +480,18 @@ export function RolesPage() {
       {/* CONFIRM DELETE ROLE MODAL */}
       {deletingRole && (
         <div className="modal-backdrop" onClick={() => setDeletingRole(null)}>
-          <div className="modal-content" style={{ maxWidth: "420px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-role-title" className="modal-content" style={{ maxWidth: "420px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <div style={{ width: "28px", height: "28px", borderRadius: "50%", backgroundColor: "rgba(220, 38, 38, 0.12)", color: "#DC2626", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <AlertTriangle size={15} />
+                  <AlertTriangle size={15} aria-hidden="true" />
                 </div>
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <h2 id="delete-role-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
                   Confirm Delete Role
                 </h2>
               </div>
-              <button onClick={() => setDeletingRole(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setDeletingRole(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -524,19 +539,21 @@ export function RolesPage() {
             if (quickCreateCtx) cancelQuickCreateAndReturn(navigate);
           }}
         >
-          <div className="modal-content" style={{ maxWidth: "480px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="add-role-title" className="modal-content" style={{ maxWidth: "480px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
-              <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+              <h2 id="add-role-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
                 Add Role
               </h2>
               <button
+                type="button"
+                aria-label="Close"
                 onClick={() => {
                   setIsModalOpen(false);
                   if (quickCreateCtx) cancelQuickCreateAndReturn(navigate);
                 }}
                 style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}
               >
-                <X size={18} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -547,10 +564,12 @@ export function RolesPage() {
                 </div>
               )}
               <div>
-                <label className="form-label">Role *</label>
+                <label htmlFor="add-role-name" className="form-label">Role *</label>
                 <input
+                  id="add-role-name"
                   type="text"
                   required
+                  aria-required="true"
                   placeholder="e.g. Sanitation Shift Lead"
                   value={newRole.name}
                   onChange={(e) => setNewRole({ ...newRole, name: e.target.value })}
@@ -560,8 +579,9 @@ export function RolesPage() {
               </div>
 
               <div>
-                <label className="form-label">Role Scope / Description</label>
+                <label htmlFor="add-role-desc" className="form-label">Role Scope / Description</label>
                 <textarea
+                  id="add-role-desc"
                   rows={3}
                   placeholder="Define the primary operational scope for this profile..."
                   value={newRole.description}

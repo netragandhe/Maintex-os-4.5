@@ -9,6 +9,7 @@ import { Badge } from "../../../components/common/Badge";
 import { useApp } from "../../../context/AppContext";
 import { qualityService } from "../../../services/qualityService";
 import { useNavigate } from "react-router-dom";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function ApprovedReleases() {
   const { addToast } = useApp();
@@ -69,7 +70,7 @@ export function ApprovedReleases() {
 
   const handleDownloadCoa = (release) => {
     const coaContent = `=====================================================
-MAINTENX OS - CERTIFICATE OF ANALYSIS (CoA)
+${CLIENT_BRANDING.companyName.toUpperCase()} - CERTIFICATE OF ANALYSIS (CoA)
 21 CFR Part 11 Electronically Verified Release
 =====================================================
 Batch Number: ${release.batch}

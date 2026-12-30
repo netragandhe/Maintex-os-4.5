@@ -65,7 +65,7 @@ export const INITIAL_AUDIT_LOGS = [];
 
 export const INITIAL_ROLE_PERMISSIONS = {
   admin: {
-    label: "Super Admin / System Administrator",
+    label: "Company Admin",
     permissions: {
       "SKU Master": { view: true, create: true, edit: true, delete: true, approve: true },
       "Product Family": { view: true, create: true, edit: true, delete: true, approve: true },
@@ -105,7 +105,7 @@ export const INITIAL_ROLE_PERMISSIONS = {
     }
   },
   qa_manager: {
-    label: "Quality QA / QC Manager",
+    label: "Quality",
     permissions: {
       "SKU Master": { view: true, create: false, edit: false, delete: false, approve: false },
       "Product Family": { view: true, create: false, edit: false, delete: false, approve: false },
@@ -125,7 +125,7 @@ export const INITIAL_ROLE_PERMISSIONS = {
     }
   },
   maintenance: {
-    label: "Maintenance Lead / Manager",
+    label: "Maintenance",
     permissions: {
       "SKU Master": { view: true, create: false, edit: false, delete: false, approve: false },
       "Product Family": { view: true, create: false, edit: false, delete: false, approve: false },
@@ -145,7 +145,7 @@ export const INITIAL_ROLE_PERMISSIONS = {
     }
   },
   operator: {
-    label: "Line Lead / Operator",
+    label: "Operator",
     permissions: {
       "SKU Master": { view: true, create: false, edit: false, delete: false, approve: false },
       "Product Family": { view: true, create: false, edit: false, delete: false, approve: false },
@@ -1474,10 +1474,10 @@ export function MasterDataProvider({ children }) {
       id: empData.employeeId || empData.id || `EMP-00${employees.length + 1}`,
       employeeId: empData.employeeId || empData.id || `EMP-00${employees.length + 1}`,
       name: empData.name,
-      email: empData.email || `${empData.name.toLowerCase().replace(/\s+/g, ".")}@flowstate.io`,
+      email: empData.email || "",
       department: empData.department || "Production Operations",
       departmentId: empData.departmentId || "DEP-01",
-      role: empData.role || "Line Operator",
+      role: empData.role || "Operator",
       plantId: empData.plantId || activePlantId,
       plantName: plants.find((p) => p.id === (empData.plantId || activePlantId))?.name || "",
       skills: Array.isArray(empData.skills) ? empData.skills : ["Standard Operating Procedures"],
@@ -1838,7 +1838,7 @@ export function MasterDataProvider({ children }) {
       id: `USR-00${users.length + 1}`,
       name: userData.name,
       email: userData.email,
-      role: userData.role || "Line Operator",
+      role: userData.role || "Operator",
       roleKey: userData.roleKey || "operator",
       department: userData.department || "Production",
       plantId: userData.plantId || activePlantId,
@@ -1876,7 +1876,7 @@ export function MasterDataProvider({ children }) {
     const newInv = {
       id: `INV-${Math.floor(100 + Math.random() * 900)}`,
       email: inv.email,
-      role: inv.role || "Line Operator",
+      role: inv.role || "Operator",
       department: inv.department || "Production",
       invitedBy: currentUserName,
       sentDate: new Date().toISOString().substring(0, 10),

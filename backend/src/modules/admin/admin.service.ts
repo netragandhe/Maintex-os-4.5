@@ -5,7 +5,7 @@ import { users, roles, userRoles, plants, departments, productionLines, skus, te
 import { eq, sql, inArray, desc, and, or, isNull } from "drizzle-orm";
 import { ValidationError, ConflictError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
 import { requireTenantId } from "../../shared/utils/tenantContext.js";
-import { normalizeRoleDisplayName, resolveRoleCodeFromInput, isPrivilegedRole } from "../../shared/utils/roleNormalizer.js";
+import { normalizeRoleDisplayName, normalizeRoleDescription, resolveRoleCodeFromInput, isPrivilegedRole } from "../../shared/utils/roleNormalizer.js";
 import { mailAdapter } from "../../shared/services/mail.adapter.js";
 
 const isUuidString = (v: unknown): v is string =>
@@ -461,7 +461,7 @@ export class AdminService {
           const roleCode = roleObj?.code || (u.isMasterAdmin ? "master_admin" : "admin");
           const canonicalRole = u.isMasterAdmin
             ? "Master Admin"
-            : normalizeRoleDisplayName(roleCode, roleObj?.name || "System Administrator");
+            : normalizeRoleDisplayName(roleCode, roleObj?.name || "Company Admin");
 
           const resolvedPlantId = u.plantId || uRole?.plantId || null;
           const plantObj = resolvedPlantId
@@ -688,7 +688,7 @@ export class AdminService {
       name: `${updatedUser.firstName} ${updatedUser.lastName}`.trim(),
       email: updatedUser.email,
       roleId: matchedRole?.id || updatedUser.roleId || "",
-      role: matchedRole ? normalizeRoleDisplayName(matchedRole.code, matchedRole.name) : (input.role || "Line Operator"),
+      role: matchedRole ? normalizeRoleDisplayName(matchedRole.code, matchedRole.name) : (input.role ? normalizeRoleDisplayName(null, input.role) : "Operator"),
       roleCode: matchedRole?.code || "operator",
       departmentId: updatedUser.departmentId || "",
       department: updatedUser.department || "",
@@ -825,7 +825,7 @@ export class AdminService {
     return rows.map((r) => ({
       id: r.id,
       email: r.email,
-      role: r.role,
+      role: normalizeRoleDisplayName(null, r.role),
       department: r.department,
       invitedBy: r.invitedBy,
       sentDate: r.sentDate,
@@ -861,7 +861,7 @@ export class AdminService {
       id: newId,
       tenantId,
       email,
-      role: input.role || "Quality Analyst",
+      role: input.role ? normalizeRoleDisplayName(null, input.role) : "Quality",
       department: input.department || "Quality",
       invitedBy: input.invitedBy || "",
       sentDate,
@@ -873,7 +873,7 @@ export class AdminService {
           id: newId,
           tenantId,
           email,
-          role: input.role || "Quality Analyst",
+          role: input.role ? normalizeRoleDisplayName(null, input.role) : "Quality",
           department: input.department || "Quality",
           invitedBy: input.invitedBy || "",
           sentDate,
@@ -886,7 +886,7 @@ export class AdminService {
 
     await mailAdapter.sendMail({
       to: inserted.email,
-      subject: "MaintenX OS Invitation",
+      subject: "PlanForge Invitation",
       text: `You have been invited as ${inserted.role}. Accept within 48 hours: ${inviteLink}`,
       link: inviteLink,
       purpose: "USER_INVITATION",
@@ -1131,7 +1131,7 @@ export class AdminService {
     return {
       id: `ACT-${Date.now().toString().slice(-3)}`,
       dbId: newLog.id,
-      user: "Company Administrator",
+      user: "Company Admin",
       action: `${newLog.action} on ${newLog.entityType} (${newLog.entityId})`,
       category: data.category || "Security",
       ip: newLog.ipAddress || "192.168.1.10",
@@ -1223,7 +1223,7 @@ export class AdminService {
             id: r.id,
             code: r.code,
             name: normalizeRoleDisplayName(r.code, r.name),
-            description: r.description || "Custom enterprise operational scope",
+            description: normalizeRoleDescription(r.code, r.description) || "Custom enterprise operational scope",
             userCount: assignedCount,
             isSystem: r.isSystem,
             createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt || new Date().toISOString()),
@@ -2389,7 +2389,7 @@ export class AdminService {
   async getSystemConfig(tenantId?: string) {
     const saved = await this.readLayeredSettings("system_config", "systemConfig", tenantId);
     const defaultConfig = {
-      systemName: "MaintenX-OS Manufacturing Cloud",
+      systemName: "PlanForge Manufacturing Cloud",
       timezone: "",
       dateFormat: "YYYY-MM-DD",
       shiftAStart: "",
@@ -2471,8 +2471,8 @@ export class AdminService {
         auditId: `AUD-${newLog.id.substring(0, 4).toUpperCase()}`,
         id: newLog.id,
         timestamp: formatAuditDateTime(newLog.createdAt),
-        user: data.user || "System Administrator",
-        userRole: data.userRole || "System Administrator",
+        user: data.user || "Company Admin",
+        userRole: data.userRole || "Company Admin",
         entityType: newLog.entityType,
         entityId: newLog.entityId,
         action: newLog.action,

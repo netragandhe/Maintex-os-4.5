@@ -1119,6 +1119,7 @@ export function ProductionOrdersPage() {
             <Search size={15} color="var(--text-muted)" style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)" }} />
             <input
               type="text"
+              aria-label="Search production orders"
               placeholder="Search by order #, SKU, company, plant, line..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -1130,8 +1131,9 @@ export function ProductionOrdersPage() {
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             {/* Order Type Filter */}
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700 }}>Type:</span>
+              <label htmlFor="po-type-filter" style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700 }}>Type:</label>
               <select
+                id="po-type-filter"
                 className="form-select"
                 style={{ height: "36px", minWidth: "130px", fontSize: "12px", backgroundColor: "#FFFFFF" }}
                 value={orderTypeFilter}
@@ -1145,8 +1147,9 @@ export function ProductionOrdersPage() {
 
             {/* Status Filter */}
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700 }}>Status:</span>
+              <label htmlFor="po-status-filter" style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700 }}>Status:</label>
               <select
+                id="po-status-filter"
                 className="form-select"
                 style={{ height: "36px", minWidth: "130px", fontSize: "12px", backgroundColor: "#FFFFFF" }}
                 value={statusFilter}

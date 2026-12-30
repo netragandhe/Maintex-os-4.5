@@ -39,6 +39,7 @@ import qualityService from "../../services/qualityService";
 import warehouseService from "../../services/warehouseService";
 import productionService from "../../services/productionService";
 import { Modal } from "../../components/common/Modal";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function Traceability() {
   const { addToast } = useApp();
@@ -1863,7 +1864,7 @@ export function Traceability() {
             <div style={{ border: "1px solid #E8DDCF", borderRadius: "10px", padding: "16px", backgroundColor: "#F6F3EE", fontSize: "12.5px", display: "flex", flexDirection: "column", gap: "10px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid #E8DDCF", paddingBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                 <div>
-                  <strong style={{ color: "#2B1D11" }}>MaintenX OS Cloud • Plant Quality Regulatory Audit</strong>
+                  <strong style={{ color: "#2B1D11" }}>{CLIENT_BRANDING.companyName} Cloud • Plant Quality Regulatory Audit</strong>
                   <div style={{ fontSize: "11px", color: "#6B5B4E" }}>Dossier ID: DOSSIER-{currentTrace.lotNumber}-CFR</div>
                 </div>
                 <span style={{ fontSize: "11px", color: "#059669", fontWeight: 750 }}>DATABASE VALIDATED</span>
@@ -1878,7 +1879,7 @@ export function Traceability() {
               <div style={{ marginTop: "6px", padding: "8px", backgroundColor: "#FFFFFF", borderRadius: "6px", border: "1px dashed #DACBB7", fontSize: "11px" }}>
                 <div style={{ color: "#6B5B4E" }}>Digital Chain-of-Custody Signature:</div>
                 <strong style={{ fontFamily: "var(--font-mono, monospace)", color: "#2B1D11" }}>
-                  SHA256: 9f82c4...e8812b [MaintenX Enterprise Cloud Signature]
+                  SHA256: 9f82c4...e8812b [{CLIENT_BRANDING.companyName} Enterprise Cloud Signature]
                 </strong>
               </div>
             </div>

@@ -21,11 +21,15 @@ import { DataTable } from "../../components/tables/DataTable";
 import { INITIAL_PLANNING_ORDERS, MRP_ITEMS } from "../../data/mockPlanning";
 import { useApp } from "../../context/AppContext";
 import { usePlanning } from "../../context/PlanningContext";
+import { useMasterData } from "../../context/MasterDataContext";
+import { useProduction } from "../../context/ProductionContext";
 import planningService from "../../services/planningService";
 
 export function PlanningDashboard() {
   const { addToast } = useApp();
-  const { demandOrders = [] } = usePlanning();
+  const { demandOrders = [], schedules = [] } = usePlanning();
+  const { lines = [] } = useMasterData();
+  const { productionOrders = [] } = useProduction();
   const [plans, setPlans] = useState(INITIAL_PLANNING_ORDERS);
   const [mrpList, setMrpList] = useState(MRP_ITEMS);
 
@@ -48,29 +52,43 @@ export function PlanningDashboard() {
 
   const activePlans = demandOrders.length > 0 ? demandOrders.map(d => ({
     id: d.id,
-    customer: d.customer || d.customerName || "Customer",
+    customer: d.customer || d.customerName || "—",
     customerOrderNo: d.orderNumber || d.id,
-    productName: d.productName || "Finished Goods",
-    productCode: d.productCode || d.skuId,
-    demandQty: Number(d.quantity) || 10000,
-    unit: d.uom || "Units",
-    dueDate: d.requestedShipDate || d.requestedDate || "2026-09-15",
+    productName: d.productName || "—",
+    productCode: d.productCode || d.skuId || "—",
+    demandQty: Number(d.quantity) || 0,
+    unit: d.uom || "",
+    dueDate: d.requestedShipDate || d.requestedDate || "",
     priority: d.priority || "Normal",
-    assignedLine: "Line 1 - Processing",
+    assignedLine: d.assignedLine || d.line || "—",
+    capacityUtilization: d.capacityUtilization ?? null,
     status: d.status || "Planned"
   })) : plans;
 
-  const totalDemandUnits = activePlans.reduce((sum, p) => sum + p.demandQty, 0);
-  const shortageCount = mrpList.filter((m) => m.status.includes("Shortage") || m.status.includes("PO Required")).length;
+  const linkedApsIds = new Set(productionOrders.map((o) => o.apsScheduleId).filter(Boolean));
+  const scheduledOrders = [
+    ...productionOrders,
+    ...schedules.filter((s) => !linkedApsIds.has(s.id)),
+  ];
+
+  const totalDemandUnits = activePlans.reduce((sum, p) => sum + Number(p.demandQty || 0), 0);
+  const shortageCount = mrpList.filter((m) => String(m.status || "").includes("Shortage") || String(m.status || "").includes("PO Required")).length;
 
   const handlePublishSchedule = async () => {
+    const firstOrder = demandOrders[0] || productionOrders[0];
+    const firstLineId = firstOrder?.lineId || lines[0]?.id;
+    const firstSkuId = firstOrder?.skuId;
+    if (!firstLineId || !firstSkuId) {
+      addToast("Please ensure at least one production line and order exist before publishing a schedule.", "error");
+      return;
+    }
     try {
       await planningService.createApsSchedule({
-        lineId: "LIN-01",
-        skuId: "SKU-001",
+        lineId: firstLineId,
+        skuId: firstSkuId,
         startTime: new Date().toISOString(),
         endTime: new Date(Date.now() + 8 * 3600000).toISOString(),
-        quantity: 10000,
+        quantity: Number(firstOrder?.quantity || firstOrder?.targetQuantity || 0),
         changeoverMinutes: 30,
         cipRequired: false,
       });
@@ -116,16 +134,16 @@ export function PlanningDashboard() {
     },
     {
       header: "Target Line",
-      accessor: "line",
-      render: (val) => <span style={{ fontSize: "12px", color: "var(--text-primary)" }}>{val}</span>
+      accessor: "assignedLine",
+      render: (val) => <span style={{ fontSize: "12px", color: "var(--text-primary)" }}>{val || "—"}</span>
     },
     {
       header: "Capacity Load",
       accessor: "capacityUtilization",
       render: (val) => (
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: val > 90 ? "#F59E0B" : "#10B981" }}>
-            {val}%
+          <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: val == null ? "var(--text-muted)" : val > 90 ? "#F59E0B" : "#10B981" }}>
+            {val != null ? `${val}%` : "—"}
           </span>
         </div>
       )
@@ -222,15 +240,15 @@ export function PlanningDashboard() {
           title="Scheduled Customer Demand"
           value={totalDemandUnits.toLocaleString()}
           unit="units"
-          trend={{ value: "3 Retail Accounts", isPositive: true, text: "orders confirmed" }}
+          trend={{ value: `${activePlans.length} order${activePlans.length === 1 ? "" : "s"}`, isPositive: true, text: "in plan" }}
           icon={TrendingUp}
           colorVariant="blue"
         />
         <StatCard
           title="Mean Capacity Utilization"
-          value="88.2%"
-          unit="load"
-          trend={{ value: "Optimal Takt", isPositive: true, text: "balanced lines" }}
+          value="—"
+          unit=""
+          trend={{ value: "No capacity data", isPositive: true, text: "from APS" }}
           icon={Layers}
           colorVariant="cyan"
         />
@@ -238,15 +256,15 @@ export function PlanningDashboard() {
           title="Material Shortages (MRP)"
           value={shortageCount.toString()}
           unit="items"
-          trend={{ value: "Ginger Extract", isPositive: false, text: "PO required" }}
+          trend={{ value: shortageCount > 0 ? "PO required" : "No shortages", isPositive: shortageCount === 0, text: "MRP check" }}
           icon={AlertTriangle}
           colorVariant="rose"
         />
         <StatCard
           title="Schedule Attainment SLA"
-          value="98.2%"
+          value="—"
           unit=""
-          trend={{ value: "On-Time Dispatch", isPositive: true, text: "SLA target 95%" }}
+          trend={{ value: "No SLA data", isPositive: true, text: "recorded" }}
           icon={CheckCircle2}
           colorVariant="emerald"
         />
@@ -263,10 +281,12 @@ export function PlanningDashboard() {
               Interactive 24-hour job sequences, changeover buffers, and scheduled CIP windows
             </p>
           </div>
-          <Badge variant="cyan">Current Time: 08:30 (Live)</Badge>
+          <Badge variant="cyan">
+            Current Time: {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (Live)
+          </Badge>
         </div>
 
-        <GanttTimeline />
+        <GanttTimeline lines={lines} orders={scheduledOrders} />
       </Card>
 
       {/* Customer Demand & Orders */}

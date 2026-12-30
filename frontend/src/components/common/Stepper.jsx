@@ -11,6 +11,9 @@ export function Stepper({ steps, currentStep, onStepClick }) {
         return (
           <React.Fragment key={step.id || idx}>
             <div
+              role={onStepClick ? "button" : undefined}
+              tabIndex={onStepClick ? 0 : undefined}
+              aria-current={isCurrent ? "step" : undefined}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -20,6 +23,12 @@ export function Stepper({ steps, currentStep, onStepClick }) {
                 flexShrink: 0
               }}
               onClick={() => onStepClick && onStepClick(idx)}
+              onKeyDown={(e) => {
+                if (onStepClick && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  onStepClick(idx);
+                }
+              }}
             >
               <div
                 style={{

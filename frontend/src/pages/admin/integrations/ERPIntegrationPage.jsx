@@ -29,7 +29,7 @@ export function ERPIntegrationPage() {
     syncStatus: "Synchronized (Last: 2 mins ago)",
     syncFrequency: "15 Mins",
     errorQueue: "0 Errors",
-    gatewayEndpoint: "sap-prod-gw.corp.flowstate.io:3300",
+    gatewayEndpoint: "",
     clientSystem: "PRD_100 • S4H_CORP",
     authMode: "OAuth2 mTLS Certificate"
   });
@@ -54,7 +54,7 @@ export function ERPIntegrationPage() {
         setErpInfo(statusData);
         if (statusData.syncStatus) setSyncStatus(statusData.syncStatus);
         setEditParams({
-          gatewayEndpoint: statusData.gatewayEndpoint || "sap-prod-gw.corp.flowstate.io:3300",
+          gatewayEndpoint: statusData.gatewayEndpoint || "",
           clientSystem: statusData.clientSystem || "PRD_100 • S4H_CORP",
           authMode: statusData.authMode || "OAuth2 mTLS Certificate",
           syncFrequency: statusData.syncFrequency || "15 Mins"
@@ -159,7 +159,7 @@ export function ERPIntegrationPage() {
             icon={Edit2}
             onClick={() => {
               setEditParams({
-                gatewayEndpoint: erpInfo.gatewayEndpoint || "sap-prod-gw.corp.flowstate.io:3300",
+                gatewayEndpoint: erpInfo.gatewayEndpoint || "",
                 clientSystem: erpInfo.clientSystem || "PRD_100 • S4H_CORP",
                 authMode: erpInfo.authMode || "OAuth2 mTLS Certificate",
                 syncFrequency: erpInfo.syncFrequency || "15 Mins"
@@ -175,7 +175,7 @@ export function ERPIntegrationPage() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: "16px", fontSize: "13px" }}>
           <div style={{ padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>
             <div style={{ color: "var(--text-muted)", fontSize: "11px" }}>RFC Gateway Endpoint</div>
-            <strong style={{ color: "var(--text-primary)" }}>{erpInfo.gatewayEndpoint || "sap-prod-gw.corp.flowstate.io:3300"}</strong>
+            <strong style={{ color: "var(--text-primary)" }}>{erpInfo.gatewayEndpoint || "Not configured"}</strong>
           </div>
 
           <div style={{ padding: "12px", backgroundColor: "var(--bg-card-subtle)", borderRadius: "8px", border: "1px solid var(--border-subtle)" }}>

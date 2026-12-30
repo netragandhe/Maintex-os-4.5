@@ -50,6 +50,7 @@ import { useRole } from "../../context/RoleContext";
 import { useApp } from "../../context/AppContext";
 import masterDataService from "../../services/masterDataService";
 import maintenanceService from "../../services/maintenanceService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function Asset360() {
   const { id } = useParams();
@@ -1358,7 +1359,7 @@ export function Asset360() {
                     <div style={{ padding: "12px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)" }}>
                       <div style={{ color: "var(--text-muted)", fontSize: "11px" }}>Enterprise</div>
                       <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
-                        MaintenX Global Manufacturing
+                        {CLIENT_BRANDING.companyName} Global Manufacturing
                       </div>
                     </div>
 
@@ -2578,13 +2579,23 @@ export function Asset360() {
             <label className="form-label">Production Line</label>
             <select
               className="form-select"
-              value={prodAssignmentForm.line}
+              value={prodAssignmentForm.line === "—" ? "" : prodAssignmentForm.line}
               onChange={(e) => setProdAssignmentForm({ ...prodAssignmentForm, line: e.target.value })}
             >
-              <option value="Line 1 (Processing Line)">Line 1 (Processing Line)</option>
-              <option value="Line 2 (Formulation & Blending)">Line 2 (Formulation &amp; Blending)</option>
-              <option value="Line 3 (Packaging Line)">Line 3 (Packaging Line)</option>
-              <option value="Plant Utilities Backbone">Plant Utilities Backbone</option>
+              <option value="">-- Select Production Line --</option>
+              {lines.map((l) => {
+                const label = l.name || l.lineCode || l.id;
+                return (
+                  <option key={l.id || label} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
+              {prodAssignmentForm.line &&
+                prodAssignmentForm.line !== "—" &&
+                !lines.some((l) => (l.name || l.lineCode || l.id) === prodAssignmentForm.line) && (
+                  <option value={prodAssignmentForm.line}>{prodAssignmentForm.line}</option>
+                )}
             </select>
           </div>
 

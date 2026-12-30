@@ -32,7 +32,7 @@ export function ProductionEntry() {
   const { addToast, user } = useApp();
   const operatorDisplayName = user?.firstName
     ? `${user.firstName} ${user.lastName || ""}`.trim()
-    : (user?.name || "Line Operator");
+    : (user?.name || "Operator");
   const [searchParams] = useSearchParams();
   const orderNumberParam = searchParams.get("orderNumber");
 

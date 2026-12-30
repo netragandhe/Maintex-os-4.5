@@ -6,6 +6,7 @@ import { Building2, Users, CreditCard, Activity, AlertCircle, Plus, ShieldCheck,
 import { useNavigate } from "react-router-dom";
 import { AddCompanyModal } from "./companies/AddCompanyModal";
 import apiClient from "../../services/apiClient";
+import { getPlanDisplayName } from "../../config/branding";
 
 export function MasterDashboard() {
   const { companies, users, activityLogs, dashboardData, loading, fetchDashboard } = useMasterAdmin();
@@ -189,7 +190,7 @@ export function MasterDashboard() {
         <Card style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "18px" }}>
           <h3 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>Platform Usage Overview</h3>
           
-          <BarChart label="Enterprise Plan Companies" value={enterpriseCount} max={totalCompanies || 1} color="#8B5CF6" />
+          <BarChart label={`${getPlanDisplayName("MaintenX OS Complete")} Companies`} value={enterpriseCount} max={totalCompanies || 1} color="#8B5CF6" />
           <BarChart label="Bundles Plan Companies" value={bundlesCount} max={totalCompanies || 1} color="#2563EB" />
           <BarChart label="Individual Modules Companies" value={individualCount} max={totalCompanies || 1} color="#10B981" />
           

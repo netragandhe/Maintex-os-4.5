@@ -22,6 +22,7 @@ import { StatCard } from "../../../components/common/StatCard";
 import { useCI } from "../../../context/CIContext";
 import { useApp } from "../../../context/AppContext";
 import ciService from "../../../services/ciService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function OccurrenceCause() {
   const navigate = useNavigate();
@@ -340,7 +341,7 @@ export function OccurrenceCause() {
         {isConfirmed && (
           <div style={{ backgroundColor: "rgba(5, 150, 105, 0.08)", border: "1px solid rgba(5, 150, 105, 0.25)", borderRadius: "8px", padding: "10px 14px", marginBottom: "12px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
             <div style={{ fontSize: "12px", color: "#065F46" }}>
-              <strong>Status: Root Cause Validated.</strong> This verified occurrence cause is locked into the 8D Dossier and active across MaintenX OS.
+              <strong>Status: Root Cause Validated.</strong> This verified occurrence cause is locked into the 8D Dossier and active across {CLIENT_BRANDING.companyName}.
             </div>
             <button
               type="button"

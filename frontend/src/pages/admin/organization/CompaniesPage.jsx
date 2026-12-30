@@ -20,6 +20,7 @@ import { StatCard } from "../../../components/common/StatCard";
 import { useMasterData } from "../../../context/MasterDataContext";
 import { useApp } from "../../../context/AppContext";
 import masterDataService from "../../../services/masterDataService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function CompaniesPage() {
   const { setCompanies: setContextCompanies, plants = [] } = useMasterData();
@@ -313,7 +314,7 @@ export function CompaniesPage() {
                   <input
                     type="text"
                     required
-                    placeholder="e.g. MaintenX Global Operations LLC"
+                    placeholder={`e.g. ${CLIENT_BRANDING.companyName} Global Operations LLC`}
                     value={newComp.name}
                     onChange={(e) => setNewComp({ ...newComp, name: e.target.value })}
                     className="form-input"

@@ -4,6 +4,7 @@ import { Card } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { useApp } from "../../context/AppContext";
 import warehouseService from "../../services/warehouseService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
@@ -33,7 +34,7 @@ export function Profile() {
           ...data.profile,
           name: data.profile.name || data.profile.email || "—",
           initials: data.profile.initials || "—",
-          role: data.profile.role || "—",
+          role: normalizeRoleDisplayName("warehouse", data.profile.role),
         });
         if (Array.isArray(data.profile.certifications)) {
           setCerts(data.profile.certifications);
@@ -72,7 +73,7 @@ export function Profile() {
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", maxWidth: "100%" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
         <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.01em", margin: 0 }}>
-          Warehouse Operator Profile
+          Warehouse Profile
         </h1>
         <button
           onClick={fetchProfile}

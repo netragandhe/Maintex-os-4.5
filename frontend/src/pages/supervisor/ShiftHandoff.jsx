@@ -200,10 +200,11 @@ export function ShiftHandoff() {
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "14px" }}>
             <div>
-              <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+              <label htmlFor="sup-handoff-stage" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
                 Stage Focus
               </label>
               <select
+                id="sup-handoff-stage"
                 value={stage}
                 onChange={(e) => setStage(e.target.value)}
                 className="input-field"
@@ -216,15 +217,17 @@ export function ShiftHandoff() {
             </div>
 
             <div>
-              <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+              <label htmlFor="sup-handoff-from" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
                 My Outgoing Shift{plantTimezone ? ` (${plantTimezone.split(/[\s(]/)[0]})` : ""}
               </label>
               <select
+                id="sup-handoff-from"
                 value={shiftFrom}
                 onChange={(e) => handleShiftFromChange(e.target.value)}
                 className="input-field"
                 style={{ width: "100%" }}
                 disabled={!shiftsLoaded || shifts.length === 0}
+                aria-required="true"
                 required
               >
                 {shifts.length === 0 ? (
@@ -240,10 +243,11 @@ export function ShiftHandoff() {
             </div>
 
             <div>
-              <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+              <label htmlFor="sup-handoff-to" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
                 Incoming Shift {isNextDayWrap && shifts.length > 0 ? "(Next Day)" : ""}
               </label>
               <select
+                id="sup-handoff-to"
                 value={shiftTo}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -255,6 +259,7 @@ export function ShiftHandoff() {
                 className="input-field"
                 style={{ width: "100%" }}
                 disabled={!shiftsLoaded || shifts.length === 0}
+                aria-required="true"
                 required
               >
                 {shifts.length === 0 ? (
@@ -275,26 +280,29 @@ export function ShiftHandoff() {
             </div>
 
             <div>
-              <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+              <label htmlFor="sup-handoff-incoming" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
                 Incoming Supervisor Name
               </label>
               <input
+                id="sup-handoff-incoming"
                 type="text"
                 value={incomingSuper}
                 onChange={(e) => setIncomingSuper(e.target.value)}
                 className="input-field"
                 style={{ width: "100%" }}
                 placeholder="Enter incoming supervisor name"
+                aria-required="true"
                 required
               />
             </div>
           </div>
 
           <div>
-            <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+            <label htmlFor="sup-handoff-notes" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
               {stage === "PROCESSING" ? "⚡ Processing Vessel & Batch Handoff Notes" : (stage === "PACKAGING" ? "📦 Packaging Line & Yield Handoff Notes" : "Unified Shift Performance Notes")}
             </label>
             <textarea
+              id="sup-handoff-notes"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="input-field"
@@ -302,6 +310,7 @@ export function ShiftHandoff() {
               placeholder={
                 "Record grinder/smokehouse status, core temperatures, sanitation clearance, and packaging line progress..."
               }
+              aria-required="true"
               required
             />
           </div>
@@ -388,14 +397,16 @@ export function ShiftHandoff() {
       >
         <form onSubmit={handleConfirmSignature} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div>
-            <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+            <label htmlFor="sup-handoff-pin" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
               Supervisor Digital PIN Verification
             </label>
             <input
+              id="sup-handoff-pin"
               type="password"
               value={supervisorPin}
               onChange={(e) => setSupervisorPin(e.target.value)}
               className="input-field"
+              aria-required="true"
               required
             />
           </div>

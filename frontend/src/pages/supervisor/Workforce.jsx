@@ -28,6 +28,7 @@ import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { dashboardService } from "../../services/dashboardService";
 import { usePlantShifts } from "../../hooks/usePlantShifts";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function Workforce() {
   const { addToast } = useApp();
@@ -1311,7 +1312,7 @@ export function Workforce() {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         title="Register New Factory Employee"
-        subtitle="MaintenX OS Workforce Directory"
+        subtitle={`${CLIENT_BRANDING.companyName} Workforce Directory`}
         maxWidth="540px"
         footer={
           <>

@@ -9,6 +9,7 @@ import { EditProfileModal } from "../../components/common/EditProfileModal";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import dashboardService from "../../services/dashboardService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
@@ -159,7 +160,7 @@ export function Profile() {
               {profileData.plant && <Badge variant="cyan">{`${profileData.plant.split("—")[0].trim()} Oversight`}</Badge>}
             </div>
             <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", display: "block" }}>
-              {profileData.title || "—"}
+              {normalizeRoleDisplayName("supervisor", profileData.title)}
             </span>
             <span style={{ fontSize: "12px", color: "var(--text-muted)", display: "block", marginTop: "2px" }}>
               Employee ID: {profileData.employeeId || "—"}

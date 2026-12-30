@@ -6,6 +6,7 @@ import { Button } from "../../../components/common/Button";
 import { ShieldCheck, Search, Filter, Plus, Edit2, Play, Pause, Trash2, Eye, Key } from "lucide-react";
 import { useApp } from "../../../context/AppContext";
 import { AdminModal } from "./AdminModal";
+import { isAdminRole, normalizeRoleDisplayName } from "../../../utils/roleNormalizer";
 
 export function CompanyAdmins() {
   const { companies, users, updateUserStatus, removeUser, addUser, editUser, resetAdminPassword, fetchCompanyAdmins, fetchUsers, fetchCompanies } = useMasterAdmin();
@@ -23,7 +24,13 @@ export function CompanyAdmins() {
     fetchCompanies?.();
   }, [fetchCompanyAdmins, fetchUsers, fetchCompanies]);
 
-  const allAdmins = users.filter(u => (u.role === "Company Admin" || u.role === "System Administrator" || u.role?.toLowerCase().includes("admin")) && u.role !== "Master Admin");
+  const allAdmins = users.filter((u) => {
+    const isMaster =
+      Boolean(u?.isMasterAdmin) ||
+      String(u?.roleCode || "").trim().toLowerCase() === "master_admin" ||
+      normalizeRoleDisplayName(u?.roleCode, u?.role) === "Master Admin";
+    return isAdminRole(u) && !isMaster;
+  });
   
   // Get available companies from registered companies or existing admins
   const availableCompanies = useMemo(() => {
@@ -83,7 +90,7 @@ export function CompanyAdmins() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h1 style={{ fontSize: "clamp(20px, 4vw, 26px)", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.3px", margin: 0 }}>
-            Company Administrators
+            Company Admins
           </h1>
         </div>
         <Button 
@@ -165,7 +172,7 @@ export function CompanyAdmins() {
                     🏢 {user.company}
                   </div>
                   <div style={{ fontSize: "10.5px", color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {user.email || `${user.name.toLowerCase().replace(" ", ".")}@example.com`}
+                    {user.email || "—"}
                   </div>
                 </div>
               </div>
@@ -209,7 +216,7 @@ export function CompanyAdmins() {
                       </div>
                       <div>
                         <div style={{ fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap" }}>{user.name}</div>
-                        <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px", whiteSpace: "nowrap" }}>{user.email || `${user.name.toLowerCase().replace(" ", ".")}@example.com`}</div>
+                        <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "2px", whiteSpace: "nowrap" }}>{user.email || "—"}</div>
                       </div>
                     </div>
                   </td>

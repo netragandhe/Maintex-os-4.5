@@ -298,6 +298,7 @@ export function BreakdownLog() {
             <Search size={15} color="var(--text-muted)" style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)" }} />
             <input
               type="text"
+              aria-label="Search breakdowns"
               placeholder=""
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -308,8 +309,9 @@ export function BreakdownLog() {
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-              <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Status:</span>
+              <label htmlFor="bdlog-status-filter" style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Status:</label>
               <select
+                id="bdlog-status-filter"
                 className="form-select"
                 style={{ height: "36px", minWidth: "130px", fontSize: "12px", backgroundColor: "#FFFFFF", borderRadius: "8px" }}
                 value={statusFilter}
@@ -391,12 +393,13 @@ export function BreakdownLog() {
                         <div style={{ fontSize: "10px", color: "var(--text-muted)" }}>{bd.startTime}</div>
                       </td>
                       <td>
-                        <div
+                        <button
+                          type="button"
                           onClick={() => navigate(`/assets/360?id=${bd.assetId}`)}
-                          style={{ fontWeight: 700, color: "#0284C7", cursor: "pointer", fontSize: "12px" }}
+                          style={{ fontWeight: 700, color: "#0284C7", cursor: "pointer", fontSize: "12px", background: "none", border: "none", padding: 0, textAlign: "left" }}
                         >
                           {bd.assetId}
-                        </div>
+                        </button>
                         <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{bd.assetName}</div>
                       </td>
                       <td>
@@ -475,23 +478,25 @@ export function BreakdownLog() {
       {/* REPORT BREAKDOWN MODAL */}
       {isReportModalOpen && (
         <div className="modal-backdrop" onClick={() => setIsReportModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: "560px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="bdlog-report-title" className="modal-content" style={{ maxWidth: "560px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <AlertOctagon size={18} color="#DC2626" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <AlertOctagon size={18} color="#DC2626" aria-hidden="true" />
+                <h2 id="bdlog-report-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
                   Report Emergency Machine Breakdown
                 </h2>
               </div>
-              <button onClick={() => setIsReportModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setIsReportModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleReportSubmit} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px", maxHeight: "80vh", overflowY: "auto" }}>
               <div>
-                <label className="form-label">Affected Machine Asset *</label>
+                <label htmlFor="bdlog-asset" className="form-label">Affected Machine Asset *</label>
                 <select
+                  id="bdlog-asset"
+                  aria-required="true"
                   className="form-select"
                   value={reportForm.assetId}
                   onChange={(e) => setReportForm({ ...reportForm, assetId: e.target.value })}
@@ -507,8 +512,9 @@ export function BreakdownLog() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Failure Category</label>
+                  <label htmlFor="bdlog-category" className="form-label">Failure Category</label>
                   <select
+                    id="bdlog-category"
                     className="form-select"
                     value={reportForm.failureCategory}
                     onChange={(e) => setReportForm({ ...reportForm, failureCategory: e.target.value })}
@@ -523,8 +529,9 @@ export function BreakdownLog() {
                 </div>
 
                 <div>
-                  <label className="form-label">Failure Code</label>
+                  <label htmlFor="bdlog-code" className="form-label">Failure Code</label>
                   <select
+                    id="bdlog-code"
                     className="form-select"
                     value={reportForm.failureCode}
                     onChange={(e) => setReportForm({ ...reportForm, failureCode: e.target.value })}
@@ -540,10 +547,12 @@ export function BreakdownLog() {
               </div>
 
               <div>
-                <label className="form-label">Observed Symptoms / Alarm *</label>
+                <label htmlFor="bdlog-symptom" className="form-label">Observed Symptoms / Alarm *</label>
                 <textarea
+                  id="bdlog-symptom"
                   rows={3}
                   required
+                  aria-required="true"
                   placeholder="e.g. Excessive vibration spike, abnormal grinding sound from gearbox, pressure drop to 2.1 bar."
                   value={reportForm.symptom}
                   onChange={(e) => setReportForm({ ...reportForm, symptom: e.target.value })}
@@ -553,8 +562,9 @@ export function BreakdownLog() {
               </div>
 
               <div>
-                <label className="form-label">Lead Technician Dispatched</label>
+                <label htmlFor="bdlog-tech" className="form-label">Lead Technician Dispatched</label>
                 <input
+                  id="bdlog-tech"
                   type="text"
                   value={reportForm.technician}
                   onChange={(e) => setReportForm({ ...reportForm, technician: e.target.value })}
@@ -579,27 +589,29 @@ export function BreakdownLog() {
       {/* RESOLVE BREAKDOWN MODAL */}
       {isResolveModalOpen && selectedBDForResolve && (
         <div className="modal-backdrop" onClick={() => setIsResolveModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: "560px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="bdlog-resolve-title" className="modal-content" style={{ maxWidth: "560px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div>
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
+                <h2 id="bdlog-resolve-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
                   Sign Off & Resolve Breakdown
                 </h2>
                 <div style={{ fontSize: "11px", color: "#0284C7", fontWeight: 700 }}>
                   Incident: {selectedBDForResolve.id} — {selectedBDForResolve.assetName}
                 </div>
               </div>
-              <button onClick={() => setIsResolveModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setIsResolveModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleResolveSubmit} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px", maxHeight: "80vh", overflowY: "auto" }}>
               <div>
-                <label className="form-label">Confirmed Root Cause *</label>
+                <label htmlFor="bdlog-root-cause" className="form-label">Confirmed Root Cause *</label>
                 <textarea
+                  id="bdlog-root-cause"
                   rows={2}
                   required
+                  aria-required="true"
                   placeholder="e.g. EPDM gasket perished under thermal CIP cycles exceeding 95°C limit."
                   value={resolveForm.rootCause}
                   onChange={(e) => setResolveForm({ ...resolveForm, rootCause: e.target.value })}
@@ -609,10 +621,12 @@ export function BreakdownLog() {
               </div>
 
               <div>
-                <label className="form-label">Corrective Repair Action Performed *</label>
+                <label htmlFor="bdlog-repair-action" className="form-label">Corrective Repair Action Performed *</label>
                 <textarea
+                  id="bdlog-repair-action"
                   rows={3}
                   required
+                  aria-required="true"
                   placeholder="e.g. Depressurized loop, replaced 6 damaged plate gaskets with Viton seal set, hydro-tested at 10 bar."
                   value={resolveForm.repairAction}
                   onChange={(e) => setResolveForm({ ...resolveForm, repairAction: e.target.value })}
@@ -623,8 +637,9 @@ export function BreakdownLog() {
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Production Units Lost</label>
+                  <label htmlFor="bdlog-units-lost" className="form-label">Production Units Lost</label>
                   <input
+                    id="bdlog-units-lost"
                     type="number"
                     value={resolveForm.productionLossUnits}
                     onChange={(e) => setResolveForm({ ...resolveForm, productionLossUnits: e.target.value })}
@@ -634,8 +649,9 @@ export function BreakdownLog() {
                 </div>
 
                 <div>
-                  <label className="form-label">Downtime Financial Cost ($ USD)</label>
+                  <label htmlFor="bdlog-cost" className="form-label">Downtime Financial Cost ($ USD)</label>
                   <input
+                    id="bdlog-cost"
                     type="number"
                     value={resolveForm.downtimeCostUSD}
                     onChange={(e) => setResolveForm({ ...resolveForm, downtimeCostUSD: e.target.value })}

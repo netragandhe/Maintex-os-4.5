@@ -135,7 +135,7 @@ export function ExecutiveDashboard() {
       : "   - Strategic Risks: None recorded";
 
     const reportContent = `=====================================================
-MAINTENX MANUFACTURING CLOUD - EXECUTIVE BOARD REPORT
+PLANFORGE MANUFACTURING CLOUD - EXECUTIVE BOARD REPORT
 Quarterly Enterprise Operations & Financial Intelligence
 =====================================================
 Report Scope: ${selectedPlantId === "ALL" ? "Enterprise (All Plants)" : "Plant ID: " + selectedPlantId}
@@ -308,6 +308,7 @@ ${riskRows}
           {loading && <Badge variant="cyan">LOADING</Badge>}
           {/* Plant Selector */}
           <select
+            aria-label="Filter by plant"
             value={selectedPlantId}
             onChange={(e) => setSelectedPlantId(e.target.value)}
             style={{
@@ -348,49 +349,48 @@ ${riskRows}
       <SectionHeading eyebrow="Decision view" title="Executive summary" description="High-level production, quality, maintenance and operational risk signals." />
       {/* Top Executive Stats Row */}
       <div className="kpi-grid-responsive" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: "12px" }}>
-        <div onClick={() => navigate("/executive/enterprise/kpis")} style={{ cursor: "pointer", transition: "transform 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.currentTarget.style.transform = "none"}>
-          <StatCard
-            title="Production target vs actual"
-            value={dashboardData?.productionAttainment || `${productionStats.achievement}%`}
-            icon={TrendingUp}
-            color="#0284C7"
-          />
-        </div>
-
-        <div onClick={() => navigate("/executive/finance/machine")} style={{ cursor: "pointer", transition: "transform 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.currentTarget.style.transform = "none"}>
-          <StatCard
-            title="Machine health (MTBF)"
-            value={dashboardData?.fleetMTBF || `${fleetMTBF}h`}
-            icon={Zap}
-            color="#D97706"
-          />
-        </div>
-
-        <div onClick={() => navigate("/executive/finance/ci-savings")} style={{ cursor: "pointer", transition: "transform 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.currentTarget.style.transform = "none"}>
-          <StatCard
-            title="Improvement performance"
-            value={dashboardData?.realizedSavingsTotal || `$${(realizedSavingsTotal / 1000).toFixed(1)}K`}
-            icon={DollarSign}
-            color="#059669"
-          />
-        </div>
-
-        <div onClick={() => navigate("/executive/finance/manufacturing")} style={{ cursor: "pointer", transition: "transform 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.currentTarget.style.transform = "none"}>
-          <StatCard
-            title="Manufacturing cost (MTD)"
-            value={dashboardData?.manufacturingCostMTD || "$0.0K"}
-            icon={DollarSign}
-            color="#0284C7"
-          />
-        </div>
-
-        <div onClick={() => navigate("/quality/events/holds")} style={{ cursor: "pointer", transition: "transform 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.currentTarget.style.transform = "none"}>
-          <StatCard title="Quality holds" value={activeQualityHolds} icon={AlertTriangle} color={activeQualityHolds > 0 ? "#DC2626" : "#059669"} />
-        </div>
-
-        <div onClick={() => navigate("/executive/finance/machine")} style={{ cursor: "pointer", transition: "transform 0.2s" }} onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"} onMouseLeave={(e) => e.currentTarget.style.transform = "none"}>
-          <StatCard title="Active maintenance issues" value={activeMaintenanceIssues} icon={Wrench} color={activeMaintenanceIssues > 0 ? "#D97706" : "#059669"} />
-        </div>
+        <StatCard
+          onClick={() => navigate("/executive/enterprise/kpis")}
+          title="Production target vs actual"
+          value={dashboardData?.productionAttainment || `${productionStats.achievement}%`}
+          icon={TrendingUp}
+          color="#0284C7"
+        />
+        <StatCard
+          onClick={() => navigate("/executive/finance/machine")}
+          title="Machine health (MTBF)"
+          value={dashboardData?.fleetMTBF || `${fleetMTBF}h`}
+          icon={Zap}
+          color="#D97706"
+        />
+        <StatCard
+          onClick={() => navigate("/executive/finance/ci-savings")}
+          title="Improvement performance"
+          value={dashboardData?.realizedSavingsTotal || `$${(realizedSavingsTotal / 1000).toFixed(1)}K`}
+          icon={DollarSign}
+          color="#059669"
+        />
+        <StatCard
+          onClick={() => navigate("/executive/finance/manufacturing")}
+          title="Manufacturing cost (MTD)"
+          value={dashboardData?.manufacturingCostMTD || "$0.0K"}
+          icon={DollarSign}
+          color="#0284C7"
+        />
+        <StatCard
+          onClick={() => navigate("/quality/events/holds")}
+          title="Quality holds"
+          value={activeQualityHolds}
+          icon={AlertTriangle}
+          color={activeQualityHolds > 0 ? "#DC2626" : "#059669"}
+        />
+        <StatCard
+          onClick={() => navigate("/executive/finance/machine")}
+          title="Active maintenance issues"
+          value={activeMaintenanceIssues}
+          icon={Wrench}
+          color={activeMaintenanceIssues > 0 ? "#D97706" : "#059669"}
+        />
       </div>
 
       {/* Needs Your Action */}
@@ -412,14 +412,15 @@ ${riskRows}
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {actions.map((a, idx) => (
-                <div
+                <button
                   key={idx}
+                  type="button"
                   onClick={() => navigate(a.path)}
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid var(--border-subtle)", cursor: "pointer", fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" , flexWrap: "wrap", gap: "10px" }}
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid var(--border-subtle)", cursor: "pointer", fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", flexWrap: "wrap", gap: "10px", fontFamily: "inherit" }}
                 >
                   <span>{a.label}</span>
                   <span style={{ fontSize: "12px", color: "#B27E33", fontWeight: 700 }}>Open →</span>
-                </div>
+                </button>
               ))}
             </div>
           );
@@ -445,9 +446,18 @@ ${riskRows}
               {(dashboardData?.plants || plantPerformance).map((plant, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => {
                     setSelectedPlantId(plant.id);
                     handleOpenPlantModal(plant);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedPlantId(plant.id);
+                      handleOpenPlantModal(plant);
+                    }
                   }}
                   style={{
                     display: "flex",
@@ -500,14 +510,19 @@ ${riskRows}
           <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               {executiveAlerts.length > 0 ? executiveAlerts.map((alert, idx) => (
-                <div key={`${alert.title}-${idx}`} onClick={() => navigate(alert.link)} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "10px 12px", borderRadius: "8px", backgroundColor: alert.bg, border: `1px solid ${alert.border}`, cursor: "pointer" }}>
-                  <alert.icon size={17} color={alert.color} />
+                <button
+                  key={`${alert.title}-${idx}`}
+                  type="button"
+                  onClick={() => navigate(alert.link)}
+                  style={{ display: "flex", alignItems: "center", gap: "12px", width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: "8px", backgroundColor: alert.bg, border: `1px solid ${alert.border}`, cursor: "pointer", fontFamily: "inherit" }}
+                >
+                  <alert.icon size={17} color={alert.color} aria-hidden="true" />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <strong style={{ display: "block", color: "var(--text-primary)", fontSize: "13px" }}>{alert.title}</strong>
                     <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>{alert.desc}</span>
                   </div>
-                  <ChevronRight size={15} color="var(--text-muted)" />
-                </div>
+                  <ChevronRight size={15} color="var(--text-muted)" aria-hidden="true" />
+                </button>
               )) : (
                 <div style={{ padding: "12px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
                   No alerts

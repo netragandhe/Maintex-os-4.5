@@ -5,6 +5,7 @@ import { Save, AlertTriangle } from "lucide-react";
 import { useApp } from "../../../context/AppContext";
 import { useMasterAdmin } from "../../../context/MasterAdminContext";
 import { masterAdminService } from "../../../services/masterAdminService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function PlatformSettings() {
   const { addToast } = useApp();
@@ -15,8 +16,8 @@ export function PlatformSettings() {
   }, [fetchSettings]);
   
   const [formData, setFormData] = useState({
-    platformName: "MaintenX-OS",
-    supportEmail: "support@maintenx.com",
+    platformName: CLIENT_BRANDING.companyName,
+    supportEmail: CLIENT_BRANDING.supportEmail,
     require2fa: true,
     enforceStrongPasswords: true,
     logAllIps: true,
@@ -34,8 +35,8 @@ export function PlatformSettings() {
         const data = await masterAdminService.getSettings();
         if (isMounted && data) {
           setFormData({
-            platformName: data.platformName || "MaintenX-OS",
-            supportEmail: data.supportEmail || "support@maintenx.com",
+            platformName: data.platformName || CLIENT_BRANDING.companyName,
+            supportEmail: data.supportEmail || CLIENT_BRANDING.supportEmail,
             require2fa: data.require2fa !== undefined ? data.require2fa : true,
             enforceStrongPasswords: data.enforceStrongPasswords !== undefined ? data.enforceStrongPasswords : true,
             logAllIps: data.logAllIps !== undefined ? data.logAllIps : true,
@@ -106,10 +107,10 @@ export function PlatformSettings() {
                 </label>
                 <input
                   type="email"
+                  placeholder="name@company.com"
                   value={formData.supportEmail}
                   onChange={(e) => setFormData({ ...formData, supportEmail: e.target.value })}
                   style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid var(--border-color)", backgroundColor: "var(--bg-body)" }}
-                  required
                 />
               </div>
             </div>

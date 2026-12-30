@@ -1,38 +1,155 @@
-import React, { useState } from "react";
-import { Badge } from "../common/Badge";
+import React, { useMemo, useState } from "react";
 
-export function GanttTimeline({
-  lines = [
-    {
-      lineName: "Line 1 (Processing Line)",
-      jobs: [
-        { id: "J1", title: "PO-904: Ground Beef Pack 500g", startHour: 6, duration: 9.5, status: "Running", color: "#0284C7" },
-        { id: "J2", title: "CIP Wash & Sanitization", startHour: 15.5, duration: 1.5, status: "Scheduled", color: "#64748B" },
-        { id: "J3", title: "PO-907: Lemon Ginger Elixir 500ml", startHour: 17, duration: 7, status: "Scheduled", color: "#10B981" }
-      ]
-    },
-    {
-      lineName: "Line 2 (Formulation & Blending)",
-      jobs: [
-        { id: "J4", title: "PO-905: Ginger-Lime Concentrate", startHour: 4, duration: 6, status: "Breakdown Paused", color: "#EF4444" },
-        { id: "J5", title: "Emergency Gasket Replacement", startHour: 10, duration: 4, status: "In Maintenance", color: "#F59E0B" },
-        { id: "J6", title: "PO-905: Resume Blend Batch", startHour: 14, duration: 8, status: "Scheduled", color: "#0284C7" }
-      ]
-    },
-    {
-      lineName: "Line 3 (Packaging Line)",
-      jobs: [
-        { id: "J7", title: "PO-906: Pork Sausage Pack 330g", startHour: 0, duration: 14, status: "Completed", color: "#10B981" },
-        { id: "J8", title: "PO-908: Ground Beef Tray Pack 330g", startHour: 14.5, duration: 9.5, status: "Scheduled", color: "#6366F1" }
-      ]
+const STATUS_COLOR_MAP = {
+  running: "#0284C7",
+  in_progress: "#0284C7",
+  processing: "#0284C7",
+  completed: "#10B981",
+  done: "#10B981",
+  released_to_warehouse: "#10B981",
+  paused: "#EF4444",
+  breakdown: "#EF4444",
+  breakdown_paused: "#EF4444",
+  on_hold: "#EF4444",
+  hold: "#EF4444",
+  maintenance: "#F59E0B",
+  in_maintenance: "#F59E0B",
+  cancelled: "#64748B",
+  canceled: "#64748B",
+};
+
+function getStatusColor(status) {
+  const key = String(status || "").trim().toLowerCase().replace(/\s+/g, "_");
+  return STATUS_COLOR_MAP[key] || "#6366F1";
+}
+
+function parseOrderWindow(order) {
+  const rawStart = order.plannedStart || order.actualStart || order.apsStartTime || order.startTime;
+  if (!rawStart) return null;
+  const startDate = new Date(rawStart);
+  if (Number.isNaN(startDate.getTime())) return null;
+
+  const rawEnd = order.plannedEnd || order.actualEnd || order.apsEndTime || order.endTime;
+  let durationHours = 1;
+  if (rawEnd) {
+    const endDate = new Date(rawEnd);
+    if (!Number.isNaN(endDate.getTime()) && endDate.getTime() > startDate.getTime()) {
+      durationHours = (endDate.getTime() - startDate.getTime()) / 3600000;
     }
-  ]
-}) {
+  }
+
+  const startHour = Math.max(0, Math.min(23.5, startDate.getHours() + startDate.getMinutes() / 60));
+  const clampedDuration = Math.max(0.5, Math.min(24 - startHour, durationHours));
+  return { startHour, duration: Number(clampedDuration.toFixed(1)) };
+}
+
+export function GanttTimeline({ lines = [], orders = [] }) {
   const [hoveredJob, setHoveredJob] = useState(null);
   const hours = Array.from({ length: 24 }, (_, i) => i);
 
+  const { rows, totalJobs, unscheduledCount } = useMemo(() => {
+    const rowMap = new Map();
+    const byLineId = new Map();
+    const byLineName = new Map();
+
+    // Pre-populate rows from provided lines (supports both master-data lines and { lineName, jobs } shape)
+    (Array.isArray(lines) ? lines : []).forEach((line, idx) => {
+      const id = line?.id || line?.lineId || `line-${idx}`;
+      const name = line?.lineName || line?.name || line?.lineCode || String(id);
+      const entry = {
+        key: String(id),
+        lineName: name,
+        jobs: Array.isArray(line?.jobs) ? [...line.jobs] : [],
+      };
+      rowMap.set(entry.key, entry);
+      if (line?.id) byLineId.set(String(line.id), entry.key);
+      if (line?.lineCode) byLineId.set(String(line.lineCode), entry.key);
+      byLineName.set(String(name).trim().toLowerCase(), entry.key);
+    });
+
+    let unscheduled = 0;
+
+    (Array.isArray(orders) ? orders : []).forEach((order, idx) => {
+      const windowInfo = parseOrderWindow(order);
+      if (!windowInfo) {
+        unscheduled += 1;
+        return;
+      }
+
+      const orderLineId = order.lineId || order.apsLineId || (typeof order.line === "object" ? order.line?.id : null);
+      const orderLineName =
+        (typeof order.line === "string" ? order.line : order.line?.name) ||
+        order.lineName ||
+        order.apsLineName ||
+        "";
+
+      let targetKey = null;
+      if (orderLineId && byLineId.has(String(orderLineId))) {
+        targetKey = byLineId.get(String(orderLineId));
+      } else if (orderLineName && byLineName.has(String(orderLineName).trim().toLowerCase())) {
+        targetKey = byLineName.get(String(orderLineName).trim().toLowerCase());
+      } else {
+        const fallbackName = orderLineName || "Unassigned Line";
+        targetKey = `extra-${fallbackName.trim().toLowerCase()}`;
+        if (!rowMap.has(targetKey)) {
+          rowMap.set(targetKey, { key: targetKey, lineName: fallbackName, jobs: [] });
+          if (orderLineId) byLineId.set(String(orderLineId), targetKey);
+          byLineName.set(fallbackName.trim().toLowerCase(), targetKey);
+        }
+      }
+
+      const labelParts = [
+        order.orderNumber || order.code || "",
+        order.productName || order.skuName || order.sku?.name || order.title || "",
+      ].filter(Boolean);
+      const status = order.status || order.apsStatus || "Scheduled";
+
+      rowMap.get(targetKey).jobs.push({
+        id: order.id || `order-${idx}`,
+        title: labelParts.length > 0 ? labelParts.join(": ") : String(order.id || `Order ${idx + 1}`),
+        startHour: windowInfo.startHour,
+        duration: windowInfo.duration,
+        status,
+        color: order.color || getStatusColor(status),
+      });
+    });
+
+    const builtRows = Array.from(rowMap.values());
+    const count = builtRows.reduce((sum, r) => sum + r.jobs.length, 0);
+    return { rows: builtRows, totalJobs: count, unscheduledCount: unscheduled };
+  }, [lines, orders]);
+
+  const now = new Date();
+  const currentHour = now.getHours() + now.getMinutes() / 60;
+
+  if (totalJobs === 0) {
+    return (
+      <div
+        role="region"
+        aria-label="Production schedule timeline, no scheduled orders"
+        style={{
+          width: "100%",
+          padding: "40px 24px",
+          textAlign: "center",
+          border: "1px solid var(--border-subtle)",
+          borderRadius: "10px",
+          backgroundColor: "var(--bg-card)",
+          color: "var(--text-muted)",
+          fontSize: "13px",
+        }}
+      >
+        <div style={{ fontWeight: 600, color: "var(--text-secondary)" }}>No scheduled orders</div>
+        {unscheduledCount > 0 && (
+          <div style={{ fontSize: "12px", marginTop: "6px" }}>
+            {unscheduledCount} order{unscheduledCount === 1 ? "" : "s"} without a planned start time.
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div style={{ width: "100%", maxWidth: "100%", overflowX: "auto", WebkitOverflowScrolling: "touch", border: "1px solid var(--border-subtle)", borderRadius: "10px", backgroundColor: "var(--bg-card)" }}>
+    <div role="region" aria-label={`Production schedule timeline with ${totalJobs} scheduled order${totalJobs === 1 ? "" : "s"} across ${rows.length} line${rows.length === 1 ? "" : "s"}`} style={{ width: "100%", maxWidth: "100%", overflowX: "auto", WebkitOverflowScrolling: "touch", border: "1px solid var(--border-subtle)", borderRadius: "10px", backgroundColor: "var(--bg-card)" }}>
       {/* Time Header */}
       <div style={{ display: "flex", minWidth: "900px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" }}>
         <div style={{ width: "220px", padding: "12px 16px", fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase", borderRight: "1px solid var(--border-subtle)" }}>
@@ -60,13 +177,13 @@ export function GanttTimeline({
 
       {/* Line Rows */}
       <div style={{ display: "flex", flexDirection: "column", minWidth: "900px" }}>
-        {lines.map((line, lIdx) => (
+        {rows.map((line, lIdx) => (
           <div
-            key={lIdx}
+            key={line.key}
             style={{
               display: "flex",
               alignItems: "center",
-              borderBottom: lIdx < lines.length - 1 ? "1px solid var(--border-subtle)" : "none",
+              borderBottom: lIdx < rows.length - 1 ? "1px solid var(--border-subtle)" : "none",
               minHeight: "68px"
             }}
           >
@@ -94,11 +211,11 @@ export function GanttTimeline({
                 ))}
               </div>
 
-              {/* Current Time Indicator (08:30) */}
+              {/* Current Time Indicator */}
               <div
                 style={{
                   position: "absolute",
-                  left: `${(8.5 / 24) * 100}%`,
+                  left: `${(currentHour / 24) * 100}%`,
                   top: "-10px",
                   bottom: "-10px",
                   width: "2px",
@@ -118,6 +235,7 @@ export function GanttTimeline({
                 return (
                   <div
                     key={job.id}
+                    title={`${job.title} • ${job.status} • ${job.duration}h`}
                     style={{
                       position: "absolute",
                       left: `${leftPercent}%`,
@@ -154,6 +272,29 @@ export function GanttTimeline({
           </div>
         ))}
       </div>
+
+      {(hoveredJob || unscheduledCount > 0) && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: "8px 16px",
+            borderTop: "1px solid var(--border-subtle)",
+            backgroundColor: "var(--bg-card-subtle)",
+            fontSize: "11px",
+            color: "var(--text-secondary)",
+            minWidth: "900px",
+          }}
+        >
+          <span>
+            {hoveredJob ? `${hoveredJob.title} — ${hoveredJob.status} (${hoveredJob.duration}h)` : ""}
+          </span>
+          {unscheduledCount > 0 && (
+            <span>{unscheduledCount} unscheduled order{unscheduledCount === 1 ? "" : "s"} (no start time)</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

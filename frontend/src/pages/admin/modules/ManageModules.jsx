@@ -4,6 +4,7 @@ import { Card } from "../../../components/common/Card";
 import { Badge } from "../../../components/common/Badge";
 import { Button } from "../../../components/common/Button";
 import { Layers, Check, X, Search, Filter } from "lucide-react";
+import { getPlanDisplayName } from "../../../config/branding";
 
 export function ManageModules() {
   const { companies, toggleCompanyModule, fetchCompanies } = useMasterAdmin();
@@ -57,7 +58,7 @@ export function ManageModules() {
               style={{ width: "100%", maxWidth: "180px", padding: "7px 10px", borderRadius: "8px", border: "1px solid var(--border-color)", backgroundColor: "var(--bg-body)", color: "var(--text-primary)", fontSize: "12px", outline: "none", cursor: "pointer" }}
             >
               <option value="All">All Plans</option>
-              <option value="MaintenX OS Complete">MaintenX OS Complete</option>
+              <option value="MaintenX OS Complete">{getPlanDisplayName("MaintenX OS Complete")}</option>
               <option value="Bundles">Bundles</option>
               <option value="Individual Modules">Individual Modules</option>
               <option value="Plant Pilot">Plant Pilot (Trial)</option>
@@ -84,7 +85,7 @@ export function ManageModules() {
               <div>
                 <div style={{ fontWeight: 700, fontSize: "13px", color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{company.name}</div>
                 <Badge variant={company.subscription === "Enterprise" ? "primary" : company.subscription === "Professional" ? "emerald" : "secondary"} style={{ marginTop: "4px", fontSize: "10px", padding: "2px 6px" }}>
-                  {company.subscription}
+                  {getPlanDisplayName(company.subscription)}
                 </Badge>
               </div>
 
@@ -129,7 +130,7 @@ export function ManageModules() {
                   <td style={{ padding: "16px 20px" }}>
                     <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>{company.name}</div>
                     <Badge variant={company.subscription === "Enterprise" ? "primary" : company.subscription === "Professional" ? "emerald" : "secondary"} style={{ marginTop: "4px" }}>
-                      {company.subscription}
+                      {getPlanDisplayName(company.subscription)}
                     </Badge>
                   </td>
                   {moduleKeys.map(mod => (

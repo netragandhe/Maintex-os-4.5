@@ -69,6 +69,7 @@ import { useApp } from "../../context/AppContext";
 import { useCMMS } from "../../context/CMMSContext";
 import { useExceptions } from "../../context/ExceptionContext";
 import { useMasterData } from "../../context/MasterDataContext";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 const iconMap = {
   LayoutDashboard,
@@ -424,8 +425,11 @@ export function Sidebar() {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    width: "100%",
     padding: "8px 14px",
     borderRadius: "10px",
+    border: "none",
+    background: "transparent",
     fontSize: "13px",
     fontWeight: active ? 700 : 600,
     color: active ? "#2B1D11" : "var(--text-secondary)",
@@ -434,7 +438,9 @@ export function Sidebar() {
     cursor: "pointer",
     userSelect: "none",
     transition: "all 0.15s ease",
-    whiteSpace: "nowrap"
+    whiteSpace: "nowrap",
+    textAlign: "left",
+    fontFamily: "inherit"
   });
 
   const renderBadge = (label) => {
@@ -497,6 +503,7 @@ export function Sidebar() {
       {mobileMenuOpen && (
         <div
           className="mobile-backdrop-overlay"
+          aria-hidden="true"
           onClick={() => setMobileMenuOpen(false)}
           style={{
             position: "fixed",
@@ -525,6 +532,7 @@ export function Sidebar() {
 
           {/* DYNAMIC NAVIGATION MENU ACCORDING TO ROLE */}
           <nav
+            aria-label="Primary navigation"
             style={{
               padding: "12px 10px",
               display: "flex",
@@ -858,7 +866,7 @@ export function Sidebar() {
                     Module Not In Plan
                   </div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", lineHeight: 1.4, marginTop: "4px" }}>
-                    The <strong>{currentRole.label}</strong> ({currentRole.module.toUpperCase()}) module is not included in your active subscription.
+                    The <strong>{normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)}</strong> ({currentRole.module.toUpperCase()}) module is not included in your active subscription.
                   </div>
                 </div>
                 <div
@@ -941,19 +949,21 @@ export function Sidebar() {
 
                         return (
                           <div key={item.group || idx}>
-                            <div
+                            <button
+                              type="button"
+                              aria-expanded={isGroupOpen}
                               onClick={() => toggleGroup(item.group)}
                               style={groupHeaderStyle(active)}
                               title={item.group}
                             >
                               <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-                                <Layers size={17} color={active ? "#B27E33" : "var(--text-secondary)"} style={{ flexShrink: 0 }} />
+                                <Layers size={17} color={active ? "#B27E33" : "var(--text-secondary)"} aria-hidden="true" style={{ flexShrink: 0 }} />
                                 {!isCollapsed && <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{item.group}</span>}
                               </div>
                               {!isCollapsed && (
-                                isGroupOpen ? <ChevronDown size={14} color="var(--text-muted)" /> : <ChevronRight size={14} color="var(--text-muted)" />
+                                isGroupOpen ? <ChevronDown size={14} color="var(--text-muted)" aria-hidden="true" /> : <ChevronRight size={14} color="var(--text-muted)" aria-hidden="true" />
                               )}
-                            </div>
+                            </button>
 
                             {!isCollapsed && isGroupOpen && (
                               <div style={{ display: "flex", flexDirection: "column", gap: "2px", marginTop: "2px" }}>
@@ -980,11 +990,16 @@ export function Sidebar() {
                       }
 
                       const IconComp = iconMap[item.icon] || LayoutDashboard;
+                      const isActiveCustom = isNavItemActive(
+                        item,
+                        location.pathname === item.path || (item.path !== "/" && location.pathname.startsWith(item.path + "/"))
+                      );
                       return (
                         <NavLink
                           key={item.path}
                           to={item.path}
                           end
+                          aria-current={isActiveCustom ? "page" : undefined}
                           style={({ isActive }) => navItemStyle({ isActive: isNavItemActive(item, isActive) })}
                           title={item.label}
                         >
@@ -1020,9 +1035,10 @@ export function Sidebar() {
           }}
         >
           {!isCollapsed ? (
-            <div
+            <button
+              type="button"
               onClick={() => navigate(currentRole?.id === "maintenance" ? "/maintenance/profile" : "/profile")}
-              style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", cursor: "pointer" }}
+              style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", cursor: "pointer", background: "transparent", border: "none", padding: 0, textAlign: "left", flex: 1, minWidth: 0, fontFamily: "inherit" }}
               title="View Profile & Credentials"
             >
               <div
@@ -1048,13 +1064,15 @@ export function Sidebar() {
                   {currentRole?.user?.name || "Authorized User"}
                 </div>
                 <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600, whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
-                  {currentRole?.label}
+                  {normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)}
                 </div>
               </div>
-            </div>
+            </button>
           ) : (
-            <div
+            <button
+              type="button"
               onClick={() => navigate(currentRole?.id === "maintenance" ? "/maintenance/profile" : "/profile")}
+              aria-label={`View profile (${currentRole?.user?.name || "User"})`}
               style={{
                 width: "34px",
                 height: "34px",
@@ -1067,17 +1085,19 @@ export function Sidebar() {
                 fontWeight: 800,
                 fontSize: "13px",
                 boxShadow: "0 2px 6px rgba(178, 126, 51, 0.25)",
-                cursor: "pointer"
+                cursor: "pointer",
+                border: "none"
               }}
-              title={`${currentRole?.label} (${currentRole?.user?.name || "User"}) - View Profile`}
+              title={`${normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)} (${currentRole?.user?.name || "User"}) - View Profile`}
             >
               {currentRole?.user?.avatar || currentRole?.label?.charAt(0) || "U"}
-            </div>
+            </button>
           )}
 
           {!sidebarCollapsed && (
             <button
               type="button"
+              aria-label="Logout"
               onClick={(e) => {
                 e.stopPropagation();
                 if (logout) logout();
@@ -1094,7 +1114,7 @@ export function Sidebar() {
               }}
               title="Logout Session"
             >
-              <LogOut size={16} />
+              <LogOut size={16} aria-hidden="true" />
             </button>
           )}
         </div>

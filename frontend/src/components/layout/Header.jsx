@@ -17,12 +17,15 @@ import {
   Clock,
   ShieldCheck,
   ShieldAlert,
-  Lock
+  Lock,
+  Building2
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { useMasterData } from "../../context/MasterDataContext";
+import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 
 // ── Notification helpers ─────────────────────────────────────────────
@@ -60,6 +63,22 @@ export function Header() {
   const navigate = useNavigate();
   const { currentRole, logout } = useRole();
   const { company } = useMasterData();
+  const siteName = (useCurrentPlantName() || "").trim();
+  const companyName = (
+    currentRole?.user?.tenant?.name ||
+    (currentRole?.user?.companyName && currentRole.user.companyName !== CLIENT_BRANDING.companyName
+      ? currentRole.user.companyName
+      : "") ||
+    (currentRole?.user?.company && currentRole.user.company !== CLIENT_BRANDING.companyName
+      ? currentRole.user.company
+      : "") ||
+    company?.name ||
+    ""
+  ).trim();
+  const companySiteLabel = companyName
+    ? (siteName ? `${companyName} - ${siteName}` : companyName)
+    : siteName;
+  const roleDisplayLabel = normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label);
 
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotificationsMenu, setShowNotificationsMenu] = useState(false);
@@ -96,8 +115,10 @@ export function Header() {
 
   const profileDropdownRef = useRef(null);
   const notificationsDropdownRef = useRef(null);
+  const profileButtonRef = useRef(null);
+  const notificationsButtonRef = useRef(null);
 
-  // Close dropdowns when clicking outside
+  // Close dropdowns when clicking outside or pressing Escape
   useEffect(() => {
     function handleClickOutside(e) {
       if (profileDropdownRef.current && !profileDropdownRef.current.contains(e.target)) {
@@ -107,9 +128,25 @@ export function Header() {
         setShowNotificationsMenu(false);
       }
     }
+    function handleKeyDown(e) {
+      if (e.key === "Escape") {
+        if (showNotificationsMenu) {
+          setShowNotificationsMenu(false);
+          notificationsButtonRef.current?.focus();
+        }
+        if (showProfileMenu) {
+          setShowProfileMenu(false);
+          profileButtonRef.current?.focus();
+        }
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showNotificationsMenu, showProfileMenu]);
 
   const handleLogout = (e) => {
     if (e) {
@@ -178,7 +215,10 @@ export function Header() {
 
         {/* Sidebar Toggle Button (3 Lines Menu Icon) */}
         <button
+          type="button"
           className="mobile-menu-toggle"
+          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={window.innerWidth <= 1024 ? mobileMenuOpen : !sidebarCollapsed}
           onClick={() => {
             if (window.innerWidth <= 1024) {
               setMobileMenuOpen(!mobileMenuOpen);
@@ -204,15 +244,17 @@ export function Header() {
           }}
           title="Toggle Sidebar Menu"
         >
-          <Menu size={18} />
+          <Menu size={18} aria-hidden="true" />
         </button>
       </div>
 
       {/* Center: Search Input Bar */}
       <div style={{ flex: 1, display: "flex", justifyContent: "center", maxWidth: "560px", minWidth: 0 }}>
-        <div
+        <button
+          type="button"
           onClick={() => setIsSearchOpen(true)}
           className="header-search-box"
+          aria-label="Global search"
           style={{
             width: "100%",
             height: "38px",
@@ -232,7 +274,7 @@ export function Header() {
         >
           <span className="header-search-text" style={{ fontSize: "13px", color: "var(--text-muted, #A09082)", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           </span>
-          <div
+          <span
             className="header-search-icon-btn"
             style={{
               width: "30px",
@@ -246,15 +288,46 @@ export function Header() {
               flexShrink: 0
             }}
           >
-            <Search size={14} />
-          </div>
-        </div>
+            <Search size={14} aria-hidden="true" />
+          </span>
+        </button>
       </div>
 
-      {/* Far Right: Active Role Badge, Notification Bell, User Avatar */}
+      {/* Far Right: Company - Site Badge, Active Role Badge, Notification Bell, User Avatar */}
       <div className="header-right-section" style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0, minWidth: 0 }}>
+        {/* Live Company & Site Name Badge */}
+        {companySiteLabel ? (
+          <div
+            className="header-site-badge"
+            style={{
+              height: "36px",
+              padding: "0 10px",
+              borderRadius: "10px",
+              backgroundColor: "#FFFFFF",
+              border: "1px solid var(--border-subtle, #EFEAE2)",
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              color: "var(--text-primary, #261603)",
+              boxShadow: "0 1px 3px rgba(70, 45, 15, 0.04)",
+              fontSize: "12px",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+              maxWidth: "clamp(100px, 26vw, 280px)",
+              minWidth: 0,
+              overflow: "hidden"
+            }}
+            title={companySiteLabel}
+          >
+            <Building2 size={14} color="#B27E33" style={{ flexShrink: 0 }} />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {companySiteLabel}
+            </span>
+          </div>
+        ) : null}
+
         {/* Read-only Active Role Badge */}
-        {currentRole?.label ? (
+        {roleDisplayLabel ? (
           <div
             className="header-role-badge"
             style={{
@@ -274,11 +347,11 @@ export function Header() {
               maxWidth: "clamp(90px, 24vw, 170px)",
               overflow: "hidden"
             }}
-            title={currentRole.label}
+            title={roleDisplayLabel}
           >
             <ShieldCheck size={15} color="#B27E33" style={{ flexShrink: 0 }} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {currentRole.label}
+              {roleDisplayLabel}
             </span>
           </div>
         ) : null}
@@ -286,6 +359,11 @@ export function Header() {
         {/* Notification Bell Dropdown */}
         <div ref={notificationsDropdownRef} style={{ position: "relative", flexShrink: 0 }}>
           <button
+            ref={notificationsButtonRef}
+            type="button"
+            aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+            aria-haspopup="menu"
+            aria-expanded={showNotificationsMenu}
             onClick={() => {
               setShowNotificationsMenu(!showNotificationsMenu);
               setShowProfileMenu(false);
@@ -336,6 +414,8 @@ export function Header() {
           {/* Notifications Popover Dropdown */}
           {showNotificationsMenu && (
             <div
+              role="menu"
+              aria-label="Notifications"
               className="notifications-dropdown-popover"
               style={{
                 position: "absolute",
@@ -374,8 +454,10 @@ export function Header() {
                       No notifications
                     </div>
                   ) : notifications.map((n) => (
-                  <div
+                  <button
                     key={n.id}
+                    type="button"
+                    role="menuitem"
                     onClick={async () => {
                       // Optimistic mark-as-read
                       setNotifications((prev) => prev.map((item) => item.id === n.id ? { ...item, unread: false } : item));
@@ -419,7 +501,9 @@ export function Header() {
                       cursor: "pointer",
                       display: "flex",
                       flexDirection: "column",
-                      gap: "2px"
+                      gap: "2px",
+                      textAlign: "left",
+                      width: "100%"
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -431,7 +515,7 @@ export function Header() {
                     <p style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary, #6B5B4E)", lineHeight: 1.3 }}>
                       {n.desc}
                     </p>
-                  </div>
+                  </button>
                 ))}
 
               </div>
@@ -466,6 +550,11 @@ export function Header() {
         {/* Profile Avatar & Dropdown */}
         <div ref={profileDropdownRef} style={{ position: "relative", flexShrink: 0 }}>
           <button
+            ref={profileButtonRef}
+            type="button"
+            aria-label={`Profile menu (${currentRole?.user?.name || "User"})`}
+            aria-haspopup="menu"
+            aria-expanded={showProfileMenu}
             onClick={() => {
               setShowProfileMenu(!showProfileMenu);
               setShowNotificationsMenu(false);
@@ -487,7 +576,7 @@ export function Header() {
               fontWeight: 900,
               fontSize: "14px"
             }}
-            title={`User Profile (${currentRole?.user?.name || "User"} - ${currentRole?.label || "Role"})`}
+            title={`User Profile (${currentRole?.user?.name || "User"} - ${roleDisplayLabel || "Role"})`}
           >
             {currentRole?.user?.avatar || currentRole?.label?.charAt(0) || "U"}
           </button>
@@ -495,6 +584,8 @@ export function Header() {
           {/* Profile Dropdown Menu */}
           {showProfileMenu && (
             <div
+              role="menu"
+              aria-label="Profile menu"
               className="profile-dropdown-popover"
               style={{
                 position: "absolute",
@@ -547,7 +638,7 @@ export function Header() {
                     {currentRole?.user?.name || "Authorized User"}
                   </div>
                   <div style={{ fontSize: "11px", color: "#B27E33", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {currentRole?.label}{currentRole?.user?.companyName && currentRole?.user?.companyName !== "MaintenX OS" ? ` · ${currentRole.user.companyName}` : ""}
+                    {roleDisplayLabel}{currentRole?.user?.companyName && currentRole?.user?.companyName !== "PlanForge" ? ` · ${currentRole.user.companyName}` : ""}
                   </div>
                 </div>
               </div>

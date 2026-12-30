@@ -1,16 +1,34 @@
+export const ROLE_LABEL_MAP = {
+  master_admin: "Master Admin",
+  admin: "Company Admin",
+  company_admin: "Company Admin",
+  system_admin: "Company Admin",
+  super_admin: "Company Admin",
+  plant_manager: "Plant Manager",
+  executive: "Executive",
+  planner: "Planner",
+  supervisor: "Supervisor",
+  line_lead: "Line Lead",
+  operator: "Operator",
+  quality: "Quality",
+  qa_manager: "Quality",
+  warehouse: "Warehouse",
+  maintenance: "Maintenance",
+  ci_engineer: "CI Engineer",
+};
+
 export const CANONICAL_ROLE_NAMES = [
-  "System Administrator",
-  "Company Administrator",
+  "Company Admin",
   "Plant Manager",
-  "Planner / Scheduler",
-  "Warehouse / Receiver",
-  "Maintenance",
-  "Operations Supervisor",
-  "Line Lead",
-  "Line Operator",
-  "Quality / QA",
-  "CI / Engineering",
   "Executive",
+  "Planner",
+  "Supervisor",
+  "Line Lead",
+  "Operator",
+  "Quality",
+  "Warehouse",
+  "Maintenance",
+  "CI Engineer",
 ];
 
 const ROLE_ALIAS_MAP = {
@@ -18,52 +36,66 @@ const ROLE_ALIAS_MAP = {
   "master admin": "Master Admin",
   "master administrator": "Master Admin",
 
-  admin: "System Administrator",
-  system_admin: "System Administrator",
-  super_admin: "System Administrator",
-  "system administrator": "System Administrator",
+  admin: "Company Admin",
+  system_admin: "Company Admin",
+  super_admin: "Company Admin",
+  "system administrator": "Company Admin",
+  "system admin": "Company Admin",
 
-  company_admin: "Company Administrator",
-  company_administrator: "Company Administrator",
-  "company admin": "Company Administrator",
-  "company administrator": "Company Administrator",
+  company_admin: "Company Admin",
+  company_administrator: "Company Admin",
+  "company admin": "Company Admin",
+  "company administrator": "Company Admin",
 
   plant_manager: "Plant Manager",
   "plant manager": "Plant Manager",
 
-  planner: "Planner / Scheduler",
-  "planner / scheduler": "Planner / Scheduler",
-  scheduler: "Planner / Scheduler",
+  planner: "Planner",
+  "planner / scheduler": "Planner",
+  "production planner": "Planner",
+  scheduler: "Planner",
 
-  warehouse: "Warehouse / Receiver",
-  "warehouse / receiver": "Warehouse / Receiver",
-  "warehouse specialist": "Warehouse / Receiver",
-  receiver: "Warehouse / Receiver",
+  warehouse: "Warehouse",
+  "warehouse / receiver": "Warehouse",
+  "warehouse specialist": "Warehouse",
+  "warehouse manager": "Warehouse",
+  receiver: "Warehouse",
 
   maintenance: "Maintenance",
   "maintenance lead": "Maintenance",
   "maintenance manager / lead": "Maintenance",
+  "maintenance lead / manager": "Maintenance",
+  "maintenance tech": "Maintenance",
+  "maintenance technician": "Maintenance",
 
-  supervisor: "Operations Supervisor",
-  "operations supervisor": "Operations Supervisor",
-  "production supervisor": "Operations Supervisor",
+  supervisor: "Supervisor",
+  "operations supervisor": "Supervisor",
+  "production supervisor": "Supervisor",
+  "shift supervisor": "Supervisor",
 
   line_lead: "Line Lead",
   "line lead": "Line Lead",
+  "lead hand": "Line Lead",
 
-  operator: "Line Operator",
-  "line operator": "Line Operator",
-  "operator / line tech": "Line Operator",
+  operator: "Operator",
+  "line operator": "Operator",
+  "operator / line tech": "Operator",
+  "line lead / operator": "Operator",
+  "hmi operator": "Operator",
 
-  quality: "Quality / QA",
-  qa_manager: "Quality / QA",
-  "quality / qa": "Quality / QA",
-  "quality manager": "Quality / QA",
-  "qa manager": "Quality / QA",
-  "quality analyst": "Quality / QA",
+  quality: "Quality",
+  qa_manager: "Quality",
+  "quality / qa": "Quality",
+  "quality manager": "Quality",
+  "quality assurance": "Quality",
+  "qa manager": "Quality",
+  "quality analyst": "Quality",
+  qa: "Quality",
 
-  ci_engineer: "CI / Engineering",
-  "ci / engineering": "CI / Engineering",
+  ci_engineer: "CI Engineer",
+  "ci / engineering": "CI Engineer",
+  "ci engineer": "CI Engineer",
+  "continuous improvement": "CI Engineer",
 
   executive: "Executive",
 };
@@ -74,6 +106,18 @@ export function normalizeRoleDisplayName(codeOrName, fallbackName) {
   const key2 = String(fallbackName || "").trim().toLowerCase();
   if (key2 && ROLE_ALIAS_MAP[key2]) return ROLE_ALIAS_MAP[key2];
   return String(fallbackName || codeOrName || "").trim();
+}
+
+export function normalizeRoleDescription(codeOrName, description) {
+  const roleLabel = normalizeRoleDisplayName(codeOrName, "");
+  const raw = String(description || "").trim();
+  if (roleLabel === "Company Admin") {
+    if (!raw || /system\s+administrator|it\s*&\s*system\s+configuration/i.test(raw)) {
+      return "Company Admin — manages users, roles, master data, organization setup, and company settings.";
+    }
+    return raw.replace(/System\s+Administrator/gi, "Company Admin");
+  }
+  return raw;
 }
 
 export function isAdminRole(roleInput) {
@@ -99,6 +143,7 @@ export function isAdminRole(roleInput) {
     "system_admin",
     "company_admin",
     "company_administrator",
+    "company admin",
     "system administrator",
     "company administrator",
     "master admin",

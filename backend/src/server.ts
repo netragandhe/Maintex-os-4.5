@@ -24,7 +24,7 @@ async function start() {
 
     console.log(`
   🚀 ==========================================================
-  🏭 MAINTENX OS — MANUFACTURING OPERATIONS BACKEND ACTIVE
+  🏭 PLANFORGE — MANUFACTURING OPERATIONS BACKEND ACTIVE
   📡 Server listening on: ${address}
   📚 OpenAPI Swagger Docs: http://localhost:${env.PORT}/docs
   ❤️ Health Check:        http://localhost:${env.PORT}/health

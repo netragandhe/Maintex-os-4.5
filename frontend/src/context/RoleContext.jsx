@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import authService from "../services/authService";
 import apiClient from "../services/apiClient";
+import { CLIENT_BRANDING } from "../config/branding";
+import { normalizeRoleDisplayName } from "../utils/roleNormalizer";
 import {
   TAB_GROUPS,
   CARD_ONLY_PATHS,
@@ -23,7 +25,7 @@ export const ROLES = [
   },
   {
     id: "admin",
-    label: "System Administrator",
+    label: "Company Admin",
     icon: "ShieldAlert",
     defaultRoute: "/admin/console",
     step: "1. Setup",
@@ -32,7 +34,7 @@ export const ROLES = [
   },
   {
     id: "planner",
-    label: "Planner / Scheduler",
+    label: "Planner",
     icon: "CalendarRange",
     defaultRoute: "/planner/dashboard",
     step: "2. Plan",
@@ -41,7 +43,7 @@ export const ROLES = [
   },
   {
     id: "warehouse",
-    label: "Warehouse / Receiver",
+    label: "Warehouse",
     icon: "Package",
     defaultRoute: "/warehouse/dashboard",
     step: "3. Materials",
@@ -59,7 +61,7 @@ export const ROLES = [
   },
   {
     id: "supervisor",
-    label: "Operations Supervisor",
+    label: "Supervisor",
     icon: "Users",
     defaultRoute: "/supervisor/dashboard",
     step: "5. Shift",
@@ -77,7 +79,7 @@ export const ROLES = [
   },
   {
     id: "operator",
-    label: "Line Operator",
+    label: "Operator",
     icon: "Activity",
     defaultRoute: "/operator/dashboard",
     step: "7. Production",
@@ -86,7 +88,7 @@ export const ROLES = [
   },
   {
     id: "quality",
-    label: "Quality / QA",
+    label: "Quality",
     icon: "ShieldCheck",
     defaultRoute: "/quality/dashboard",
     step: "8. Quality",
@@ -95,7 +97,7 @@ export const ROLES = [
   },
   {
     id: "ci_engineer",
-    label: "CI / Engineering",
+    label: "CI Engineer",
     icon: "Settings",
     defaultRoute: "/ci/dashboard",
     step: "9. Kaizen",
@@ -168,7 +170,13 @@ export function RoleProvider({ children }) {
           return {
             ...base,
             ...parsed,
-            user: parsed.user || base.user,
+            label: normalizeRoleDisplayName(parsed.id, base.label),
+            user: parsed.user
+              ? {
+                  ...parsed.user,
+                  role: normalizeRoleDisplayName(parsed.id, parsed.user.role || base.label),
+                }
+              : base.user,
           };
         }
       } catch (err) {
@@ -217,13 +225,16 @@ export function RoleProvider({ children }) {
           const roleId = roleCode === "master_admin" ? "master_admin" :
             ["admin", "company_admin", "system_admin", "super_admin"].includes(roleCode) ? "admin" : roleCode;
           const baseRole = ROLES.find((r) => r.id === roleId);
-          const role = baseRole || {
-            id: roleId,
-            label: data.user.roleName || roleCode,
-            defaultRoute: "/dashboard",
-            module: "",
-            user: {},
-          };
+          const mappedRoleLabel = normalizeRoleDisplayName(roleCode, data.user.roleName);
+          const role = baseRole
+            ? { ...baseRole, label: mappedRoleLabel }
+            : {
+                id: roleId,
+                label: mappedRoleLabel,
+                defaultRoute: "/dashboard",
+                module: "",
+                user: {},
+              };
           setCurrentRole({
             ...role,
             user: {
@@ -233,7 +244,8 @@ export function RoleProvider({ children }) {
               plantId: data.user.plantId || null,
               name: data.user.name || `${data.user.firstName || ""} ${data.user.lastName || ""}`.trim(),
               avatar: initialsOf(data.user.name || `${data.user.firstName || ""} ${data.user.lastName || ""}`),
-              role: data.user.roleName || role.label,
+              role: mappedRoleLabel,
+              roleCode,
               tenant: t || null,
               company: t?.name || "",
               companyName: t?.name || "",
@@ -387,13 +399,17 @@ export function RoleProvider({ children }) {
       const backendRoleCode = String(userObj.role).toLowerCase();
       const targetRoleId = backendRoleCode === "master_admin" ? "master_admin" :
         ["admin", "company_admin", "system_admin", "super_admin"].includes(backendRoleCode) ? "admin" : backendRoleCode;
-      const found = ROLES.find((r) => r.id === targetRoleId) || {
-        id: targetRoleId,
-        label: userObj.roleName || backendRoleCode,
-        defaultRoute: "/dashboard",
-        module: "",
-        user: {},
-      };
+      const mappedRoleLabel = normalizeRoleDisplayName(backendRoleCode, userObj.roleName);
+      const foundBase = ROLES.find((r) => r.id === targetRoleId);
+      const found = foundBase
+        ? { ...foundBase, label: mappedRoleLabel }
+        : {
+            id: targetRoleId,
+            label: mappedRoleLabel,
+            defaultRoute: "/dashboard",
+            module: "",
+            user: {},
+          };
 
       const tenantName = tenantObj?.name || localStorage.getItem("maintenx_tenant_name") || found.user?.company || "";
 
@@ -404,11 +420,12 @@ export function RoleProvider({ children }) {
           name: `${userObj.firstName || ""} ${userObj.lastName || ""}`.trim() || userObj.name || "",
           email: userObj.email || "",
           plantId: userObj.plantId || null,
-          role: userObj.roleName || found.label || backendRoleCode,
+          role: mappedRoleLabel,
+          roleCode: backendRoleCode,
           avatar: initialsOf(`${userObj.firstName || ""} ${userObj.lastName || ""}`.trim() || userObj.name || userObj.email),
           plant: tenantName || "",
-          company: tenantName || found.user?.company || "MaintenX OS",
-          companyName: tenantName || found.user?.company || "MaintenX OS",
+          company: tenantName || found.user?.company || CLIENT_BRANDING.companyName,
+          companyName: tenantName || found.user?.company || CLIENT_BRANDING.companyName,
           tenant: tenantObj,
           createdAt: userObj.createdAt || tenantObj?.createdAt || new Date().toISOString(),
         } : found.user
@@ -639,7 +656,7 @@ export function RoleProvider({ children }) {
         key: orderData.keyId,
         amount: Math.round(Number(orderData.amount || 0) * 100),
         currency: orderData.currency || "INR",
-        name: "MaintenX OS",
+        name: CLIENT_BRANDING.companyName,
         description: orderData.planName || "Plan Upgrade",
         order_id: orderData.orderId,
         handler: async (rzpRes) => {

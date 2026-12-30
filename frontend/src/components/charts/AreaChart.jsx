@@ -27,9 +27,12 @@ export function AreaChart({
   const pathD = points.reduce((acc, p, i) => `${acc} ${i === 0 ? "M" : "L"} ${p.x},${p.y}`, "");
   const areaD = `${pathD} L ${points[points.length - 1].x},${chartHeight + 10} L ${points[0].x},${chartHeight + 10} Z`;
 
+  const latest = data[data.length - 1];
+  const ariaSummary = `Area chart with ${data.length} points, latest ${latest.label}: ${latest.value}${unit}`;
+
   return (
-    <div style={{ width: "100%", position: "relative" }}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: `${height}px`, overflow: "visible" }}>
+    <div style={{ width: "100%", position: "relative" }} role="img" aria-label={ariaSummary}>
+      <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true" style={{ width: "100%", height: `${height}px`, overflow: "visible" }}>
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity="0.25" />

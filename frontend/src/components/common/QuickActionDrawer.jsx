@@ -283,8 +283,11 @@ export function QuickActionDrawer() {
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {/* Action 1: Create Work Order */}
           <div
+            role="button"
+            tabIndex={0}
             className="flow-card flow-card-interactive"
             onClick={() => setActiveForm("work_order")}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveForm("work_order"); } }}
             style={{
               display: "flex",
               alignItems: "center",
@@ -311,8 +314,11 @@ export function QuickActionDrawer() {
 
           {/* Action 2: Report Breakdown */}
           <div
+            role="button"
+            tabIndex={0}
             className="flow-card flow-card-interactive"
             onClick={() => setActiveForm("breakdown")}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveForm("breakdown"); } }}
             style={{
               display: "flex",
               alignItems: "center",
@@ -339,8 +345,11 @@ export function QuickActionDrawer() {
 
           {/* Action 3: Fast Operational Exception */}
           <div
+            role="button"
+            tabIndex={0}
             className="flow-card flow-card-interactive"
             onClick={() => setActiveForm("exception")}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveForm("exception"); } }}
             style={{
               display: "flex",
               alignItems: "center",
@@ -367,10 +376,19 @@ export function QuickActionDrawer() {
 
           {/* Action 4: Guided Troubleshooting */}
           <div
+            role="button"
+            tabIndex={0}
             className="flow-card flow-card-interactive"
             onClick={() => {
               setIsQuickActionOpen(false);
               navigate("/troubleshooting");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setIsQuickActionOpen(false);
+                navigate("/troubleshooting");
+              }
             }}
             style={{
               display: "flex",
@@ -398,10 +416,19 @@ export function QuickActionDrawer() {
 
           {/* Action 5: Execute PM Checklist */}
           <div
+            role="button"
+            tabIndex={0}
             className="flow-card flow-card-interactive"
             onClick={() => {
               setIsQuickActionOpen(false);
               navigate("/preventive-maintenance/execution");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setIsQuickActionOpen(false);
+                navigate("/preventive-maintenance/execution");
+              }
             }}
             style={{
               display: "flex",
@@ -446,10 +473,12 @@ export function QuickActionDrawer() {
 
           {/* Target Asset */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-wo-asset" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Target Asset *
             </label>
             <select
+              id="qa-wo-asset"
+              aria-required="true"
               className="form-select"
               value={woAssetId}
               onChange={(e) => setWoAssetId(e.target.value)}
@@ -470,10 +499,11 @@ export function QuickActionDrawer() {
           {/* WO Type & Priority Grid */}
           <div className="responsive-split-2" style={{ gap: "10px" }}>
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-wo-type" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Type
               </label>
               <select
+                id="qa-wo-type"
                 className="form-select"
                 value={woType}
                 onChange={(e) => setWoType(e.target.value)}
@@ -487,10 +517,11 @@ export function QuickActionDrawer() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-wo-priority" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Priority
               </label>
               <select
+                id="qa-wo-priority"
                 className="form-select"
                 value={woPriority}
                 onChange={(e) => setWoPriority(e.target.value)}
@@ -506,12 +537,14 @@ export function QuickActionDrawer() {
 
           {/* Work Order Title */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-wo-title" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Work Order Title *
             </label>
             <input
+              id="qa-wo-title"
               type="text"
               className="form-input"
+              aria-required="true"
               placeholder="e.g. Replace drive belt on Infeed Conveyor"
               value={woTitle}
               onChange={(e) => setWoTitle(e.target.value)}
@@ -522,10 +555,11 @@ export function QuickActionDrawer() {
 
           {/* Assign Technician */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-wo-tech" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Assign Technician
             </label>
             <select
+              id="qa-wo-tech"
               className="form-select"
               value={woTechnicianId}
               onChange={(e) => setWoTechnicianId(e.target.value)}
@@ -539,10 +573,11 @@ export function QuickActionDrawer() {
 
           {/* Instructions */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-wo-desc" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Instructions &amp; Special Safety Notes
             </label>
             <textarea
+              id="qa-wo-desc"
               className="form-textarea"
               rows={3}
               placeholder="Detailed instructions for technician, PPE requirements, lockout tags..."
@@ -580,10 +615,12 @@ export function QuickActionDrawer() {
 
           {/* Asset */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-bd-asset" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Asset with Breakdown *
             </label>
             <select
+              id="qa-bd-asset"
+              aria-required="true"
               className="form-select"
               value={bdAssetId}
               onChange={(e) => setBdAssetId(e.target.value)}
@@ -604,10 +641,11 @@ export function QuickActionDrawer() {
           {/* Category & Failure Code Grid */}
           <div className="responsive-split-2" style={{ gap: "10px" }}>
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-bd-category" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Failure Category
               </label>
               <select
+                id="qa-bd-category"
                 className="form-select"
                 value={bdCategory}
                 onChange={(e) => setBdCategory(e.target.value)}
@@ -623,10 +661,11 @@ export function QuickActionDrawer() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-bd-code" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Failure Code
               </label>
               <select
+                id="qa-bd-code"
                 className="form-select"
                 value={bdFailureCode}
                 onChange={(e) => setBdFailureCode(e.target.value)}
@@ -644,10 +683,11 @@ export function QuickActionDrawer() {
           {/* Severity & First Responder */}
           <div className="responsive-split-2" style={{ gap: "10px" }}>
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-bd-severity" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Severity
               </label>
               <select
+                id="qa-bd-severity"
                 className="form-select"
                 value={bdSeverity}
                 onChange={(e) => setBdSeverity(e.target.value)}
@@ -661,10 +701,11 @@ export function QuickActionDrawer() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-bd-tech" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 First Responder
               </label>
               <select
+                id="qa-bd-tech"
                 className="form-select"
                 value={bdTechnicianId}
                 onChange={(e) => setBdTechnicianId(e.target.value)}
@@ -679,11 +720,13 @@ export function QuickActionDrawer() {
 
           {/* Observed Symptom */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-bd-symptom" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Observed Symptom / Alarm Message *
             </label>
             <textarea
+              id="qa-bd-symptom"
               className="form-textarea"
+              aria-required="true"
               rows={3}
               placeholder="e.g. Drive motor overheated, continuous trip on breaker, pneumatic line ruptured..."
               value={bdSymptom}
@@ -721,12 +764,14 @@ export function QuickActionDrawer() {
 
           {/* Exception Title */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-exc-title" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Exception Title / Deviation Headline *
             </label>
             <input
+              id="qa-exc-title"
               type="text"
               className="form-input"
+              aria-required="true"
               placeholder="e.g. Pasteurizer Holding Temp Dropped below 85°C"
               value={excTitle}
               onChange={(e) => setExcTitle(e.target.value)}
@@ -738,10 +783,11 @@ export function QuickActionDrawer() {
           {/* Stage & Severity Grid */}
           <div className="responsive-split-2" style={{ gap: "10px" }}>
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-exc-stage" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Manufacturing Stage
               </label>
               <select
+                id="qa-exc-stage"
                 className="form-select"
                 value={excStage}
                 onChange={(e) => setExcStage(e.target.value)}
@@ -756,10 +802,11 @@ export function QuickActionDrawer() {
             </div>
 
             <div className="form-group">
-              <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+              <label htmlFor="qa-exc-severity" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
                 Severity
               </label>
               <select
+                id="qa-exc-severity"
                 className="form-select"
                 value={excSeverity}
                 onChange={(e) => setExcSeverity(e.target.value)}
@@ -774,10 +821,11 @@ export function QuickActionDrawer() {
 
           {/* Assigned Owner */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-exc-owner" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Assigned Action Owner
             </label>
             <input
+              id="qa-exc-owner"
               type="text"
               className="form-input"
               list="drawer-owners"
@@ -795,10 +843,11 @@ export function QuickActionDrawer() {
 
           {/* Impact Description */}
           <div className="form-group">
-            <label className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
+            <label htmlFor="qa-exc-desc" className="form-label" style={{ fontWeight: 700, fontSize: "12px", marginBottom: "4px", display: "block" }}>
               Root Cause Hypothesis &amp; Floor Impact
             </label>
             <textarea
+              id="qa-exc-desc"
               className="form-textarea"
               rows={3}
               placeholder="Describe deviation context, hold requirements, and immediate containment instructions..."

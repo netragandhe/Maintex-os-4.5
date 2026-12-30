@@ -16,7 +16,7 @@ export function SparkLine({ data = [10, 15, 8, 22, 18, 25, 29], color = "#38BDF8
     .join(" ");
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", maxWidth: `${width}px`, height: "auto", overflow: "visible", display: "block" }}>
+    <svg role="img" aria-label={`Trend sparkline with ${data.length} points`} viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", maxWidth: `${width}px`, height: "auto", overflow: "visible", display: "block" }}>
       <polyline
         fill="none"
         stroke={color}

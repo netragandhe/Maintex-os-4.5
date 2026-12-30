@@ -47,7 +47,7 @@ export function AuditLogsPage() {
   // Form states for creating a new log
   const [newLog, setNewLog] = useState({
     user: currentUserName,
-    userRole: "System Administrator",
+    userRole: "Company Admin",
     entityType: "SKU Master",
     entityId: "",
     action: "Created",
@@ -110,7 +110,7 @@ export function AuditLogsPage() {
       setIsAddModalOpen(false);
       setNewLog({
         user: currentUserName,
-        userRole: "System Administrator",
+        userRole: "Company Admin",
         entityType: "SKU Master",
         entityId: "",
         action: "Created",

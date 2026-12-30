@@ -130,6 +130,7 @@ export function DataTable({
               <input
                 type="text"
                 className="data-table-search-input"
+                aria-label={searchPlaceholder || (title ? `Search ${title}` : "Search table")}
                 placeholder={searchPlaceholder !== undefined ? searchPlaceholder : ""}
                 value={searchQuery}
                 onChange={(e) => {
@@ -141,13 +142,14 @@ export function DataTable({
                 <button
                   type="button"
                   className="data-table-search-clear"
+                  aria-label="Clear search"
                   onClick={() => {
                     setSearchQuery("");
                     setCurrentPage(1);
                   }}
                   title="Clear search"
                 >
-                  <X size={13} />
+                  <X size={13} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -160,6 +162,7 @@ export function DataTable({
               <Filter size={14} color="var(--text-muted)" />
               <select
                 className="data-table-filter-select"
+                aria-label={`Filter by ${filterKey}`}
                 value={selectedFilter}
                 onChange={(e) => {
                   setSelectedFilter(e.target.value);
@@ -198,7 +201,23 @@ export function DataTable({
               {columns.map((col, idx) => (
                 <th
                   key={col.accessor || idx}
+                  aria-sort={
+                    col.sortable === false
+                      ? undefined
+                      : sortConfig.key === col.accessor
+                      ? sortConfig.direction === "asc"
+                        ? "ascending"
+                        : "descending"
+                      : "none"
+                  }
+                  tabIndex={col.sortable !== false ? 0 : undefined}
                   onClick={() => col.sortable !== false && handleSort(col.accessor)}
+                  onKeyDown={(e) => {
+                    if (col.sortable !== false && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      handleSort(col.accessor);
+                    }
+                  }}
                   style={{
                     cursor: col.sortable !== false ? "pointer" : "default",
                     ...col.headerStyle,
@@ -231,7 +250,15 @@ export function DataTable({
               paginatedData.map((row, rowIdx) => (
                 <tr
                   key={row.id || rowIdx}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  role={onRowClick ? "button" : undefined}
                   onClick={() => onRowClick && onRowClick(row)}
+                  onKeyDown={(e) => {
+                    if (onRowClick && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      onRowClick(row);
+                    }
+                  }}
                   style={{ cursor: onRowClick ? "pointer" : "default" }}
                 >
                   {columns.map((col, cIdx) => (
@@ -269,10 +296,11 @@ export function DataTable({
           <Button
             variant="secondary"
             size="sm"
+            aria-label="Previous page"
             disabled={currentPage === 1}
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
           >
-            <ChevronLeft size={14} />
+            <ChevronLeft size={14} aria-hidden="true" />
           </Button>
 
           <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, padding: "0 6px" }}>
@@ -282,10 +310,11 @@ export function DataTable({
           <Button
             variant="secondary"
             size="sm"
+            aria-label="Next page"
             disabled={currentPage === totalPages}
             onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
           >
-            <ChevronRight size={14} />
+            <ChevronRight size={14} aria-hidden="true" />
           </Button>
         </div>
       </div>

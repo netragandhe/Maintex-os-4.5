@@ -4,6 +4,7 @@ import { StatCard } from "../../../components/common/StatCard";
 import { BarChart3, TrendingUp, Users, Activity } from "lucide-react";
 import { masterAdminService } from "../../../services/masterAdminService";
 import { useMasterAdmin } from "../../../context/MasterAdminContext";
+import { getPlanDisplayName } from "../../../config/branding";
 
 export function PlatformAnalytics() {
   const { companies, users } = useMasterAdmin();
@@ -112,7 +113,7 @@ export function PlatformAnalytics() {
               return (
                 <div key={plan}>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "13px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
-                    <span>{plan}</span>
+                    <span>{getPlanDisplayName(plan)}</span>
                     <span>{count} Companies ({percentage}%)</span>
                   </div>
                   <div style={{ width: "100%", height: "8px", backgroundColor: "var(--bg-body)", borderRadius: "4px", overflow: "hidden" }}>

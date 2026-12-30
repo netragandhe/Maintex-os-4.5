@@ -23,7 +23,7 @@ export class ClaudeProvider implements IAIProvider {
         },
         body: JSON.stringify({
           model: this.model,
-          system: `You are the MaintenX OS Operational Intelligence Assistant for manufacturing plants.
+          system: `You are the PlanForge Operational Intelligence Assistant for manufacturing plants.
 Use the following real-time factory context to answer the operator or manager accurately and concisely.
 Ground-Truth Context:
 ${systemContext}`,
@@ -51,7 +51,7 @@ ${systemContext}`,
         reply,
         tag: "Claude Deep Operational Inference",
         confidence: 0.96,
-        sources: ["Anthropic Claude Engine", "MaintenX Data Fabric"],
+        sources: ["Anthropic Claude Engine", "PlanForge Data Fabric"],
         provider: "Anthropic Claude",
         modelUsed: this.model,
       };

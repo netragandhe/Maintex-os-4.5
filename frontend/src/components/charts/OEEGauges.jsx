@@ -1,10 +1,27 @@
 import React from "react";
 
-export function OEEGauges({ oee = 86.4, availability = 91.2, performance = 96.6, quality = 98.1 }) {
+function toPct(val) {
+  if (val === null || val === undefined || val === "") return null;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(0, Math.min(100, num));
+}
+
+function fmtPct(val) {
+  return val === null ? "—" : `${val.toFixed(1)}%`;
+}
+
+export function OEEGauges({ oee = null, availability = null, performance = null, quality = null }) {
+  const oeeVal = toPct(oee);
+  const availVal = toPct(availability);
+  const perfVal = toPct(performance);
+  const qualVal = toPct(quality);
+
   // SVG Circular Gauge helper
   const renderCircle = (val, radius, strokeWidth, color, bgTrack = "#1E293B") => {
     const circumference = 2 * Math.PI * radius;
-    const offset = circumference - (val / 100) * circumference;
+    const safeVal = val === null ? 0 : val;
+    const offset = circumference - (safeVal / 100) * circumference;
 
     return (
       <>
@@ -33,27 +50,36 @@ export function OEEGauges({ oee = 86.4, availability = 91.2, performance = 96.6,
     );
   };
 
+  const oeeSummary =
+    oeeVal === null && availVal === null && perfVal === null && qualVal === null
+      ? "OEE chart, no data recorded yet"
+      : `OEE chart: Overall ${fmtPct(oeeVal)}, Availability ${fmtPct(availVal)}, Performance ${fmtPct(perfVal)}, Quality ${fmtPct(qualVal)}`;
+
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-around", flexWrap: "wrap", gap: "24px" }}>
+    <div role="img" aria-label={oeeSummary} style={{ display: "flex", alignItems: "center", justifyContent: "space-around", flexWrap: "wrap", gap: "24px" }}>
       {/* Main Multi-Ring OEE Circle */}
       <div style={{ position: "relative", width: "100%", maxWidth: "200px", aspectRatio: "1 / 1", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <svg viewBox="0 0 200 200" style={{ width: "100%", height: "auto", display: "block" }}>
+        <svg viewBox="0 0 200 200" aria-hidden="true" style={{ width: "100%", height: "auto", display: "block" }}>
           {/* Quality Ring (Outer) */}
-          {renderCircle(quality, 85, 8, "#10B981")}
+          {renderCircle(qualVal, 85, 8, "#10B981")}
           {/* Performance Ring (Middle) */}
-          {renderCircle(performance, 70, 8, "#38BDF8")}
+          {renderCircle(perfVal, 70, 8, "#38BDF8")}
           {/* Availability Ring (Inner) */}
-          {renderCircle(availability, 55, 8, "#F59E0B")}
+          {renderCircle(availVal, 55, 8, "#F59E0B")}
         </svg>
 
         <div style={{ position: "absolute", textAlign: "center" }}>
           <span style={{ fontSize: "11px", textTransform: "uppercase", fontWeight: 700, color: "var(--text-muted)", letterSpacing: "0.06em" }}>
             Total OEE
           </span>
-          <div style={{ fontFamily: "var(--font-mono)", fontSize: "28px", fontWeight: 800, color: "#38BDF8", lineHeight: 1 }}>
-            {oee}%
+          <div style={{ fontFamily: "var(--font-mono)", fontSize: "28px", fontWeight: 800, color: oeeVal === null ? "var(--text-muted)" : "#38BDF8", lineHeight: 1 }}>
+            {fmtPct(oeeVal)}
           </div>
-          <span style={{ fontSize: "10px", color: "#34D399", fontWeight: 600 }}>World Class &gt; 85%</span>
+          {oeeVal !== null && (
+            <span style={{ fontSize: "10px", color: oeeVal >= 85 ? "#34D399" : "#F59E0B", fontWeight: 600 }}>
+              {oeeVal >= 85 ? "World Class > 85%" : "Target > 85%"}
+            </span>
+          )}
         </div>
       </div>
 
@@ -66,12 +92,12 @@ export function OEEGauges({ oee = 86.4, availability = 91.2, performance = 96.6,
               <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#F59E0B", marginRight: "6px" }} />
               Availability
             </span>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: "14px", fontWeight: 700, color: "#F59E0B" }}>
-              {availability}%
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: "14px", fontWeight: 700, color: availVal === null ? "var(--text-muted)" : "#F59E0B" }}>
+              {fmtPct(availVal)}
             </span>
           </div>
           <div style={{ width: "100%", height: "4px", backgroundColor: "#1E293B", borderRadius: "2px", overflow: "hidden" }}>
-            <div style={{ width: `${availability}%`, height: "100%", backgroundColor: "#F59E0B", borderRadius: "2px" }} />
+            <div style={{ width: `${availVal ?? 0}%`, height: "100%", backgroundColor: "#F59E0B", borderRadius: "2px" }} />
           </div>
         </div>
 
@@ -82,12 +108,12 @@ export function OEEGauges({ oee = 86.4, availability = 91.2, performance = 96.6,
               <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#38BDF8", marginRight: "6px" }} />
               Performance
             </span>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: "14px", fontWeight: 700, color: "#38BDF8" }}>
-              {performance}%
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: "14px", fontWeight: 700, color: perfVal === null ? "var(--text-muted)" : "#38BDF8" }}>
+              {fmtPct(perfVal)}
             </span>
           </div>
           <div style={{ width: "100%", height: "4px", backgroundColor: "#1E293B", borderRadius: "2px", overflow: "hidden" }}>
-            <div style={{ width: `${performance}%`, height: "100%", backgroundColor: "#38BDF8", borderRadius: "2px" }} />
+            <div style={{ width: `${perfVal ?? 0}%`, height: "100%", backgroundColor: "#38BDF8", borderRadius: "2px" }} />
           </div>
         </div>
 
@@ -98,12 +124,12 @@ export function OEEGauges({ oee = 86.4, availability = 91.2, performance = 96.6,
               <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#10B981", marginRight: "6px" }} />
               Quality Rate
             </span>
-            <span style={{ fontFamily: "var(--font-mono)", fontSize: "14px", fontWeight: 700, color: "#10B981" }}>
-              {quality}%
+            <span style={{ fontFamily: "var(--font-mono)", fontSize: "14px", fontWeight: 700, color: qualVal === null ? "var(--text-muted)" : "#10B981" }}>
+              {fmtPct(qualVal)}
             </span>
           </div>
           <div style={{ width: "100%", height: "4px", backgroundColor: "#1E293B", borderRadius: "2px", overflow: "hidden" }}>
-            <div style={{ width: `${quality}%`, height: "100%", backgroundColor: "#10B981", borderRadius: "2px" }} />
+            <div style={{ width: `${qualVal ?? 0}%`, height: "100%", backgroundColor: "#10B981", borderRadius: "2px" }} />
           </div>
         </div>
       </div>

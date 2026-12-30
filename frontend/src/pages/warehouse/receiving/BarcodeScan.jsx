@@ -40,6 +40,7 @@ import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { useInventory } from "../../../context/InventoryContext";
 import warehouseService from "../../../services/warehouseService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function BarcodeScan() {
   const { addToast } = useApp();
@@ -1623,7 +1624,7 @@ export function BarcodeScan() {
             {/* Tag Header */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #000", paddingBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
               <div>
-                <div style={{ fontSize: "18px", fontWeight: 900, letterSpacing: "1px" }}>MAINTENX OS WMS</div>
+                <div style={{ fontSize: "18px", fontWeight: 900, letterSpacing: "1px" }}>{CLIENT_BRANDING.companyName.toUpperCase()} WMS</div>
                 <div style={{ fontSize: "11px", fontWeight: 700 }}>INBOUND LICENSE PLATE (LPN)</div>
               </div>
               <div style={{ textAlign: "right" }}>

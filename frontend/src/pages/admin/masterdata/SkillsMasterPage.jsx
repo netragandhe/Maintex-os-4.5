@@ -827,7 +827,7 @@ export function SkillsMasterPage() {
                   <label style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase" }}>Email Address</label>
                   <input
                     type="email"
-                    placeholder="e.g. r.sharma@factory.com"
+                    placeholder="name@company.com"
                     value={newEmp.email}
                     onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
                     className="form-input"

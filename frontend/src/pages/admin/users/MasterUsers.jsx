@@ -6,6 +6,7 @@ import { Button } from "../../../components/common/Button";
 import { Search, Eye, Ban, CheckCircle, Filter, Trash2 } from "lucide-react";
 import { useApp } from "../../../context/AppContext";
 import { UserProfileModal } from "./UserProfileModal";
+import { normalizeRoleDisplayName } from "../../../utils/roleNormalizer";
 
 export function MasterUsers() {
   const { users, updateUserStatus, removeUser, fetchUsers } = useMasterAdmin();
@@ -21,7 +22,8 @@ export function MasterUsers() {
   }, [fetchUsers]);
 
   const filteredUsers = users.filter(u => {
-    const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) || u.company.toLowerCase().includes(searchTerm.toLowerCase()) || u.role.toLowerCase().includes(searchTerm.toLowerCase());
+    const roleLabel = normalizeRoleDisplayName(u.roleCode, u.role);
+    const matchesSearch = u.name.toLowerCase().includes(searchTerm.toLowerCase()) || u.company.toLowerCase().includes(searchTerm.toLowerCase()) || roleLabel.toLowerCase().includes(searchTerm.toLowerCase()) || u.role.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === "All" || u.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -138,7 +140,7 @@ export function MasterUsers() {
                     </div>
                   )}
                   <div style={{ fontSize: "10.5px", color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    👤 {user.role}
+                    👤 {normalizeRoleDisplayName(user.roleCode, user.role)}
                   </div>
                 </div>
               </div>
@@ -195,7 +197,7 @@ export function MasterUsers() {
                     )}
                   </td>
                   <td style={{ padding: "16px 20px", fontWeight: 600, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>{user.company}</td>
-                  <td style={{ padding: "16px 20px", fontSize: "14px", fontWeight: 500, color: "var(--text-primary)", whiteSpace: "nowrap" }}>{user.role}</td>
+                  <td style={{ padding: "16px 20px", fontSize: "14px", fontWeight: 500, color: "var(--text-primary)", whiteSpace: "nowrap" }}>{normalizeRoleDisplayName(user.roleCode, user.role)}</td>
                   <td style={{ padding: "16px 20px", whiteSpace: "nowrap" }}>
                     <Badge variant={user.status === "Active" ? "emerald" : "secondary"}>{user.status}</Badge>
                   </td>

@@ -6,7 +6,7 @@ import { calculateReliability } from "../src/shared/engines/mtbfEngine.js";
 import { calculateExponentialSmoothingForecast } from "../src/shared/engines/forecastEngine.js";
 import { buildSampleTraceabilityTree } from "../src/shared/engines/genealogyEngine.js";
 
-describe("MaintenX OS Backend Engine & API Test Suite", () => {
+describe("PlanForge Backend Engine & API Test Suite", () => {
   it("should initialize Fastify app and pass /health check", async () => {
     const app = await buildApp();
     const response = await app.inject({
@@ -17,7 +17,7 @@ describe("MaintenX OS Backend Engine & API Test Suite", () => {
     expect(response.statusCode).toBe(200);
     const body = JSON.parse(response.payload);
     expect(body.status).toBe("ok");
-    expect(body.service).toBe("MaintenX OS Backend");
+    expect(body.service).toBe("PlanForge Backend");
   });
 
   it("rejects unauthenticated access to Admin, Master Admin, and Master Data APIs", async () => {

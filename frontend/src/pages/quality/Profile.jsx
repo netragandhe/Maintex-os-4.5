@@ -17,6 +17,7 @@ import { Button } from "../../components/common/Button";
 import { ESignaturePinCard } from "../../components/common/ESignaturePinCard";
 import { useApp } from "../../context/AppContext";
 import qualityService from "../../services/qualityService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
@@ -111,7 +112,7 @@ export function Profile() {
             </span>
           </div>
           <h1 style={{ fontSize: "26px", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.02em", margin: 0 }}>
-            Quality Assurance Lead Profile
+            Quality Profile
           </h1>
           <p style={{ margin: "4px 0 0 0", fontSize: "14px", color: "var(--text-secondary)" }}>
             21 CFR Part 11 certified digital signatory, auditor credentials, and facility release authorization authority.
@@ -164,7 +165,7 @@ export function Profile() {
               {profileData.name || "—"}
             </h3>
             <span style={{ fontSize: "14px", color: "var(--text-secondary)", fontWeight: 500 }}>
-              {profileData.role || "Quality Assurance"}
+              {normalizeRoleDisplayName("quality", profileData.role)}
             </span>
 
             <div style={{ display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" }}>

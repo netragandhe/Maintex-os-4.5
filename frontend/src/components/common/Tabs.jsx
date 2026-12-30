@@ -1,8 +1,10 @@
 import React from "react";
 
-export function Tabs({ tabs, activeTab, onChange, className = "" }) {
+export function Tabs({ tabs, activeTab, onChange, className = "", ariaLabel = "Sections" }) {
   return (
     <div
+      role="tablist"
+      aria-label={ariaLabel}
       className={`tabs-nav-container ${className}`}
       style={{
         display: "flex",
@@ -24,6 +26,8 @@ export function Tabs({ tabs, activeTab, onChange, className = "" }) {
           <button
             key={tab.id}
             type="button"
+            role="tab"
+            aria-selected={isActive}
             onClick={() => onChange(tab.id)}
             style={{
               display: "inline-flex",

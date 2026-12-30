@@ -1044,6 +1044,7 @@ export function BatchesPage() {
             <Search size={15} color="var(--text-muted)" style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)" }} />
             <input
               type="text"
+              aria-label="Search batches"
               placeholder="Search by Batch #, Product Recipe, or Line..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}

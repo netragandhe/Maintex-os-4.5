@@ -21,6 +21,7 @@ import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { useApp } from "../../context/AppContext";
 import aiService from "../../services/aiService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 const AI_AGENTS = [];
 const AI_QA_EXAMPLES = [];
@@ -315,7 +316,7 @@ export function AIAnalytics() {
             </div>
             <div>
               <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>
-                MaintenX OS Operator Q&A Assistant
+                {CLIENT_BRANDING.companyName} Operator Q&amp;A Assistant
               </h3>
               <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
                 Ask real-time questions about plant diagnostics, downtime logs, and maintenance procedures

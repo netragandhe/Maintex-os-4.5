@@ -61,7 +61,16 @@ export function TraceabilityNodeGraph({ stages = [] }) {
                     return (
                       <div
                         key={node.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={isSelected}
                         onClick={() => setSelectedNode(node)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedNode(node);
+                          }
+                        }}
                         style={{
                           padding: "10px 12px",
                           borderRadius: "8px",

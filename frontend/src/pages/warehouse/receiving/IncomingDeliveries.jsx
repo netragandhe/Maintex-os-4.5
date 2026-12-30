@@ -125,11 +125,11 @@ export function IncomingDeliveries() {
                       </span>
                       <strong style={{ fontSize: "16px", color: "#1e293b" }}>{order.orderNumber}</strong>
                       <span style={{ fontSize: "14px", color: "#2563eb", fontWeight: 600 }}>
-                        — {order.sku?.name || "SD HD"} ({order.sku?.skuCode || "SKU-004"})
+                        — {order.sku?.name || "Unknown product"} ({order.sku?.skuCode || "—"})
                       </span>
                     </div>
                     <div style={{ fontSize: "13px", color: "#64748b", marginTop: "5px" }}>
-                      Line: <strong style={{ color: "#0f172a" }}>{order.line?.name || "PET line"}</strong>
+                      Line: <strong style={{ color: "#0f172a" }}>{order.line?.name || "Unassigned line"}</strong>
                       &nbsp;|&nbsp; Target Output: <strong style={{ color: "#0f172a" }}>{Number(order.targetQuantity).toLocaleString()} {order.sku?.uom || "Units"}</strong>
                       &nbsp;|&nbsp; Status: <span style={{ color: "#d97706", fontWeight: 700 }}>{order.status}</span>
                     </div>
@@ -153,7 +153,7 @@ export function IncomingDeliveries() {
                       fontSize: "13px"
                     }}
                   >
-                    Stage Packaging for {order.line?.name || "PET line"} <ArrowRight size={14} />
+                    Stage Packaging for {order.line?.name || "Unassigned line"} <ArrowRight size={14} />
                   </button>
                   <button
                     onClick={() => navigate("/warehouse/dashboard?tab=pkg-run")}
@@ -243,40 +243,41 @@ export function IncomingDeliveries() {
                 </div>
                 
                 <div style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
-                  <div 
-                    onClick={() => handleToggleStatus(d.id, d.status)}
-                    style={{ cursor: d.status === "TRANSIT" ? "pointer" : "default", transition: "opacity 0.2s" }}
-                  >
-                    {d.status === "TRANSIT" ? (
-                      <span style={{ 
-                        padding: "6px 12px", 
-                        backgroundColor: "#f4f4f5", 
-                        color: "#52525b", 
+                  {d.status === "TRANSIT" ? (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStatus(d.id, d.status)}
+                      aria-label={`Mark shipment from ${d.supplier || "supplier"} as arrived`}
+                      style={{
+                        padding: "6px 12px",
+                        backgroundColor: "#f4f4f5",
+                        color: "#52525b",
                         border: "1px solid #e4e4e7",
                         borderRadius: "6px",
                         fontSize: "13px",
                         fontWeight: 700,
                         letterSpacing: "0.5px",
-                        textTransform: "uppercase"
-                      }}>
-                        TRANSIT
-                      </span>
-                    ) : (
-                      <span style={{ 
-                        padding: "6px 12px", 
-                        backgroundColor: "#e8fbf0", 
-                        color: "#10b981", 
-                        border: "1px solid #a7e6c4",
-                        borderRadius: "6px",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        letterSpacing: "0.5px",
-                        textTransform: "uppercase"
-                      }}>
-                        ARRIVED
-                      </span>
-                    )}
-                  </div>
+                        textTransform: "uppercase",
+                        cursor: "pointer"
+                      }}
+                    >
+                      TRANSIT
+                    </button>
+                  ) : (
+                    <span style={{
+                      padding: "6px 12px",
+                      backgroundColor: "#e8fbf0",
+                      color: "#10b981",
+                      border: "1px solid #a7e6c4",
+                      borderRadius: "6px",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      letterSpacing: "0.5px",
+                      textTransform: "uppercase"
+                    }}>
+                      ARRIVED
+                    </span>
+                  )}
                   
                   {d.status === "ARRIVED" && (
                     <button

@@ -23,6 +23,7 @@ export function Badge({ children, variant = "slate", className = "", dot = false
       {dot && (
         <span
           className="status-dot"
+          aria-hidden="true"
           style={{
             backgroundColor:
               variant === "emerald"

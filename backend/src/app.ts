@@ -68,7 +68,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.get("/health", async () => {
     return {
       status: "ok",
-      service: "MaintenX OS Backend",
+      service: "PlanForge Backend",
       version: "1.0.0",
       timestamp: new Date().toISOString(),
     };

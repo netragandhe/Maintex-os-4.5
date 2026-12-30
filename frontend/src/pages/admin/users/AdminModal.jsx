@@ -135,7 +135,7 @@ export function AdminModal({ isOpen, onClose, adminToEdit = null, availableCompa
             </label>
             <input 
               type="email" 
-              placeholder="e.g. jdoe@company.com" 
+              placeholder="name@company.com" 
               value={formData.email}
               onChange={e => setFormData({...formData, email: e.target.value})}
               className="form-input"

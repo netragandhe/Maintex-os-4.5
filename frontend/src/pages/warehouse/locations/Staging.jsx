@@ -27,6 +27,7 @@ import { useNavigate } from "react-router-dom";
 import { useApp } from "../../../context/AppContext";
 import { useInventory } from "../../../context/InventoryContext";
 import warehouseService from "../../../services/warehouseService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function Staging() {
   const { addToast } = useApp();
@@ -767,7 +768,7 @@ export function Staging() {
               {/* Header Box */}
               <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid #2B1D11", paddingBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
                 <div>
-                  <div style={{ fontSize: "14px", fontWeight: 900, color: "#000" }}>MAINTENX OS SMART PLANT 07</div>
+                  <div style={{ fontSize: "14px", fontWeight: 900, color: "#000" }}>{CLIENT_BRANDING.companyName.toUpperCase()} SMART PLANT 07</div>
                   <div style={{ fontSize: "10px", color: "#444" }}>Industrial Manufacturing Logistics • Austin Facility</div>
                 </div>
                 <div style={{ textAlign: "right", fontSize: "12px", fontWeight: 800 }}>

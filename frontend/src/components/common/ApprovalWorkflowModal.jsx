@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
   FileCheck,
   CheckCircle2,
@@ -26,8 +26,16 @@ export function ApprovalWorkflowModal({
   onReject,
   onRequestChanges
 }) {
+  const titleId = useId();
   const [actionType, setActionType] = useState(null); // "reject", "request_changes", or null
   const [reasonNote, setReasonNote] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -66,6 +74,9 @@ export function ApprovalWorkflowModal({
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         style={{
           backgroundColor: "#FFFFFF",
           borderRadius: "14px",
@@ -103,7 +114,7 @@ export function ApprovalWorkflowModal({
             </div>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <h3 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <h3 id={titleId} style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   Approval Workflow & Sign-Off
                 </h3>
                 <Badge variant="cyan">{entityCode}</Badge>
@@ -115,6 +126,8 @@ export function ApprovalWorkflowModal({
           </div>
 
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
             style={{
               background: "transparent",
@@ -125,7 +138,7 @@ export function ApprovalWorkflowModal({
               color: "var(--text-muted)"
             }}
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 

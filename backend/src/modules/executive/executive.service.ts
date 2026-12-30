@@ -697,7 +697,7 @@ export class ExecutiveService {
       success: true,
       syncedAt: summary.lastSyncedAt,
       summary,
-      message: "Executive figures recalculated from the latest MaintenX records.",
+      message: "Executive figures recalculated from the latest PlanForge records.",
     };
   }
 
@@ -1270,7 +1270,7 @@ export class ExecutiveService {
       syncedAt: new Date().toISOString(),
       syncedOrdersCount: demand.backlog.length,
       demand,
-      message: "Demand recalculated from customer orders in MaintenX (no external ERP is connected).",
+      message: "Demand recalculated from customer orders in PlanForge (no external ERP is connected).",
     };
   }
 

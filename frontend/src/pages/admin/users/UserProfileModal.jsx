@@ -3,6 +3,7 @@ import { Modal } from "../../../components/common/Modal";
 import { Button } from "../../../components/common/Button";
 import { User, Building2, Shield, Calendar, Mail, CheckCircle, Ban } from "lucide-react";
 import { Badge } from "../../../components/common/Badge";
+import { normalizeRoleDisplayName } from "../../../utils/roleNormalizer";
 
 export function UserProfileModal({ isOpen, onClose, user = null, onToggleStatus }) {
   if (!user) return null;
@@ -37,7 +38,7 @@ export function UserProfileModal({ isOpen, onClose, user = null, onToggleStatus 
               <Badge variant={user.status === "Active" ? "emerald" : "secondary"}>{user.status}</Badge>
             </div>
             <div style={{ fontSize: "14px", color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: "6px" }}>
-              <Mail size={14} /> {user.email || `${user.name.toLowerCase().replace(/\s+/g, ".")}@example.com`}
+              <Mail size={14} /> {user.email || "—"}
             </div>
           </div>
         </div>
@@ -55,7 +56,7 @@ export function UserProfileModal({ isOpen, onClose, user = null, onToggleStatus 
             <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "var(--text-secondary)", fontSize: "12px", fontWeight: 700, textTransform: "uppercase", marginBottom: "8px" }}>
               <Shield size={14} /> Role
             </div>
-            <div style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>{user.role}</div>
+            <div style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>{normalizeRoleDisplayName(user.roleCode, user.role)}</div>
           </div>
 
           <div style={{ padding: "16px", backgroundColor: "var(--bg-card)", borderRadius: "var(--radius-lg)", border: "1px solid var(--border-subtle)", gridColumn: "span 2" }}>

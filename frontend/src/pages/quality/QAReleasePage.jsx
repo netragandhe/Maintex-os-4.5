@@ -239,18 +239,18 @@ export function QAReleasePage() {
       {/* ELECTRONIC SIGNOFF MODAL */}
       {selectedLotForSignoff && (
         <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: "560px" }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="qa-release-modal-title" className="modal-content" style={{ maxWidth: "560px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
               <div>
-                <h2 style={{ fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <h2 id="qa-release-modal-title" style={{ fontSize: "18px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   Authorize QA Batch Release
                 </h2>
                 <div style={{ fontSize: "12px", color: "#B27E33", fontWeight: 700, marginTop: "2px" }}>
                   Batch: {selectedLotForSignoff.batchNumber} — {selectedLotForSignoff.skuName || selectedLotForSignoff.productName || "Product"}
                 </div>
               </div>
-              <button onClick={() => setSelectedLotForSignoff(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setSelectedLotForSignoff(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -270,10 +270,11 @@ export function QAReleasePage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
-                  <label style={{ display: "block", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  <label htmlFor="qa-rel-signer" style={{ display: "block", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
                     Authenticated QA Signer (Read-Only)
                   </label>
                   <input
+                    id="qa-rel-signer"
                     type="text"
                     value={signedInName || "Authenticated User"}
                     readOnly
@@ -283,10 +284,11 @@ export function QAReleasePage() {
                   />
                 </div>
                 <div>
-                  <label style={{ display: "block", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  <label htmlFor="qa-rel-disposition" style={{ display: "block", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
                     QA Disposition
                   </label>
                   <select
+                    id="qa-rel-disposition"
                     value={disposition}
                     onChange={(e) => setDisposition(e.target.value)}
                     className="form-input"
@@ -301,14 +303,16 @@ export function QAReleasePage() {
               </div>
 
               <div>
-                <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
-                  <Lock size={12} color="#B27E33" /> E-Signature PIN (4–6 Digits) *
+                <label htmlFor="qa-rel-pin" style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                  <Lock size={12} color="#B27E33" aria-hidden="true" /> E-Signature PIN (4–6 Digits) *
                 </label>
                 <input
+                  id="qa-rel-pin"
                   type="password"
                   inputMode="numeric"
                   maxLength={6}
                   required
+                  aria-required="true"
                   placeholder="Enter your PIN"
                   value={signaturePin}
                   onChange={(e) => setSignaturePin(e.target.value.replace(/\D/g, ""))}
@@ -318,10 +322,11 @@ export function QAReleasePage() {
               </div>
 
               <div>
-                <label style={{ display: "block", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
+                <label htmlFor="qa-rel-comments" style={{ display: "block", fontSize: "11.5px", fontWeight: 700, color: "var(--text-secondary)", marginBottom: "4px", textTransform: "uppercase" }}>
                   Release Comments / Deviation Review Notes
                 </label>
                 <textarea
+                  id="qa-rel-comments"
                   rows={2}
                   placeholder="Document QA review comments (required if batch had prior CCP deviations)..."
                   value={comments}

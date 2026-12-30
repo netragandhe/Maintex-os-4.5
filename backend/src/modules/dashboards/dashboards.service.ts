@@ -4147,7 +4147,7 @@ export class DashboardsService {
 
   async acknowledgeWorkInstructions(tenantId: string, payload: { sopId?: string; orderNumber?: string; userId?: string }) {
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
-    let signedByName = "Line Operator";
+    let signedByName = "Operator";
     let resolvedUserId = payload.userId && isValidUuid(payload.userId) ? payload.userId : null;
     try {
       const uRes = resolvedUserId
@@ -5512,7 +5512,7 @@ export class DashboardsService {
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
 
     let validUser: string | null = authenticatedUserId;
-    let handedOverByName = "Line Operator";
+    let handedOverByName = "Operator";
     try {
       const uRes: any = await db.execute(sql`SELECT id, first_name, last_name FROM public.users WHERE id = ${validUser}::uuid AND tenant_id = ${validTenant}::uuid LIMIT 1`);
       const uRows = uRes.rows || uRes;
@@ -6008,7 +6008,7 @@ export class DashboardsService {
         plantId: validPlant || "PLT-01",
         shiftFrom: shiftLabel,
         shiftTo: "Next Shift",
-        handedOverBy: "Operations Supervisor",
+        handedOverBy: "Supervisor",
         receivedBy: "Operations Team",
         notes: `Shift Authorized: ${shiftLabel}. All lines linked to live telemetry stream.`,
         signatureStatus: "SIGNED OFF",
@@ -6726,7 +6726,7 @@ export class DashboardsService {
         type: "Shift Overtime",
         details: `Overtime Authorized (+${hours.toFixed(1)} hrs) for ${lineLabel} — ${shiftLabel}.${payload?.reason ? ` Reason: ${payload.reason}` : ""}`,
         status: "APPROVED",
-        requestedBy: "Operations Supervisor",
+        requestedBy: "Supervisor",
         supervisorComment: `Approved +${hours.toFixed(1)} hrs shift extension`,
         approvedAt: new Date(),
         createdAt: new Date(),
@@ -7419,7 +7419,7 @@ export class DashboardsService {
         shiftTiming: `${sh.start_time || '06:00'} - ${sh.end_time || '14:30'}`,
         date: today,
         line: sh.line || "Line 1 — Packaging",
-        supervisor: sh.supervisor || "Operations Supervisor",
+        supervisor: sh.supervisor || "Supervisor",
         operators: Array.isArray(sh.operators) ? sh.operators : [],
         plannedHeadcount: sh.planned_headcount || 1,
         actualHeadcount: sh.actual_headcount || 1,
@@ -7441,7 +7441,7 @@ export class DashboardsService {
     const endTime = timingParts[1] || "14:30";
     const code = `SHIFT_${Date.now().toString().slice(-4)}`;
     const line = payload.line || "Line 1 — Packaging";
-    const supervisor = payload.supervisor || "Operations Supervisor";
+    const supervisor = payload.supervisor || "Supervisor";
     const plannedHeadcount = Number(payload.plannedHeadcount) || 1;
     const actualHeadcount = Number(payload.actualHeadcount) || 1;
     const shiftStatus = payload.shiftStatus || "Scheduled";
@@ -7619,7 +7619,7 @@ export class DashboardsService {
         plantId: validPlant,
         shiftFrom: id,
         shiftTo: "Next Shift",
-        handedOverBy: "Operations Supervisor",
+        handedOverBy: "Supervisor",
         receivedBy: "Incoming Lead",
         unitsProduced: 0,
         scrapUnits: 0,
@@ -7785,7 +7785,7 @@ export class DashboardsService {
       await db.insert(qaAuditTrail).values(sealQaAudit({
         tenantId,
         plantId,
-        userName: opts.actor || "Operations Supervisor",
+        userName: opts.actor || "Supervisor",
         actionText: `Supervisor Hold ${opts.holdCode || batchRef}: ${opts.holdStatus}${opts.reason ? ` (${opts.reason})` : ""}`,
         entityType: "HOLD",
         entityId: opts.holdCode || batchRef || lotRef || "HOLD",

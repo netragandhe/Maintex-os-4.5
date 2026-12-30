@@ -11,7 +11,8 @@ export function Button({
   type = "button",
   className = "",
   title,
-  style
+  style,
+  ...rest
 }) {
   const variantClass = {
     primary: "btn-primary",
@@ -49,10 +50,11 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       title={title}
+      {...rest}
     >
-      {Icon && <Icon size={size === "sm" ? 14 : 16} />}
+      {Icon && <Icon size={size === "sm" ? 14 : 16} aria-hidden="true" />}
       {sanitizeChildren(children)}
-      {IconRight && <IconRight size={size === "sm" ? 14 : 16} />}
+      {IconRight && <IconRight size={size === "sm" ? 14 : 16} aria-hidden="true" />}
     </button>
   );
 }

@@ -106,8 +106,8 @@ export function QRModal() {
             <span style={{ fontFamily: "var(--font-mono)", fontSize: "16px", fontWeight: 700, color: "var(--accent-blue)" }}>
               {code}
             </span>
-            <Button variant="ghost" size="sm" onClick={handleCopy} title="Copy Code">
-              {copied ? <Check size={14} color="#10B981" /> : <Copy size={14} />}
+            <Button variant="ghost" size="sm" onClick={handleCopy} title="Copy Code" aria-label="Copy code">
+              {copied ? <Check size={14} color="#10B981" aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
             </Button>
           </div>
           {meta.name && (

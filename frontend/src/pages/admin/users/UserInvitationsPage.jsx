@@ -98,13 +98,13 @@ export function UserInvitationsPage() {
 
   const [newInvite, setNewInvite] = useState({
     email: "",
-    role: "Quality / QA",
+    role: "Quality",
     department: ""
   });
 
   const [editForm, setEditForm] = useState({
     email: "",
-    role: "Quality / QA",
+    role: "Quality",
     department: "",
     status: "Pending"
   });
@@ -113,7 +113,7 @@ export function UserInvitationsPage() {
     setEditingInvite(inv);
     setEditForm({
       email: inv.email,
-      role: inv.role,
+      role: normalizeRoleDisplayName(inv.roleCode, inv.role),
       department: inv.department || "",
       status: inv.status || "Pending"
     });
@@ -217,7 +217,7 @@ export function UserInvitationsPage() {
       }
       addToast(`Invitation sent to ${newInvite.email} and saved in database!`, "success");
       setIsModalOpen(false);
-      setNewInvite({ email: "", role: "Quality / QA", department: "" });
+      setNewInvite({ email: "", role: "Quality", department: "" });
     } catch (err) {
       addToast("Failed to send invitation: " + err.message, "error");
     } finally {
@@ -305,7 +305,7 @@ export function UserInvitationsPage() {
                     <strong style={{ color: "var(--text-primary)" }}>{i.email}</strong>
                   </td>
                   <td>
-                    <Badge variant="cyan">{i.role}</Badge>
+                    <Badge variant="cyan">{normalizeRoleDisplayName(i.roleCode, i.role)}</Badge>
                   </td>
                   <td style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 600 }}>{i.department}</td>
                   <td style={{ fontSize: "12px", color: "var(--text-muted)" }}>{i.sentDate}</td>
@@ -414,7 +414,7 @@ export function UserInvitationsPage() {
                 <input
                   type="email"
                   required
-                  placeholder="e.g. employee@maintenx.com"
+                  placeholder="name@company.com"
                   value={newInvite.email}
                   onChange={(e) => setNewInvite({ ...newInvite, email: e.target.value })}
                   className="form-input"
@@ -544,7 +544,7 @@ export function UserInvitationsPage() {
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Assigned Role</span>
-                  <Badge variant="cyan">{viewingInvite.role}</Badge>
+                  <Badge variant="cyan">{normalizeRoleDisplayName(viewingInvite.roleCode, viewingInvite.role)}</Badge>
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Department</span>

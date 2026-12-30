@@ -20,6 +20,7 @@ import { StatCard } from "../../../components/common/StatCard";
 import { useAdmin } from "../../../context/AdminContext";
 import { useApp } from "../../../context/AppContext";
 import adminService from "../../../services/adminService";
+import { normalizeRoleDisplayName } from "../../../utils/roleNormalizer";
 
 export function UserStatusPage() {
   const { users = [], setUsers, updateUserStatus, deleteUser, bulkUpdateStatus } = useAdmin() || {};
@@ -187,7 +188,7 @@ export function UserStatusPage() {
                       <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{u.email}</div>
                     </td>
                     <td>
-                      <Badge variant="cyan">{u.role}</Badge>
+                      <Badge variant="cyan">{normalizeRoleDisplayName(u.roleCode, u.role)}</Badge>
                     </td>
                     <td style={{ fontSize: "12px", color: "var(--text-secondary)" }}>{u.lastLogin || "Today"}</td>
                     <td>
@@ -297,7 +298,7 @@ export function UserStatusPage() {
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Role</span>
-                  <Badge variant="cyan">{viewingUser.role}</Badge>
+                  <Badge variant="cyan">{normalizeRoleDisplayName(viewingUser.roleCode, viewingUser.role)}</Badge>
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Department</span>

@@ -373,7 +373,7 @@ export function ApprovalPermissionsPage() {
                   required
                   value={formData.authorizedRoles}
                   onChange={(e) => setFormData({ ...formData, authorizedRoles: e.target.value })}
-                  placeholder="e.g. QA Manager + Plant Manager"
+                  placeholder="e.g. Quality + Plant Manager"
                   style={{
                     width: "100%",
                     padding: "9px 12px",

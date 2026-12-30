@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { CLIENT_BRANDING } from "../../config/branding";
+import { CLIENT_BRANDING, getPlanDisplayName } from "../../config/branding";
 import { 
   Activity, 
   Gauge, 
@@ -123,7 +123,7 @@ export function LandingPage() {
         } else {
           await billingService.upgradePlan(selectedPlan.id || "standard");
         }
-        addToast(`Subscription successfully upgraded to ${selectedPlan.name}! All entitled modules are now unlocked.`, "success");
+        addToast(`Subscription successfully upgraded to ${getPlanDisplayName(selectedPlan.name)}! All entitled modules are now unlocked.`, "success");
         setIsPlanModalOpen(false);
         navigate("/admin/console");
       } catch (err) {
@@ -174,8 +174,8 @@ export function LandingPage() {
 
       addToast(
         selectedPlan?.isFree
-          ? `Account created for ${ownerName}! Welcome to MaintenX OS.`
-          : `Account created on Trial for ${ownerName}. Complete payment to activate ${selectedPlan.name}.`,
+          ? `Account created for ${ownerName}! Welcome to PlanForge.`
+          : `Account created on Trial for ${ownerName}. Complete payment to activate ${getPlanDisplayName(selectedPlan.name)}.`,
         "success"
       );
       setIsPlanModalOpen(false);
@@ -427,7 +427,7 @@ export function LandingPage() {
             <div className="saas-visual-frame">
               <img
                 src="/assets/landing/hero_smart_factory.jpg"
-                alt="MaintenX OS High-Speed Smart Manufacturing Factory"
+                alt="PlanForge High-Speed Smart Manufacturing Factory"
                 className="saas-visual-img"
               />
 
@@ -593,11 +593,11 @@ export function LandingPage() {
           <div>
             <div className="saas-pill-badge">
               <Award size={12} color="#B27E33" />
-              <span>WHY MAINTENX OS</span>
+              <span>WHY PLANFORGE</span>
             </div>
 
             <h2 className="saas-section-title" style={{ textAlign: "left", margin: "12px 0 16px 0" }}>
-              Why <span className="saas-title-accent">MaintenX OS</span> Stands Out
+              Why <span className="saas-title-accent">PlanForge</span> Stands Out
             </h2>
 
             <p style={{ fontSize: "15px", color: "var(--text-secondary, #6B5B4E)", lineHeight: 1.6, margin: 0 }}>
@@ -687,7 +687,7 @@ export function LandingPage() {
                 {isPopular && <div className="saas-popular-tag">MOST POPULAR</div>}
                 <div>
                   <div className="saas-plan-header">
-                    <h3 className="saas-plan-title">{plan.name}</h3>
+                    <h3 className="saas-plan-title">{getPlanDisplayName(plan.name)}</h3>
                     <div className="saas-plan-subtitle">{subtitleText}</div>
                     <div className="saas-plan-price-wrap">
                       <span className="saas-plan-price">{priceText}</span>
@@ -739,11 +739,11 @@ export function LandingPage() {
           </h2>
 
           <p className="saas-cta-subtitle">
-            Join leading food processing, packaging, and discrete manufacturers operating at peak OEE with MaintenX OS.
+            Join leading food processing, packaging, and discrete manufacturers operating at peak OEE with PlanForge.
           </p>
 
           <button onClick={handleLaunchApp} className="saas-cta-btn">
-            Launch MaintenX OS Now <ArrowRight size={16} />
+            Launch PlanForge Now <ArrowRight size={16} />
           </button>
         </div>
       </section>
@@ -814,28 +814,41 @@ export function LandingPage() {
               <ul className="saas-footer-links">
                 <li><span onClick={() => handleNavClick("/", "home")} className="saas-footer-link">Home Overview</span></li>
                 <li><span onClick={() => handleNavClick("/features", "features")} className="saas-footer-link">Core Features</span></li>
-                <li><span onClick={() => handleNavClick("/why-us", "why-us")} className="saas-footer-link">Why MaintenX OS</span></li>
+                <li><span onClick={() => handleNavClick("/why-us", "why-us")} className="saas-footer-link">Why PlanForge</span></li>
                 <li><span onClick={() => handleNavClick("/pricing", "pricing")} className="saas-footer-link">Subscription Pricing</span></li>
                 <li onClick={() => setIsDemoModalOpen(true)} className="saas-footer-link">Schedule a Demo</li>
               </ul>
             </div>
 
-            {/* Column 4: Contact & Facilities */}
-            <div>
-              <div className="saas-footer-col-title">Plant Facility</div>
-              <div className="saas-footer-contact-item">
-                <MapPin size={15} color="#B27E33" style={{ marginTop: "3px", flexShrink: 0 }} />
-                <span>100 Commerce Way, Demo City, ON L1A 2B3, Canada</span>
+            {/* Column 4: Contact & Facilities (only rendered when client config provides values) */}
+            {(CLIENT_BRANDING.companyAddress || CLIENT_BRANDING.supportPhone || CLIENT_BRANDING.supportEmail || CLIENT_BRANDING.websiteUrl) ? (
+              <div>
+                <div className="saas-footer-col-title">Contact</div>
+                {CLIENT_BRANDING.companyAddress ? (
+                  <div className="saas-footer-contact-item">
+                    <MapPin size={15} color="#B27E33" style={{ marginTop: "3px", flexShrink: 0 }} />
+                    <span>{CLIENT_BRANDING.companyAddress}</span>
+                  </div>
+                ) : null}
+                {CLIENT_BRANDING.supportPhone ? (
+                  <div className="saas-footer-contact-item">
+                    <Phone size={15} color="#B27E33" style={{ flexShrink: 0 }} />
+                    <span>{CLIENT_BRANDING.supportPhone}</span>
+                  </div>
+                ) : null}
+                {CLIENT_BRANDING.supportEmail ? (
+                  <div className="saas-footer-contact-item">
+                    <Mail size={15} color="#B27E33" style={{ flexShrink: 0 }} />
+                    <span>{CLIENT_BRANDING.supportEmail}</span>
+                  </div>
+                ) : null}
+                {CLIENT_BRANDING.websiteUrl ? (
+                  <div className="saas-footer-contact-item">
+                    <span>{CLIENT_BRANDING.websiteUrl}</span>
+                  </div>
+                ) : null}
               </div>
-              <div className="saas-footer-contact-item">
-                <Phone size={15} color="#B27E33" style={{ flexShrink: 0 }} />
-                <span>+1 (555) 010-2000</span>
-              </div>
-              <div className="saas-footer-contact-item">
-                <Mail size={15} color="#B27E33" style={{ flexShrink: 0 }} />
-                <span>operations@demofoods.example</span>
-              </div>
-            </div>
+            ) : null}
           </div>
         </div>
 
@@ -845,7 +858,7 @@ export function LandingPage() {
         <div className="saas-footer-container">
           {/* Footer Copyright Bottom Bar */}
           <div className="saas-footer-bottom">
-            <div>© 2026 MaintenX OS. All rights reserved.</div>
+            <div>© 2026 PlanForge. All rights reserved.</div>
             <div style={{ display: "flex", gap: "20px" }}>
               <span onClick={() => openLegalModal("privacy")} className="saas-legal-link">Privacy Policy</span>
               <span onClick={() => openLegalModal("terms")} className="saas-legal-link">Terms of Service</span>
@@ -890,7 +903,7 @@ export function LandingPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "#B27E33", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  MaintenX OS • Enterprise Walkthrough
+                  PlanForge • Enterprise Walkthrough
                 </span>
                 <h3 style={{ fontSize: "20px", fontWeight: 850, color: "#2B1D11", margin: "4px 0 0 0" }}>
                   Schedule a Factory Demo
@@ -1059,10 +1072,10 @@ export function LandingPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "14px" , flexWrap: "wrap", gap: "10px" }}>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "#B27E33", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  MaintenX OS • Tenant Registration
+                  PlanForge • Tenant Registration
                 </span>
                 <h3 style={{ fontSize: "20px", fontWeight: 850, color: "#2B1D11", margin: "4px 0 0 0" }}>
-                  {isExistingCompany ? `Upgrade Subscription – ${selectedPlan.name}` : `Register Company – ${selectedPlan.name}`}
+                  {isExistingCompany ? `Upgrade Subscription – ${getPlanDisplayName(selectedPlan.name)}` : `Register Company – ${getPlanDisplayName(selectedPlan.name)}`}
                 </h3>
               </div>
               <button
@@ -1083,7 +1096,7 @@ export function LandingPage() {
             <p style={{ fontSize: "13px", color: "#6B5B4E", lineHeight: 1.5, marginBottom: "16px" }}>
               {isExistingCompany 
                 ? "Upgrade your organization's subscription to instantly activate entitled manufacturing modules." 
-                : "Register your company on MaintenX OS with your chosen subscription plan."}
+                : "Register your company on PlanForge with your chosen subscription plan."}
             </p>
 
             {planModalError && (
@@ -1125,7 +1138,7 @@ export function LandingPage() {
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <span style={{ fontSize: "11px", fontWeight: 700, color: "#8C7B6E", textTransform: "uppercase" }}>Current Plan</span>
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>{currentPlanName}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>{getPlanDisplayName(currentPlanName)}</div>
                     </div>
                   </div>
 
@@ -1140,7 +1153,7 @@ export function LandingPage() {
                   }}>
                     <div>
                       <span style={{ fontSize: "10px", fontWeight: 800, color: "#059669", textTransform: "uppercase" }}>Target Plan</span>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11" }}>{selectedPlan.name}</div>
+                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11" }}>{getPlanDisplayName(selectedPlan.name)}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <span style={{ fontSize: "15px", fontWeight: 800, color: "#B27E33" }}>{selectedPlan.price}</span>
@@ -1212,7 +1225,7 @@ export function LandingPage() {
                       gap: "6px"
                     }}
                   >
-                    {isSubmittingPlan ? "Activating Plan..." : `Confirm Upgrade to ${selectedPlan.name} →`}
+                    {isSubmittingPlan ? "Activating Plan..." : `Confirm Upgrade to ${getPlanDisplayName(selectedPlan.name)} →`}
                   </button>
                 </div>
               </form>
@@ -1319,7 +1332,7 @@ export function LandingPage() {
                       <input
                         type="email"
                         required
-                        placeholder="owner@company.com"
+                        placeholder="name@company.com"
                         value={planForm.email}
                         onChange={(e) => setPlanForm({ ...planForm, email: e.target.value })}
                         style={{
@@ -1342,7 +1355,7 @@ export function LandingPage() {
                       </label>
                       <input
                         type="tel"
-                        placeholder="+91 98765 43210"
+                        placeholder="+1 000 000 0000"
                         value={planForm.phone}
                         onChange={(e) => setPlanForm({ ...planForm, phone: e.target.value })}
                         style={{
@@ -1443,7 +1456,7 @@ export function LandingPage() {
                     border: "1.5px solid var(--accent-amber, #C89547)",
                   }}>
                     <span style={{ fontSize: "14px", fontWeight: 800, color: "#2B1D11" }}>
-                      {selectedPlan.name}
+                      {getPlanDisplayName(selectedPlan.name)}
                     </span>
                     <span style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>
                       {selectedPlan.price} {selectedPlan.period}
@@ -1554,7 +1567,7 @@ export function LandingPage() {
                   Legal & Regulatory Governance
                 </span>
                 <h3 style={{ fontSize: "19px", fontWeight: 850, color: "#2B1D11", margin: "2px 0 0 0" }}>
-                  MaintenX OS Trust Center
+                  PlanForge Trust Center
                 </h3>
               </div>
               <button
@@ -1654,7 +1667,7 @@ export function LandingPage() {
                     <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Effective: January 2026</span>
                   </div>
                   <p style={{ marginBottom: "14px" }}>
-                    MaintenX OS is engineered for mission-critical manufacturing facilities. We recognize that industrial sensory signals, PLC ladder data, and plant yields constitute highly proprietary commercial assets.
+                    PlanForge is engineered for mission-critical manufacturing facilities. We recognize that industrial sensory signals, PLC ladder data, and plant yields constitute highly proprietary commercial assets.
                   </p>
                   
                   <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
@@ -1689,13 +1702,13 @@ export function LandingPage() {
                     <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Effective: January 2026</span>
                   </div>
                   <p style={{ marginBottom: "14px" }}>
-                    These Terms of Service govern your organization’s access to the MaintenX OS manufacturing operating system, shopfloor HMIs, and SCADA telemetry ingest engines.
+                    These Terms of Service govern your organization’s access to the PlanForge manufacturing operating system, shopfloor HMIs, and SCADA telemetry ingest engines.
                   </p>
 
                   <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
                     <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>1. 99.99% Telemetry Uptime SLA</div>
                     <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      MaintenX OS guarantees 99.99% availability for production-line monitoring. Local edge gateways buffer up to 72 hours of telemetry during unexpected network outages, guaranteeing zero data loss.
+                      PlanForge guarantees 99.99% availability for production-line monitoring. Local edge gateways buffer up to 72 hours of telemetry during unexpected network outages, guaranteeing zero data loss.
                     </p>
                   </div>
 
@@ -1709,7 +1722,7 @@ export function LandingPage() {
                   <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
                     <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>3. Safety & Physical Override Authority</div>
                     <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      While MaintenX OS provides automated CCP quality gates and predictive recommendations, physical emergency e-stops and plant safety interlocks remain under the supervisory governance of on-site plant engineers.
+                      While PlanForge provides automated CCP quality gates and predictive recommendations, physical emergency e-stops and plant safety interlocks remain under the supervisory governance of on-site plant engineers.
                     </p>
                   </div>
                 </div>
@@ -1724,7 +1737,7 @@ export function LandingPage() {
                     <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Audited: 2026</span>
                   </div>
                   <p style={{ marginBottom: "14px" }}>
-                    MaintenX OS is architected to satisfy stringent pharmaceutical, food & beverage, and heavy manufacturing regulatory frameworks.
+                    PlanForge is architected to satisfy stringent pharmaceutical, food & beverage, and heavy manufacturing regulatory frameworks.
                   </p>
 
                   <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
@@ -1772,7 +1785,7 @@ export function LandingPage() {
               }}
             >
               <span style={{ fontSize: "11px", color: "#8C7B6E" }}>
-                MaintenX OS Compliance & Legal Operations
+                PlanForge Compliance & Legal Operations
               </span>
               <button
                 type="button"

@@ -189,7 +189,7 @@ export function AddCompanyModal({ isOpen, onClose }) {
                 </label>
                 <input
                   type="email"
-                  placeholder="jane@example.com"
+                  placeholder="name@company.com"
                   value={formData.adminEmail}
                   onChange={set("adminEmail")}
                   className="form-input"
@@ -202,7 +202,7 @@ export function AddCompanyModal({ isOpen, onClose }) {
                 </label>
                 <input
                   type="tel"
-                  placeholder="+91 98765 43210"
+                  placeholder="+1 000 000 0000"
                   value={formData.adminPhone}
                   onChange={set("adminPhone")}
                   className="form-input"

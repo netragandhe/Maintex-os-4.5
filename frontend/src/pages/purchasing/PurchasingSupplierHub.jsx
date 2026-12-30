@@ -1467,7 +1467,7 @@ export function PurchasingSupplierHub() {
                     type="email"
                     className="form-input"
                     required
-                    placeholder="orders@vendor.com"
+                    placeholder="name@company.com"
                     value={newSupplier.contactEmail}
                     onChange={(e) => setNewSupplier({ ...newSupplier, contactEmail: e.target.value })}
                     style={{ backgroundColor: "var(--bg-card)" }}
@@ -1479,7 +1479,7 @@ export function PurchasingSupplierHub() {
                   <input
                     type="text"
                     className="form-input"
-                    placeholder="+1 (555) 012-3456"
+                    placeholder="+1 000 000 0000"
                     value={newSupplier.contactPhone}
                     onChange={(e) => setNewSupplier({ ...newSupplier, contactPhone: e.target.value })}
                     style={{ backgroundColor: "var(--bg-card)" }}

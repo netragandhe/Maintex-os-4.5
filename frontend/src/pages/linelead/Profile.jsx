@@ -7,6 +7,7 @@ import { Button } from "../../components/common/Button";
 import { EditProfileModal } from "../../components/common/EditProfileModal";
 import { useApp } from "../../context/AppContext";
 import { dashboardService } from "../../services/dashboardService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
@@ -95,7 +96,7 @@ export function Profile() {
               {profileData.shift && <Badge variant="cyan">{profileData.shift}</Badge>}
               {profileData.plant && <Badge variant="purple">{profileData.plant}</Badge>}
             </div>
-            <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", display: "block" }}>{profileData.role || "—"}</span>
+            <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", display: "block" }}>{normalizeRoleDisplayName("line_lead", profileData.role)}</span>
             <span style={{ fontSize: "12px", color: "var(--text-muted)", display: "block", marginTop: "2px" }}>Employee ID: {profileData.id || "—"}</span>
           </div>
         </div>

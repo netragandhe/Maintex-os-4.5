@@ -528,7 +528,7 @@ export function StaleRecordsPage() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. SKU-9002 (Old Lemon Cola 2023)"
+                  placeholder="e.g. SKU code"
                   value={newRecord.name}
                   onChange={(e) => setNewRecord({ ...newRecord, name: e.target.value })}
                   className="form-input"

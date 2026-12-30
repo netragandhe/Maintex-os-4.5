@@ -4,6 +4,7 @@ import { Button } from "../../../components/common/Button";
 import { Tag, CreditCard, Star, ListCheck } from "lucide-react";
 import { useMasterAdmin } from "../../../context/MasterAdminContext";
 import { useApp } from "../../../context/AppContext";
+import { getPlanDisplayName } from "../../../config/branding";
 
 export function PlanModal({ isOpen, onClose, planToEdit = null }) {
   const { addPlan, editPlan } = useMasterAdmin();
@@ -77,7 +78,7 @@ export function PlanModal({ isOpen, onClose, planToEdit = null }) {
     try {
       if (planToEdit) {
         await editPlan(planToEdit.id, planPayload);
-        addToast(`${formData.name} plan updated successfully`, "success");
+        addToast(`${getPlanDisplayName(formData.name)} plan updated successfully`, "success");
       } else {
         await addPlan({
           ...planPayload,
@@ -85,7 +86,7 @@ export function PlanModal({ isOpen, onClose, planToEdit = null }) {
           accessLevel: "Standard",
           modules: ["produce"]
         });
-        addToast(`${formData.name} plan created successfully`, "success");
+        addToast(`${getPlanDisplayName(formData.name)} plan created successfully`, "success");
       }
       onClose();
     } catch (err) {
@@ -97,7 +98,7 @@ export function PlanModal({ isOpen, onClose, planToEdit = null }) {
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={planToEdit ? `Edit Plan: ${planToEdit.name}` : "Create New Plan"}
+      title={planToEdit ? `Edit Plan: ${getPlanDisplayName(planToEdit.name)}` : "Create New Plan"}
       subtitle={planToEdit ? "Changes will sync to both Master Admin and Landing Page" : "Add a configurable subscription plan"}
       footer={
         <>
@@ -117,7 +118,7 @@ export function PlanModal({ isOpen, onClose, planToEdit = null }) {
             <label style={{ display: "block", fontSize: "12.5px", fontWeight: 600, color: "var(--text-primary)", marginBottom: "4px" }}>Plan Name *</label>
             <input 
               type="text" 
-              placeholder="e.g. Bundles, Plant Pilot, MaintenX OS Complete" 
+              placeholder={`e.g. Bundles, Plant Pilot, ${getPlanDisplayName("MaintenX OS Complete")}`} 
               value={formData.name}
               onChange={e => setFormData({...formData, name: e.target.value})}
               className="form-input"

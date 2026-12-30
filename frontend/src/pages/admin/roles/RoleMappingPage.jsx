@@ -93,7 +93,7 @@ export function RoleMappingPage() {
     setEditingUser(u);
     setEditFormData({
       name: u.name || "",
-      role: u.role || (roles[0]?.name || "Line Operator"),
+      role: normalizeRoleDisplayName(u.roleCode, u.role) || (roles[0]?.name ? normalizeRoleDisplayName(roles[0]?.code, roles[0]?.name) : "Operator"),
       department: u.department || "Operations",
       plant: u.plant || ""
     });
@@ -418,7 +418,7 @@ export function RoleMappingPage() {
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Current Role</span>
-                  <Badge variant="cyan">{viewingUser.role}</Badge>
+                  <Badge variant="cyan">{normalizeRoleDisplayName(viewingUser.roleCode, viewingUser.role)}</Badge>
                 </div>
                 <div>
                   <span style={{ fontSize: "11px", color: "var(--text-muted)", display: "block" }}>Department</span>

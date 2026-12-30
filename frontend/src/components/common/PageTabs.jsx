@@ -35,28 +35,34 @@ export function PageTabs() {
         borderRadius: "10px 10px 0 0",
       }}
     >
-      {activeGroup.tabs.map((tab) => (
-        <NavLink
-          key={tab.path}
-          to={tab.path}
-          end
-          role="tab"
-          style={({ isActive }) => ({
-            display: "inline-flex",
-            alignItems: "center",
-            padding: "12px 16px",
-            fontSize: "13px",
-            fontWeight: isActive ? 700 : 500,
-            color: isActive ? "#B27E33" : "var(--text-secondary, #6B5B4E)",
-            borderBottom: isActive ? "2px solid #B27E33" : "2px solid transparent",
-            textDecoration: "none",
-            whiteSpace: "nowrap",
-            transition: "color 0.15s ease, border-color 0.15s ease",
-          })}
-        >
-          {tab.label}
-        </NavLink>
-      ))}
+      {activeGroup.tabs.map((tab) => {
+        const isTabActive =
+          location.pathname === tab.path || location.pathname.startsWith(tab.path + "/");
+        return (
+          <NavLink
+            key={tab.path}
+            to={tab.path}
+            end
+            role="tab"
+            aria-selected={isTabActive}
+            aria-current={isTabActive ? "page" : undefined}
+            style={({ isActive }) => ({
+              display: "inline-flex",
+              alignItems: "center",
+              padding: "12px 16px",
+              fontSize: "13px",
+              fontWeight: isActive ? 700 : 500,
+              color: isActive ? "#B27E33" : "var(--text-secondary, #6B5B4E)",
+              borderBottom: isActive ? "2px solid #B27E33" : "2px solid transparent",
+              textDecoration: "none",
+              whiteSpace: "nowrap",
+              transition: "color 0.15s ease, border-color 0.15s ease",
+            })}
+          >
+            {tab.label}
+          </NavLink>
+        );
+      })}
     </div>
   );
 }

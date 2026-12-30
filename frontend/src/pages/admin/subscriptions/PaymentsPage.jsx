@@ -8,6 +8,7 @@ import { useMasterAdmin } from "../../../context/MasterAdminContext";
 import { masterAdminService } from "../../../services/masterAdminService";
 import { useApp } from "../../../context/AppContext";
 import { InvoiceModal } from "./InvoiceModal";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function PaymentsPage() {
   const { payments, markPaymentPaid, logInvoiceDownload, fetchPayments } = useMasterAdmin();
@@ -59,10 +60,20 @@ export function PaymentsPage() {
       const currency = inv.currency || "USD";
       const amount = Number(inv.amount || 0);
 
+      const issuerLines = [
+        `Issued By:      ${CLIENT_BRANDING.companyName}`,
+        CLIENT_BRANDING.companyAddress ? `Address:        ${CLIENT_BRANDING.companyAddress}` : null,
+        CLIENT_BRANDING.supportEmail ? `Support Email:  ${CLIENT_BRANDING.supportEmail}` : null,
+        CLIENT_BRANDING.supportPhone ? `Support Phone:  ${CLIENT_BRANDING.supportPhone}` : null,
+        CLIENT_BRANDING.websiteUrl ? `Website:        ${CLIENT_BRANDING.websiteUrl}` : null,
+      ].filter(Boolean);
+
       const invoiceContent = [
         `=============================================================`,
-        `MAINTENX OS - OFFICIAL TAX INVOICE / RECEIPT`,
+        `${CLIENT_BRANDING.companyName.toUpperCase()} - OFFICIAL TAX INVOICE / RECEIPT`,
         `=============================================================`,
+        ...issuerLines,
+        `-------------------------------------------------------------`,
         `Invoice ID:     ${id}`,
         `Company:        ${company}`,
         `Tenant ID:      ${tenantId}`,
@@ -77,7 +88,7 @@ export function PaymentsPage() {
         `Tax (0%):       ${currency} 0.00`,
         `Total Paid:     ${currency} ${amount.toLocaleString()}`,
         `=============================================================`,
-        `Generated via MaintenX OS Super Admin Controller`,
+        `Generated via ${CLIENT_BRANDING.companyName} Super Admin Controller`,
         `Audit Verified: Yes (PostgreSQL Backend)`,
       ].join("\n");
 

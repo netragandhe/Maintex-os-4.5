@@ -353,7 +353,7 @@ export function CCPChecks() {
 
       {/* KPI Summary Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "14px", width: "100%" }}>
-        <div onClick={() => { setStatusFilter("ALL"); scrollToTable(); }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: statusFilter === "ALL" ? "2px solid #C89547" : "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
+        <div role="button" tabIndex={0} aria-pressed={statusFilter === "ALL"} onClick={() => { setStatusFilter("ALL"); scrollToTable(); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setStatusFilter("ALL"); scrollToTable(); } }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: statusFilter === "ALL" ? "2px solid #C89547" : "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
             <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary, #6B5B4E)" }}>TOTAL CCP CHECKS</span>
             <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(200, 149, 71, 0.12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#B27E33" }}>
@@ -366,7 +366,7 @@ export function CCPChecks() {
           </div>
         </div>
 
-        <div onClick={() => { setStatusFilter((prev) => (prev === "PASS" ? "ALL" : "PASS")); scrollToTable(); }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: statusFilter === "PASS" ? "2px solid #059669" : "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
+        <div role="button" tabIndex={0} aria-pressed={statusFilter === "PASS"} onClick={() => { setStatusFilter((prev) => (prev === "PASS" ? "ALL" : "PASS")); scrollToTable(); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setStatusFilter((prev) => (prev === "PASS" ? "ALL" : "PASS")); scrollToTable(); } }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: statusFilter === "PASS" ? "2px solid #059669" : "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
             <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary, #6B5B4E)" }}>PASSED CHECKS</span>
             <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(200, 149, 71, 0.12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#B27E33" }}>
@@ -379,7 +379,7 @@ export function CCPChecks() {
           </div>
         </div>
 
-        <div onClick={() => { setStatusFilter((prev) => (prev === "FAIL" ? "ALL" : "FAIL")); scrollToTable(); }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: statusFilter === "FAIL" ? "2px solid #DC2626" : "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
+        <div role="button" tabIndex={0} aria-pressed={statusFilter === "FAIL"} onClick={() => { setStatusFilter((prev) => (prev === "FAIL" ? "ALL" : "FAIL")); scrollToTable(); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setStatusFilter((prev) => (prev === "FAIL" ? "ALL" : "FAIL")); scrollToTable(); } }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: statusFilter === "FAIL" ? "2px solid #DC2626" : "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
             <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary, #6B5B4E)" }}>FAILED CHECKS</span>
             <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(200, 149, 71, 0.12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#B27E33" }}>
@@ -390,7 +390,7 @@ export function CCPChecks() {
           <div style={{ fontSize: "11px", color: "#8B6914", fontWeight: 700, marginTop: "4px" }}>{failCount > 0 ? "Action Required" : "Zero Failures"}</div>
         </div>
 
-        <div onClick={scrollToTable} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
+        <div role="button" tabIndex={0} onClick={scrollToTable} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); scrollToTable(); } }} style={{ cursor: "pointer", backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" , flexWrap: "wrap", gap: "10px" }}>
             <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary, #6B5B4E)" }}>CHECK SCHEDULE</span>
             <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "rgba(200, 149, 71, 0.12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#B27E33" }}>
@@ -547,6 +547,7 @@ export function CCPChecks() {
                           </button>
                           <button
                             type="button"
+                            aria-label={`Delete CCP record ${c.ccpCode}`}
                             onClick={(e) => handleDeleteCcp(c.id, e)}
                             title="Delete CCP Record"
                             style={{
@@ -591,7 +592,7 @@ export function CCPChecks() {
           zIndex: 9999,
           padding: "20px"
         }}>
-          <div style={{
+          <div role="dialog" aria-modal="true" aria-labelledby="ccp-record-title" style={{
             backgroundColor: "#FFFFFF",
             borderRadius: "16px",
             border: "1px solid #E8DDCF",
@@ -603,17 +604,18 @@ export function CCPChecks() {
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <ShieldCheck size={20} color="#B27E33" />
-                <h3 style={{ margin: 0, fontSize: "17px", fontWeight: 850, color: "#2B1D11" }}>
+                <ShieldCheck size={20} color="#B27E33" aria-hidden="true" />
+                <h3 id="ccp-record-title" style={{ margin: 0, fontSize: "17px", fontWeight: 850, color: "#2B1D11" }}>
                   Record Critical Control Point (CCP)
                 </h3>
               </div>
               <button 
                 type="button" 
+                aria-label="Close"
                 onClick={() => setShowModal(false)}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E" }}
               >
-                <X size={20} />
+                <X size={20} aria-hidden="true" />
               </button>
             </div>
 
@@ -675,7 +677,7 @@ export function CCPChecks() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
+                <label htmlFor="ccp-batch-select" style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
                   Production Batch:
                 </label>
                 {batches.length === 0 ? (
@@ -684,9 +686,11 @@ export function CCPChecks() {
                   </div>
                 ) : (
                   <select
+                    id="ccp-batch-select"
                     value={selectedBatchId}
                     onChange={e => setSelectedBatchId(e.target.value)}
                     required
+                    aria-required="true"
                     style={{
                       padding: "9px 12px",
                       borderRadius: "8px",
@@ -708,12 +712,16 @@ export function CCPChecks() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
+                <label htmlFor="ccp-actual-val" style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
                   Actual Sensor Reading ({selectedSpec?.uom || "Numeric Value"}):
                 </label>
                 <input
+                  id="ccp-actual-val"
                   type="number"
                   step="any"
+                  aria-required="true"
+                  aria-invalid={Boolean(formError)}
+                  aria-describedby={formError ? "ccp-form-error" : undefined}
                   placeholder={selectedSpec?.uom ? `Enter numeric value in ${selectedSpec.uom}` : "Enter numeric reading (e.g. 76.0)"}
                   value={newVal}
                   onChange={e => setNewVal(e.target.value)}
@@ -733,10 +741,11 @@ export function CCPChecks() {
 
               <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
                 <div style={{ flex: 1, minWidth: "180px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
+                  <label htmlFor="ccp-inspector" style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
                     Signed-In QA Inspector (Read-Only):
                   </label>
                   <input
+                    id="ccp-inspector"
                     type="text"
                     value={signedInName || "Authenticated User"}
                     readOnly
@@ -755,16 +764,20 @@ export function CCPChecks() {
                   />
                 </div>
                 <div style={{ flex: 1, minWidth: "180px", display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase", display: "flex", alignItems: "center", gap: "4px" }}>
-                    <Lock size={11} color="#B27E33" /> E-Signature PIN (4–6 Digits) *
+                  <label htmlFor="ccp-sig-pin" style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase", display: "flex", alignItems: "center", gap: "4px" }}>
+                    <Lock size={11} color="#B27E33" aria-hidden="true" /> E-Signature PIN (4–6 Digits) *
                   </label>
                   <div style={{ position: "relative" }}>
                     <input
+                      id="ccp-sig-pin"
                       type={showPin ? "text" : "password"}
                       name="ccp-signature-pin"
                       autoComplete="new-password"
                       inputMode="numeric"
                       maxLength={6}
+                      aria-required="true"
+                      aria-invalid={Boolean(formError)}
+                      aria-describedby={formError ? "ccp-form-error" : undefined}
                       placeholder="Enter your 4-6 digit PIN"
                       value={signaturePin}
                       onChange={e => { setSignaturePin(e.target.value.replace(/\D/g, "")); setFormError(""); }}
@@ -807,10 +820,11 @@ export function CCPChecks() {
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <label style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
+                <label htmlFor="ccp-audit-notes" style={{ fontSize: "11.5px", fontWeight: 800, color: "#6B5B4E", textTransform: "uppercase" }}>
                   Audit Notes (Optional):
                 </label>
                 <input
+                  id="ccp-audit-notes"
                   type="text"
                   placeholder="Sensor probe ID or corrective context..."
                   value={notes}
@@ -840,7 +854,10 @@ export function CCPChecks() {
               </div>
 
               {formError && (
-                <div style={{
+                <div
+                  id="ccp-form-error"
+                  role="alert"
+                  style={{
                   padding: "10px 12px",
                   borderRadius: "8px",
                   backgroundColor: "#FEF2F2",
@@ -910,7 +927,7 @@ export function CCPChecks() {
           zIndex: 9999,
           padding: "20px"
         }}>
-          <div style={{
+          <div role="dialog" aria-modal="true" aria-labelledby="ccp-detail-title" style={{
             backgroundColor: "#FFFFFF",
             borderRadius: "16px",
             border: "1px solid #E8DDCF",
@@ -923,14 +940,15 @@ export function CCPChecks() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" , flexWrap: "wrap", gap: "10px" }}>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "#B27E33", textTransform: "uppercase" }}>[{selectedDetail.ccpCode}] CCP Full Verification Dossier</span>
-                <h3 style={{ margin: "2px 0 0 0", fontSize: "18px", fontWeight: 850, color: "#2B1D11" }}>{selectedDetail.name}</h3>
+                <h3 id="ccp-detail-title" style={{ margin: "2px 0 0 0", fontSize: "18px", fontWeight: 850, color: "#2B1D11" }}>{selectedDetail.name}</h3>
               </div>
               <button 
                 type="button" 
+                aria-label="Close"
                 onClick={() => setSelectedDetail(null)}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E" }}
               >
-                <X size={20} />
+                <X size={20} aria-hidden="true" />
               </button>
             </div>
 

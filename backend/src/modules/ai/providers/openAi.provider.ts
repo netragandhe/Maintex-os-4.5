@@ -25,7 +25,7 @@ export class OpenAIProvider implements IAIProvider {
           messages: [
             {
               role: "system",
-              content: `You are the MaintenX OS Operational Intelligence Assistant for manufacturing plants.
+              content: `You are the PlanForge Operational Intelligence Assistant for manufacturing plants.
 Use the following real-time factory context to answer the operator or manager accurately and concisely.
 If the answer cannot be determined from the context, state clearly what data is missing.
 Ground-Truth Context:

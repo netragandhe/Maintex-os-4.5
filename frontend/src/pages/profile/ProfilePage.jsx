@@ -23,6 +23,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { maintenanceService } from "../../services/maintenanceService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function ProfilePage() {
   const { userProfile, updateUserProfile, refreshProfile, workOrders, pmSchedules } = useCMMS();
@@ -37,7 +38,10 @@ export function ProfilePage() {
   const profile = {
     ...(userProfile || {}),
     name: (sameUser ? userProfile?.name : sessionUser.name) || sessionUser.name || sessionUser.email || "",
-    role: (sameUser ? userProfile?.role : (sessionUser.role || currentRole?.label)) || sessionUser.role || currentRole?.label || "",
+    role: normalizeRoleDisplayName(
+      sessionUser.roleCode || currentRole?.id,
+      (sameUser ? userProfile?.role : (sessionUser.role || currentRole?.label)) || sessionUser.role || currentRole?.label || ""
+    ),
     avatar: (sameUser ? userProfile?.avatar : sessionUser.avatar) || sessionUser.avatar || "",
     bio: userProfile?.bio || "",
     email: (sameUser ? userProfile?.email : sessionUser.email) || sessionUser.email || "",
@@ -153,6 +157,7 @@ export function ProfilePage() {
               <h2 style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary, #2B1D11)" }}>
                 {profile.name || "—"}
               </h2>
+              {profile.role ? <Badge variant="cyan">{profile.role}</Badge> : null}
             </div>
 
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px", maxWidth: "680px" }}>

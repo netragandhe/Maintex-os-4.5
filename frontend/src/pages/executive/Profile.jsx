@@ -5,20 +5,24 @@ import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { EditProfileModal } from "../../components/common/EditProfileModal";
 import { useApp } from "../../context/AppContext";
+import { useRole } from "../../context/RoleContext";
 import executiveService from "../../services/executiveService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
+  const { currentRole } = useRole() || {};
+  const sessionUser = currentRole?.user || {};
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [profileData, setProfileData] = useState({
-    email: "enterprise.operator@maintenx.internal",
-    phone: "+1 (555) 999-0000",
-    plant: "Global Portfolio (All Plants)",
-    shift: "Corporate (09:00 - 17:00)",
-    role: "VP of Global Manufacturing Operations",
-    name: "Enterprise Operator",
-    employeeId: "EMP-0001"
+    email: sessionUser.email || "",
+    phone: sessionUser.phone || "",
+    plant: sessionUser.plant || "",
+    shift: sessionUser.shift || "",
+    role: normalizeRoleDisplayName("executive", sessionUser.role || currentRole?.label),
+    name: sessionUser.name || "",
+    employeeId: sessionUser.employeeId || ""
   });
 
   const [certifications, setCertifications] = useState([]);
@@ -31,13 +35,13 @@ export function Profile() {
       const data = res.data || res;
       if (data) {
         setProfileData({
-          email: data.email || "enterprise.operator@maintenx.internal",
-          phone: data.phone || "+1 (555) 999-0000",
-          plant: data.plant || "Global Portfolio (All Plants)",
-          shift: data.shift || "Corporate (09:00 - 17:00)",
-          role: data.role || "VP of Global Manufacturing Operations",
-          name: data.name || "Enterprise Operator",
-          employeeId: data.employeeId || "EMP-0001"
+          email: data.email || sessionUser.email || "",
+          phone: data.phone || sessionUser.phone || "",
+          plant: data.plant || sessionUser.plant || "",
+          shift: data.shift || sessionUser.shift || "",
+          role: normalizeRoleDisplayName("executive", data.role),
+          name: data.name || sessionUser.name || "",
+          employeeId: data.employeeId || sessionUser.employeeId || ""
         });
         if (Array.isArray(data.certifications)) {
           setCertifications(data.certifications);
@@ -57,6 +61,14 @@ export function Profile() {
   useEffect(() => {
     fetchProfile();
   }, []);
+
+  const initials = (profileData.name || sessionUser.name || "")
+    .split(" ")
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase() || "—";
 
   const handleSaveProfile = async (data) => {
     try {
@@ -106,16 +118,16 @@ export function Profile() {
                   fontWeight: 800
                 }}
               >
-                EO
+                {initials}
               </div>
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px", flexWrap: "wrap" }}>
-                  <h2 style={{ fontSize: "22px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>{profileData.name}</h2>
+                  <h2 style={{ fontSize: "22px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>{profileData.name || "—"}</h2>
                   <Badge variant="cyan">Admin Authority</Badge>
                   <Badge variant="purple">Portfolio Lead</Badge>
                 </div>
-                <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", display: "block" }}>{profileData.role}</span>
-                <span style={{ fontSize: "12px", color: "var(--text-muted)", display: "block", marginTop: "2px" }}>Employee ID: {profileData.employeeId}</span>
+                <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", display: "block" }}>{normalizeRoleDisplayName("executive", profileData.role)}</span>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)", display: "block", marginTop: "2px" }}>Employee ID: {profileData.employeeId || "—"}</span>
               </div>
             </div>
             
@@ -124,19 +136,19 @@ export function Profile() {
             <div style={{ padding: "20px 24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "20px" }}>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", display: "block", marginBottom: "6px" }}>Email Address</span>
-                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.email}</span>
+                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.email || "—"}</span>
               </div>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", display: "block", marginBottom: "6px" }}>Phone / Extension</span>
-                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.phone}</span>
+                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.phone || "—"}</span>
               </div>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", display: "block", marginBottom: "6px" }}>Assigned Plant Facility</span>
-                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.plant}</span>
+                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.plant || "—"}</span>
               </div>
               <div>
                 <span style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", display: "block", marginBottom: "6px" }}>Shift Assignment</span>
-                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.shift}</span>
+                <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>{profileData.shift || "—"}</span>
               </div>
             </div>
           </Card>
@@ -193,7 +205,7 @@ export function Profile() {
                 ))
               ) : (
                 <div style={{ padding: "12px 16px", borderRadius: "6px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", fontSize: "13px", color: "var(--text-muted)" }}>
-                  Role: <strong style={{ color: "var(--text-primary)" }}>{profileData.role || "—"}</strong> (no granular permissions listed)
+                  Role: <strong style={{ color: "var(--text-primary)" }}>{normalizeRoleDisplayName("executive", profileData.role)}</strong> (no granular permissions listed)
                 </div>
               )}
             </div>

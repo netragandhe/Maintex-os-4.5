@@ -4,6 +4,7 @@ import { Card } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { useApp } from "../../context/AppContext";
 import { authService } from "../../services/authService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
@@ -35,7 +36,7 @@ export function Profile() {
             ...prev,
             name: fullName,
             initials: initials || "—",
-            role: u.role ? u.role.replace("_", " ") : "—"
+            role: normalizeRoleDisplayName(u.role, u.roleName || u.role) || "Planner"
           }));
         }
       } catch (err) {
@@ -58,7 +59,7 @@ export function Profile() {
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", maxWidth: "100%" }}>
       <div style={{ marginBottom: "8px" }}>
         <h1 style={{ fontSize: "24px", fontWeight: 800, color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
-          Supply Planner / Scheduler Profile
+          Planner Profile
         </h1>
 
       </div>

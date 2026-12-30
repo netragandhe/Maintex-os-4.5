@@ -63,7 +63,7 @@ export function Login() {
       const res = await loginWithCredentials(username.trim(), password);
       if (res?.success) {
         const displayName = res.user?.name || (res.user?.firstName ? `${res.user.firstName} ${res.user.lastName || ""}`.trim() : "User");
-        addToast(`Authenticated as ${res.role?.label || "User"} (${displayName})! Welcome to MaintenX OS.`, "success");
+        addToast(`Authenticated as ${res.role?.label || "User"} (${displayName})! Welcome to PlanForge.`, "success");
         navigate(res.role?.defaultRoute || "/command-center");
         return;
       }
@@ -378,7 +378,7 @@ export function Login() {
                   {CLIENT_BRANDING.primaryName} <span style={{ color: "#B27E33" }}>{CLIENT_BRANDING.accentName}</span>
                 </h1>
                 <p style={{ fontSize: "11.5px", color: "var(--text-secondary)", margin: "3px 0 0 0", fontWeight: 600 }}>
-                  MaintenX OS Operations Portal • Demo Operations Center
+                  PlanForge Operations Portal • Demo Operations Center
                 </p>
               </div>
             </div>
@@ -388,6 +388,9 @@ export function Login() {
             {/* Error Alert Banner */}
             {authError && (
               <div
+                id="login-error"
+                role="alert"
+                aria-live="assertive"
                 style={{
                   display: "flex",
                   alignItems: "flex-start",
@@ -425,6 +428,7 @@ export function Login() {
                 </div>
                 <button
                   type="button"
+                  aria-label="Dismiss error"
                   onClick={() => setAuthError(null)}
                   style={{
                     background: "transparent",
@@ -439,7 +443,7 @@ export function Login() {
                   }}
                   title="Dismiss error"
                 >
-                  <X size={16} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -448,14 +452,18 @@ export function Login() {
             <div className="login-inputs-stack">
               {/* Corporate Email */}
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11.5px", fontWeight: 800, color: "var(--text-secondary)", letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: "7px" }}>
-                  <User size={13} color="#B27E33" /> Corporate Email
+                <label htmlFor="login-email" className="form-label" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11.5px", fontWeight: 800, color: "var(--text-secondary)", letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: "7px" }}>
+                  <User size={13} color="#B27E33" aria-hidden="true" /> Corporate Email
                 </label>
                 <input
+                  id="login-email"
                   type="email"
                   className="form-input-amber"
-                  placeholder="e.g. plant.manager@maintenx.com"
+                  placeholder="name@company.com"
                   autoComplete="email"
+                  aria-required="true"
+                  aria-invalid={Boolean(authError)}
+                  aria-describedby={authError ? "login-error" : undefined}
                   value={username}
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -480,15 +488,19 @@ export function Login() {
 
               {/* Security Password */}
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11.5px", fontWeight: 800, color: "var(--text-secondary)", letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: "7px" }}>
-                  <Lock size={13} color="#B27E33" /> Security Password
+                <label htmlFor="login-password" className="form-label" style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11.5px", fontWeight: 800, color: "var(--text-secondary)", letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: "7px" }}>
+                  <Lock size={13} color="#B27E33" aria-hidden="true" /> Security Password
                 </label>
                 <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
                   <input
+                    id="login-password"
                     type={showPassword ? "text" : "password"}
                     className="form-input-amber"
                     placeholder="Enter security password"
                     autoComplete="current-password"
+                    aria-required="true"
+                    aria-invalid={Boolean(authError)}
+                    aria-describedby={authError ? "login-error" : undefined}
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
@@ -511,6 +523,8 @@ export function Login() {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
                     onClick={() => setShowPassword(!showPassword)}
                     style={{
                       position: "absolute",
@@ -526,7 +540,7 @@ export function Login() {
                     }}
                     title={showPassword ? "Hide password" : "Show password"}
                   >
-                    {showPassword ? <EyeOff size={18} color="#8C5B23" /> : <Eye size={18} color="var(--text-muted)" />}
+                    {showPassword ? <EyeOff size={18} color="#8C5B23" aria-hidden="true" /> : <Eye size={18} color="var(--text-muted)" aria-hidden="true" />}
                   </button>
                 </div>
               </div>
@@ -577,7 +591,7 @@ export function Login() {
                 onMouseEnter={(e) => !isSubmitting && (e.currentTarget.style.transform = "scale(1.012)")}
                 onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
               >
-                <Sparkles size={16} /> {isSubmitting ? "Verifying Credentials..." : "Sign In to MaintenX OS"}
+                <Sparkles size={16} /> {isSubmitting ? "Verifying Credentials..." : "Sign In to PlanForge"}
               </button>
             </div>
           </form>

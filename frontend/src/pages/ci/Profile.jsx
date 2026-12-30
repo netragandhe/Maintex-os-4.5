@@ -23,6 +23,7 @@ import { useRole } from "../../context/RoleContext";
 import { useCI } from "../../context/CIContext";
 import { maintenanceService } from "../../services/maintenanceService";
 import { usePlantShifts } from "../../hooks/usePlantShifts";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const navigate = useNavigate();
@@ -34,14 +35,14 @@ export function Profile() {
   const user = currentRole?.user || currentUser || {};
 
   const [profile, setProfile] = useState(() => ({
-    name: user.name || "Continuous Improvement Engineer",
-    role: user.role || currentRole?.label || "Lead CI & Manufacturing Engineer",
-    department: "Continuous Improvement & Engineering",
-    email: user.email || "ci@maintenx.com",
-    phone: user.phone || "+1 (555) 492-8830",
-    employeeId: user.employeeId || "EMP-8842",
-    plant: user.plant || "Plant 1 — Main Processing Facility",
-    shift: user.shift || "Day Shift (08:00 - 17:00)",
+    name: user.name || normalizeRoleDisplayName("ci_engineer"),
+    role: normalizeRoleDisplayName(user.roleCode || currentRole?.id || "ci_engineer", user.role || currentRole?.label),
+    department: user.department || "Continuous Improvement & Engineering",
+    email: user.email || "",
+    phone: user.phone || "",
+    employeeId: user.employeeId || "",
+    plant: user.plant || "",
+    shift: user.shift || "",
     timezone: "UTC-05:00 (Eastern Time)",
     emailAlerts: true,
     pushAlerts: true,
@@ -54,22 +55,26 @@ export function Profile() {
       .then((res) => {
         const data = res?.data || res;
         if (active && data && typeof data === "object" && (data.name || data.email)) {
+          const sameUser =
+            !user?.email ||
+            !data.email ||
+            data.email.toLowerCase() === user.email.toLowerCase();
           setProfile((prev) => ({
             ...prev,
-            name: data.name || prev.name,
-            role: data.role || prev.role,
-            department: data.department || prev.department,
-            email: data.email || prev.email,
-            phone: data.phone || prev.phone,
-            employeeId: data.employeeId || prev.employeeId,
-            plant: data.plant || prev.plant,
-            shift: data.shift || prev.shift,
+            name: (sameUser ? data.name : user.name) || prev.name,
+            role: normalizeRoleDisplayName(user.roleCode || currentRole?.id || "ci_engineer", (sameUser ? data.role : user.role) || prev.role),
+            department: (sameUser ? data.department : user.department) || prev.department,
+            email: (sameUser ? data.email : user.email) || user.email || prev.email,
+            phone: (sameUser ? data.phone : user.phone) || user.phone || prev.phone,
+            employeeId: (sameUser ? data.employeeId : user.employeeId) || prev.employeeId,
+            plant: (sameUser ? data.plant : user.plant) || prev.plant,
+            shift: (sameUser ? data.shift : user.shift) || prev.shift,
           }));
         }
       })
       .catch((err) => console.warn("Profile load:", err.message));
     return () => { active = false; };
-  }, []);
+  }, [user?.email]);
 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [formData, setFormData] = useState({ ...profile });
@@ -159,10 +164,10 @@ export function Profile() {
               <Badge variant="cyan">{profile.department}</Badge>
             </div>
             <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px", fontWeight: 600 }}>
-              {profile.role}
+              {normalizeRoleDisplayName(user.roleCode || currentRole?.id || "ci_engineer", profile.role)}
             </div>
             <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
-              Employee ID: <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{profile.employeeId}</strong>
+              Employee ID: <strong style={{ color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{profile.employeeId || "—"}</strong>
             </div>
           </div>
         </div>
@@ -181,7 +186,7 @@ export function Profile() {
             <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 800, textTransform: "uppercase" }}>Email Address</span>
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-primary)" }}>
               <Mail size={14} color="#8C5B23" />
-              <span>{profile.email}</span>
+              <span>{profile.email || "—"}</span>
             </div>
           </div>
 
@@ -189,7 +194,7 @@ export function Profile() {
             <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 800, textTransform: "uppercase" }}>Phone / Extension</span>
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-primary)" }}>
               <Phone size={14} color="#8C5B23" />
-              <span>{profile.phone}</span>
+              <span>{profile.phone || "—"}</span>
             </div>
           </div>
 
@@ -197,7 +202,7 @@ export function Profile() {
             <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 800, textTransform: "uppercase" }}>Assigned Plant Facility</span>
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-primary)" }}>
               <Building size={14} color="#8C5B23" />
-              <span>{profile.plant}</span>
+              <span>{profile.plant || "—"}</span>
             </div>
           </div>
 
@@ -205,7 +210,7 @@ export function Profile() {
             <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 800, textTransform: "uppercase" }}>Shift Assignment</span>
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-primary)" }}>
               <Clock size={14} color="#8C5B23" />
-              <span>{profile.shift}</span>
+              <span>{profile.shift || "—"}</span>
             </div>
           </div>
         </div>
@@ -345,6 +350,7 @@ export function Profile() {
                   <input
                     type="email"
                     required
+                    placeholder="name@company.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="form-input"
@@ -353,10 +359,10 @@ export function Profile() {
                 </div>
 
                 <div>
-                  <label className="form-label">Phone / Ext *</label>
+                  <label className="form-label">Phone / Ext</label>
                   <input
                     type="text"
-                    required
+                    placeholder="+1 000 000 0000"
                     value={formData.phone}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     className="form-input"

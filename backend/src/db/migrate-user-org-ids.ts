@@ -5,7 +5,7 @@ import { pool } from "../config/database.js";
  * - Adds canonical UUID foreign key columns `plant_id`, `department_id`, `role_id` to `public.users`
  * - Adds `plant_id`, `department_id`, `role_id` to `public.user_invitations`
  * - Fixes legacy code values in `public.departments.plant_id` (e.g., "PLT-01") to canonical plant UUIDs
- * - Ensures `company_admin` ("Company Administrator") role exists in `public.roles`
+ * - Ensures `company_admin` ("Company Admin") role exists in `public.roles`
  * - Backfills canonical IDs on existing user rows without deleting/overwriting existing text columns
  */
 export async function runUserOrgIdStandardizationMigration() {
@@ -27,7 +27,7 @@ export async function runUserOrgIdStandardizationMigration() {
       ADD COLUMN IF NOT EXISTS role_id UUID REFERENCES public.roles(id) ON DELETE SET NULL;
     `);
 
-    // Ensure Company Administrator system role exists cleanly
+    // Ensure Company Admin system role exists cleanly
     const existingCompanyAdmin = await client.query(`
       SELECT id FROM public.roles WHERE LOWER(code) = 'company_admin' LIMIT 1;
     `);
@@ -37,7 +37,7 @@ export async function runUserOrgIdStandardizationMigration() {
       await client.query(
         `
         INSERT INTO public.roles (tenant_id, code, name, description, is_system)
-        VALUES ($1, 'company_admin', 'Company Administrator', 'Company-level administrator with full organization setup access', true);
+        VALUES ($1, 'company_admin', 'Company Admin', 'Company-level administrator with full organization setup access', true);
         `,
         [defaultTenantId]
       );

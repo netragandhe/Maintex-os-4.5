@@ -7,15 +7,16 @@ export function ParetoChart({
   const [hovered, setHovered] = useState(null);
   if (!items || items.length === 0) {
     return (
-      <div style={{ height: `${height}px`, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+      <div role="img" aria-label="Pareto chart, no breakdown failure modes recorded yet" style={{ height: `${height}px`, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: "13px" }}>
         No breakdown failure modes recorded yet.
       </div>
     );
   }
   const maxCount = Math.max(...items.map((i) => i.count)) * 1.2 || 20;
+  const topLabel = items[0]?.label ? `, top category ${items[0].label}` : "";
 
   return (
-    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "10px" }}>
+    <div role="img" aria-label={`Pareto chart with ${items.length} categories${topLabel}`} style={{ width: "100%", display: "flex", flexDirection: "column", gap: "10px" }}>
       <div style={{ position: "relative", height: `${height}px`, display: "flex", alignItems: "flex-end", gap: "16px", paddingBottom: "24px", borderBottom: "1px solid var(--border-subtle)" }}>
         {/* 80% Cumulative Cutoff Line */}
         <div style={{ position: "absolute", bottom: `${(80 / 100) * (height - 30) + 24}px`, left: 0, right: 0, borderTop: "1px dashed #DC2626", pointerEvents: "none", zIndex: 10 }}>

@@ -17,6 +17,7 @@ import {
 } from "../../db/schema/index.js";
 import { NotFoundError, ValidationError, ForbiddenError } from "../../shared/errors/AppError.js";
 import { CORE_MODULES, buildModulesMap, getAllowedModulesForPlan } from "../../config/planModules.js";
+import { normalizeRoleDisplayName } from "../../shared/utils/roleNormalizer.js";
 
 export interface ActorContext {
   userId?: string;
@@ -285,7 +286,7 @@ export class MasterAdminService {
 
     let result = allTenants.map((t) => {
       const sub = tenantSubs.get(t.id);
-      const admin = tenantAdmins.get(t.id) || { name: "System Administrator", email: `admin@${t.slug}.com`, phone: "", lastLogin: "Never" };
+      const admin = tenantAdmins.get(t.id) || { name: "Company Admin", email: `admin@${t.slug}.com`, phone: "", lastLogin: "Never" };
       const expiry = sub ? new Date(sub.currentPeriodEnd).toISOString().split("T")[0] : null;
       const subName = sub ? sub.planName : (t.plan || "Plant Pilot");
 
@@ -415,7 +416,7 @@ export class MasterAdminService {
       subscription: subPlanName,
       hasSubscription: Boolean(activeSub),
       subscriptionId: activeSub?.id || null,
-      admin: primaryAdmin ? `${primaryAdmin.firstName} ${primaryAdmin.lastName}` : "System Admin",
+      admin: primaryAdmin ? `${primaryAdmin.firstName} ${primaryAdmin.lastName}` : "Company Admin",
       adminEmail: primaryAdmin ? primaryAdmin.email : `admin@${tenant.slug}.com`,
       usersCount: companyUsers.length,
       plants: companyPlants.length,
@@ -548,7 +549,7 @@ export class MasterAdminService {
         roleId = roleRows[0].id;
       } else {
         const { rows: newRoleRows } = await client.query(
-          `INSERT INTO roles (code, name, description, is_system) VALUES ('admin', 'Company Administrator', 'Full company governance, master data, security, user administration', true) RETURNING id`
+          `INSERT INTO roles (code, name, description, is_system) VALUES ('admin', 'Company Admin', 'Full company governance, master data, security, user administration', true) RETURNING id`
         );
         roleId = newRoleRows[0]?.id;
       }
@@ -807,6 +808,7 @@ export class MasterAdminService {
       company: tenantMap.get(u.tenantId) || "Platform Enterprise",
       tenantId: u.tenantId,
       role: "Company Admin",
+      roleCode: "admin",
       status: u.status.toUpperCase() === "ACTIVE" ? "Active" : "Suspended",
       lastLogin: u.lastLoginAt ? u.lastLoginAt.toISOString().replace("T", " ").substring(0, 16) : "Never",
       createdAt: u.createdAt.toISOString().split("T")[0],
@@ -889,7 +891,7 @@ export class MasterAdminService {
         roleId = roleRows[0].id;
       } else {
         const { rows: newRoleRows } = await client.query(
-          `INSERT INTO roles (code, name, description, is_system) VALUES ('admin', 'Company Administrator', 'Full company governance, master data, security, user administration', true) RETURNING id`
+          `INSERT INTO roles (code, name, description, is_system) VALUES ('admin', 'Company Admin', 'Full company governance, master data, security, user administration', true) RETURNING id`
         );
         roleId = newRoleRows[0]?.id;
       }
@@ -1408,9 +1410,11 @@ export class MasterAdminService {
       paymentId: paymentRecord.paymentId,
       razorpayPaymentId: paymentRecord.paymentId || paymentRecord.orderId || "N/A",
       issuer: {
-        company: "MaintenX OS Global Cloud Technologies Inc.",
-        gstin: "23AABCM1234F1Z8",
-        support: "billing@maintenx.com",
+        company: process.env.CLIENT_NAME || "PlanForge",
+        support: process.env.SUPPORT_EMAIL || "",
+        phone: process.env.SUPPORT_PHONE || "",
+        website: process.env.WEBSITE_URL || "",
+        address: process.env.COMPANY_ADDRESS || "",
       },
     };
   }
@@ -1483,27 +1487,33 @@ export class MasterAdminService {
     const tenantMap = new Map(allTenants.map((t) => [t.id, t.name]));
 
     const allRoles = await db.select().from(roles);
-    const roleMap = new Map(allRoles.map((r) => [r.id, r.name]));
+    const roleMap = new Map(allRoles.map((r) => [r.id, { code: r.code, name: normalizeRoleDisplayName(r.code, r.name) }]));
 
     const allUserRoles = await db.select().from(userRoles);
-    const userRoleMap = new Map<string, string>();
+    const userRoleMap = new Map<string, { code: string; name: string }>();
     for (const ur of allUserRoles) {
       if (!userRoleMap.has(ur.userId)) {
-        userRoleMap.set(ur.userId, roleMap.get(ur.roleId) || "Operator");
+        userRoleMap.set(ur.userId, roleMap.get(ur.roleId) || { code: "operator", name: "Operator" });
       }
     }
 
-    let results = allUsers.map((u) => ({
-      id: u.id,
-      name: `${u.firstName} ${u.lastName}`,
-      email: u.email,
-      company: tenantMap.get(u.tenantId) || "Platform Enterprise",
-      tenantId: u.tenantId,
-      role: u.isMasterAdmin ? "Master Admin" : userRoleMap.get(u.id) || "Company Admin",
-      status: u.status === "ACTIVE" ? "Active" : "Suspended",
-      lastLogin: u.lastLoginAt ? u.lastLoginAt.toISOString().replace("T", " ").substring(0, 16) : "Never",
-      createdAt: u.createdAt.toISOString().split("T")[0],
-    }));
+    let results = allUsers.map((u) => {
+      const assigned = userRoleMap.get(u.id);
+      const roleCode = u.isMasterAdmin ? "master_admin" : assigned?.code || "admin";
+      const role = u.isMasterAdmin ? "Master Admin" : normalizeRoleDisplayName(roleCode, assigned?.name || "Company Admin");
+      return {
+        id: u.id,
+        name: `${u.firstName} ${u.lastName}`,
+        email: u.email,
+        company: tenantMap.get(u.tenantId) || "Platform Enterprise",
+        tenantId: u.tenantId,
+        roleCode,
+        role,
+        status: u.status === "ACTIVE" ? "Active" : "Suspended",
+        lastLogin: u.lastLoginAt ? u.lastLoginAt.toISOString().replace("T", " ").substring(0, 16) : "Never",
+        createdAt: u.createdAt.toISOString().split("T")[0],
+      };
+    });
 
     if (query?.search) {
       const q = query.search.toLowerCase();
@@ -1686,7 +1696,7 @@ export class MasterAdminService {
     },
     actor?: ActorContext
   ) {
-    const companyName = input.companyName || "MaintenX Tenant";
+    const companyName = input.companyName || "PlanForge Tenant";
     const ticketDescription = input.description || input.message || null;
     if (!input.subject) {
       throw new ValidationError("Subject is required");
@@ -1769,8 +1779,8 @@ export class MasterAdminService {
         .insert(platformSettings)
         .values({
           id: "global",
-          platformName: "MaintenX-OS",
-          supportEmail: "support@maintenx.com",
+          platformName: process.env.CLIENT_NAME || "PlanForge",
+          supportEmail: process.env.SUPPORT_EMAIL || "",
         })
         .returning();
     }

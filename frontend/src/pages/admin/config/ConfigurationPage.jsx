@@ -19,13 +19,14 @@ import { Button } from "../../../components/common/Button";
 import { StatCard } from "../../../components/common/StatCard";
 import { useApp } from "../../../context/AppContext";
 import adminService from "../../../services/adminService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function ConfigurationPage() {
   const { addToast } = useApp();
   const navigate = useNavigate();
 
   const [config, setConfig] = useState({
-    systemName: "MaintenX-OS Manufacturing Cloud",
+    systemName: `${CLIENT_BRANDING.companyName} ${CLIENT_BRANDING.tagline}`,
     timezone: "America/Chicago (Central Time)",
     dateFormat: "YYYY-MM-DD",
     enableEdgeAIPredictions: true,

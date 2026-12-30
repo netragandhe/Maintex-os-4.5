@@ -6,6 +6,7 @@ import { Tag, Plus, Edit2, Trash2, Check, X } from "lucide-react";
 import { useApp } from "../../../context/AppContext";
 import { PlanModal } from "./PlanModal";
 import { useMasterAdmin } from "../../../context/MasterAdminContext";
+import { getPlanDisplayName } from "../../../config/branding";
 
 export function PlansPricing() {
   const { addToast } = useApp();
@@ -25,7 +26,7 @@ export function PlansPricing() {
   };
 
   const handleRemovePlan = async (id, name) => {
-    if (window.confirm(`Delete plan "${name}"? This cannot be undone.`)) {
+    if (window.confirm(`Delete plan "${getPlanDisplayName(name)}"? This cannot be undone.`)) {
       try {
         await removePlan(id);
         addToast("Plan removed successfully", "destructive");
@@ -92,7 +93,7 @@ export function PlansPricing() {
                     : plan.name === "Individual Modules" ? "warning"
                     : "secondary"
                   }>
-                    {plan.name}
+                    {getPlanDisplayName(plan.name)}
                   </Badge>
                   {(plan.isPopular || plan.name === "Bundles") && (
                     <span style={{ fontSize: "9px", fontWeight: 800, color: "#B27E33", backgroundColor: "rgba(200,149,71,0.15)", padding: "1px 6px", borderRadius: "4px", flexShrink: 0 }}>POPULAR</span>

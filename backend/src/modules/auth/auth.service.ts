@@ -268,7 +268,7 @@ export class AuthService {
     const resetLink = `/reset-password?token=${token}`;
     await mailAdapter.sendMail({
       to: user.email,
-      subject: "MaintenX OS Password Reset",
+      subject: "PlanForge Password Reset",
       text: `Use this link to reset your password (expires in 2 hours): ${resetLink}`,
       link: resetLink,
       purpose: "PASSWORD_RESET",
@@ -339,7 +339,7 @@ export class AuthService {
     const resetLink = `/reset-pin?token=${token}`;
     await mailAdapter.sendMail({
       to: user.email,
-      subject: "MaintenX OS E-Signature PIN Reset",
+      subject: "PlanForge E-Signature PIN Reset",
       text: `An administrator initiated an e-signature PIN reset. Use this link within 24 hours: ${resetLink}`,
       link: resetLink,
       purpose: "PIN_RESET",

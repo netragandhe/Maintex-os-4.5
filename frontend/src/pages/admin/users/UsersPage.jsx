@@ -421,8 +421,8 @@ export function UsersPage() {
           colorVariant="emerald"
         />
         <StatCard
-          title="System Administrators"
-          value={users.filter((u) => u.role?.includes("Admin")).length.toString()}
+          title="Company Admins"
+          value={users.filter((u) => normalizeRoleDisplayName(u.roleCode, u.role).includes("Admin")).length.toString()}
           unit=""
           icon={ShieldCheck}
           colorVariant="cyan"
@@ -472,6 +472,7 @@ export function UsersPage() {
             />
             <input
               type="text"
+              aria-label="Search users by name, email or department"
               placeholder="Search users by name, email or department..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -487,6 +488,7 @@ export function UsersPage() {
 
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
             <select
+              aria-label="Filter users by role"
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
               className="form-input"
@@ -547,6 +549,8 @@ export function UsersPage() {
                     <td style={{ padding: "12px 16px", textAlign: "right" }}>
                       <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", justifyContent: "flex-end" }}>
                         <button
+                          type="button"
+                          aria-label={`View user ${u.name}`}
                           onClick={() => setViewingUser(u)}
                           title="View User Details"
                           style={{
@@ -565,6 +569,8 @@ export function UsersPage() {
                           <Eye size={14} />
                         </button>
                         <button
+                          type="button"
+                          aria-label={`Edit user ${u.name}`}
                           onClick={() => handleOpenEditModal(u)}
                           title="Edit User"
                           style={{
@@ -583,6 +589,8 @@ export function UsersPage() {
                           <Edit2 size={14} />
                         </button>
                         <button
+                          type="button"
+                          aria-label={u.status === "Active" ? `Suspend account ${u.name}` : `Activate account ${u.name}`}
                           onClick={() => handleToggleStatus(u.id, u.status, u.name)}
                           title={u.status === "Active" ? "Suspend Account" : "Activate Account"}
                           style={{
@@ -601,6 +609,8 @@ export function UsersPage() {
                           {u.status === "Active" ? <Lock size={14} /> : <Unlock size={14} />}
                         </button>
                         <button
+                          type="button"
+                          aria-label={`Delete user ${u.name}`}
                           onClick={() => setDeletingUser(u)}
                           title="Delete User"
                           style={{
@@ -631,22 +641,23 @@ export function UsersPage() {
       {/* ADD USER MODAL */}
       {isAddModalOpen && (
         <div className="modal-backdrop" onClick={() => setIsAddModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: "560px", width: "100%", maxHeight: "90vh", overflowY: "auto", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="add-user-modal-title" className="modal-content" style={{ maxWidth: "560px", width: "100%", maxHeight: "90vh", overflowY: "auto", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <UserPlus size={18} color="#C89547" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <UserPlus size={18} color="#C89547" aria-hidden="true" />
+                <h2 id="add-user-modal-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   Add User
                 </h2>
               </div>
-              <button type="button" onClick={() => setIsAddModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setIsAddModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleAddSubmit} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
               {addModalError && (
                 <div
+                  role="alert"
                   style={{
                     padding: "10px 14px",
                     backgroundColor: "rgba(239, 68, 68, 0.12)",
@@ -682,7 +693,7 @@ export function UsersPage() {
                   <input
                     type="email"
                     required
-                    placeholder="e.g. jdoe@maintenx.com"
+                    placeholder="name@company.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="form-input"
@@ -882,16 +893,16 @@ export function UsersPage() {
       {/* VIEW USER MODAL */}
       {viewingUser && (
         <div className="modal-backdrop" onClick={() => setViewingUser(null)}>
-          <div className="modal-content" style={{ maxWidth: "540px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="view-user-modal-title" className="modal-content" style={{ maxWidth: "540px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Eye size={18} color="#2563EB" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <Eye size={18} color="#2563EB" aria-hidden="true" />
+                <h2 id="view-user-modal-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   User Profile Overview
                 </h2>
               </div>
-              <button onClick={() => setViewingUser(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setViewingUser(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
@@ -995,32 +1006,34 @@ export function UsersPage() {
       {/* EDIT USER MODAL */}
       {editingUser && (
         <div className="modal-backdrop" onClick={() => setEditingUser(null)}>
-          <div className="modal-content" style={{ maxWidth: "520px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-user-modal-title" className="modal-content" style={{ maxWidth: "520px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Edit2 size={18} color="#C89547" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <Edit2 size={18} color="#C89547" aria-hidden="true" />
+                <h2 id="edit-user-modal-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   Edit Enterprise User
                 </h2>
               </div>
-              <button onClick={() => setEditingUser(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setEditingUser(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
             <form onSubmit={handleEditSubmit} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px" }}>
               {editModalError && (
-                <div style={{ padding: "10px 14px", backgroundColor: "rgba(239, 68, 68, 0.12)", border: "1.5px solid #EF4444", borderRadius: "8px", color: "#DC2626", fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px" }}>
-                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                <div role="alert" style={{ padding: "10px 14px", backgroundColor: "rgba(239, 68, 68, 0.12)", border: "1.5px solid #EF4444", borderRadius: "8px", color: "#DC2626", fontSize: "13px", fontWeight: 600, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <AlertCircle size={18} aria-hidden="true" style={{ flexShrink: 0 }} />
                   <span>{editModalError}</span>
                 </div>
               )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
                 <div>
-                  <label className="form-label">Full Name *</label>
+                  <label htmlFor="edit-user-name" className="form-label">Full Name *</label>
                   <input
+                    id="edit-user-name"
                     type="text"
                     required
+                    aria-required="true"
                     value={editFormData.name}
                     onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
                     className="form-input"
@@ -1028,10 +1041,12 @@ export function UsersPage() {
                   />
                 </div>
                 <div>
-                  <label className="form-label">Email Address *</label>
+                  <label htmlFor="edit-user-email" className="form-label">Email Address *</label>
                   <input
+                    id="edit-user-email"
                     type="email"
                     required
+                    aria-required="true"
                     value={editFormData.email}
                     onChange={(e) => setEditFormData({ ...editFormData, email: e.target.value })}
                     className="form-input"
@@ -1197,6 +1212,8 @@ export function UsersPage() {
                   />
                   <button
                     type="button"
+                    aria-label={showEditModalPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showEditModalPassword}
                     onClick={() => setShowEditModalPassword(!showEditModalPassword)}
                     style={{
                       position: "absolute",
@@ -1212,7 +1229,7 @@ export function UsersPage() {
                     }}
                     title={showEditModalPassword ? "Hide password" : "Show password"}
                   >
-                    {showEditModalPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {showEditModalPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                   </button>
                 </div>
               </div>
@@ -1233,16 +1250,16 @@ export function UsersPage() {
       {/* DELETE CONFIRMATION MODAL */}
       {deletingUser && (
         <div className="modal-backdrop" onClick={() => setDeletingUser(null)}>
-          <div className="modal-content" style={{ maxWidth: "440px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-user-modal-title" className="modal-content" style={{ maxWidth: "440px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <AlertTriangle size={18} color="#EF4444" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <AlertTriangle size={18} color="#EF4444" aria-hidden="true" />
+                <h2 id="delete-user-modal-title" style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   Delete User Account
                 </h2>
               </div>
-              <button onClick={() => setDeletingUser(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
+              <button type="button" aria-label="Close" onClick={() => setDeletingUser(null)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 

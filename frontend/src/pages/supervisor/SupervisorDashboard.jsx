@@ -169,51 +169,46 @@ export function SupervisorDashboard() {
 
       {/* KPI Stats Grid (max 6, clickable) */}
       <div className="grid-3">
-        <div onClick={() => navigate("/supervisor/production/performance")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="Machine / line status"
-            value={`${telemetry.activeLines} / ${telemetry.totalLines} Lines`}
-            description={telemetry.activeLines > 0 ? `${telemetry.activeLines} Production Lines Active` : "No Lines Currently Running"}
-            icon={Factory}
-            color="#38BDF8"
-          />
-        </div>
-        <div onClick={() => navigate("/supervisor/exceptions")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="Downtime & alerts"
-            value={`${telemetry.criticalAlarmsP1} Active P1s`}
-            description={telemetry.criticalAlarmsP1 > 0 ? "Requires supervisor sign-off" : "All lines cleared"}
-            icon={AlertTriangle}
-            color={telemetry.criticalAlarmsP1 > 0 ? "#EF4444" : "#10B981"}
-          />
-        </div>
-        <div onClick={() => navigate("/supervisor/quality/holds")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="Quality holds"
-            value={`${telemetry.activeHolds} Holds`}
-            description="Review active holds"
-            icon={ShieldCheck}
-            color={telemetry.activeHolds > 0 ? "#EF4444" : "#10B981"}
-          />
-        </div>
-        <div onClick={() => navigate("/supervisor/approvals")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="Pending approvals"
-            value={telemetry.pendingApprovals}
-            description={telemetry.pendingApprovals > 0 ? "PM & shift sign-offs waiting" : "No pending sign-offs"}
-            icon={FileCheck}
-            color="#F59E0B"
-          />
-        </div>
-        <div onClick={() => navigate("/supervisor/labour/staffing")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="Shift crew"
-            value={telemetry.laborStageAllocation?.totalCrewCount || 0}
-            description="Manage staffing & allocations"
-            icon={Users}
-            color="#8B5CF6"
-          />
-        </div>
+        <StatCard
+          onClick={() => navigate("/supervisor/production/performance")}
+          title="Machine / line status"
+          value={`${telemetry.activeLines} / ${telemetry.totalLines} Lines`}
+          description={telemetry.activeLines > 0 ? `${telemetry.activeLines} Production Lines Active` : "No Lines Currently Running"}
+          icon={Factory}
+          color="#38BDF8"
+        />
+        <StatCard
+          onClick={() => navigate("/supervisor/exceptions")}
+          title="Downtime & alerts"
+          value={`${telemetry.criticalAlarmsP1} Active P1s`}
+          description={telemetry.criticalAlarmsP1 > 0 ? "Requires supervisor sign-off" : "All lines cleared"}
+          icon={AlertTriangle}
+          color={telemetry.criticalAlarmsP1 > 0 ? "#EF4444" : "#10B981"}
+        />
+        <StatCard
+          onClick={() => navigate("/supervisor/quality/holds")}
+          title="Quality holds"
+          value={`${telemetry.activeHolds} Holds`}
+          description="Review active holds"
+          icon={ShieldCheck}
+          color={telemetry.activeHolds > 0 ? "#EF4444" : "#10B981"}
+        />
+        <StatCard
+          onClick={() => navigate("/supervisor/approvals")}
+          title="Pending approvals"
+          value={telemetry.pendingApprovals}
+          description={telemetry.pendingApprovals > 0 ? "PM & shift sign-offs waiting" : "No pending sign-offs"}
+          icon={FileCheck}
+          color="#F59E0B"
+        />
+        <StatCard
+          onClick={() => navigate("/supervisor/labour/staffing")}
+          title="Shift crew"
+          value={telemetry.laborStageAllocation?.totalCrewCount || 0}
+          description="Manage staffing & allocations"
+          icon={Users}
+          color="#8B5CF6"
+        />
       </div>
 
       {/* Needs Your Action */}
@@ -241,14 +236,15 @@ export function SupervisorDashboard() {
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
               {actions.map((a, idx) => (
-                <div
+                <button
                   key={idx}
+                  type="button"
                   onClick={() => navigate(a.path)}
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid var(--border-subtle)", cursor: "pointer", fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" , flexWrap: "wrap", gap: "10px" }}
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", textAlign: "left", padding: "10px 12px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid var(--border-subtle)", cursor: "pointer", fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", flexWrap: "wrap", gap: "10px", fontFamily: "inherit" }}
                 >
                   <span>{a.label}</span>
                   <span style={{ fontSize: "12px", color: "#B27E33", fontWeight: 700 }}>Open →</span>
-                </div>
+                </button>
               ))}
             </div>
           );
@@ -466,10 +462,11 @@ export function SupervisorDashboard() {
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div>
-            <label style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
+            <label htmlFor="supervisor-shift-select" style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", display: "block", marginBottom: "6px" }}>
               Active Shift Roster
             </label>
             <select
+              id="supervisor-shift-select"
               value={shiftName}
               onChange={(e) => setShiftName(e.target.value)}
               className="input-field"

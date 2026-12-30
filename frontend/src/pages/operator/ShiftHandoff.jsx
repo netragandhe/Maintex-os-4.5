@@ -24,7 +24,7 @@ export function ShiftHandoff() {
   const { addToast, user } = useApp();
   const operatorDisplayName = user?.firstName
     ? `${user.firstName} ${user.lastName || ""}`.trim()
-    : (user?.name || "Line Operator");
+    : (user?.name || "Operator");
 
   const [shifts, setShifts] = useState([]);
   const [shiftFrom, setShiftFrom] = useState("");

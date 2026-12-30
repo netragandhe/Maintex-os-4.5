@@ -92,6 +92,7 @@ export function GlobalSearchModal() {
           <input
             type="text"
             className="form-input"
+            aria-label="Global search"
             style={{ paddingLeft: "42px", fontSize: "15px", height: "46px" }}
             placeholder="Search lot, batch, production order, SKU, asset, or work order..."
             value={query}
@@ -108,8 +109,9 @@ export function GlobalSearchModal() {
             {results.map((res, i) => {
               const Icon = res.icon;
               return (
-                <div
+                <button
                   key={i}
+                  type="button"
                   onClick={() => handleSelect(res.route)}
                   style={{
                     display: "flex",
@@ -120,7 +122,10 @@ export function GlobalSearchModal() {
                     backgroundColor: "var(--bg-card-subtle)",
                     border: "1px solid var(--border-subtle)",
                     cursor: "pointer",
-                    transition: "all 0.15s ease"
+                    transition: "all 0.15s ease",
+                    width: "100%",
+                    textAlign: "left",
+                    fontFamily: "inherit"
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.borderColor = "var(--primary-color, #E07A5F)";
@@ -156,8 +161,8 @@ export function GlobalSearchModal() {
                       </p>
                     </div>
                   </div>
-                  <ArrowRight size={16} color="var(--text-muted)" />
-                </div>
+                  <ArrowRight size={16} color="var(--text-muted)" aria-hidden="true" />
+                </button>
               );
             })}
           </div>

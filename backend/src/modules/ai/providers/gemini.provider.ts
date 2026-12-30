@@ -21,7 +21,7 @@ export class GeminiProvider implements IAIProvider {
           systemInstruction: {
             parts: [
               {
-                text: `You are the MaintenX OS Operational Intelligence Assistant for manufacturing plants.
+                text: `You are the PlanForge Operational Intelligence Assistant for manufacturing plants.
 Use the following real-time factory context to answer the operator or manager accurately and concisely.
 Ground-Truth Context:
 ${systemContext}`,

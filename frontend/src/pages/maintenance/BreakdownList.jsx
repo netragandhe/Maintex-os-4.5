@@ -841,6 +841,7 @@ export function BreakdownList() {
             <div style={{ position: "relative", minWidth: "240px", flex: 1 }}>
               <input
                 type="text"
+                aria-label="Search breakdowns"
                 placeholder="Search breakdown ID, asset, symptom, failure code, tech..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -851,8 +852,9 @@ export function BreakdownList() {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Status:</span>
+              <label htmlFor="bdlist-status-filter" style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Status:</label>
               <select
+                id="bdlist-status-filter"
                 className="form-select"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -869,8 +871,9 @@ export function BreakdownList() {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Severity:</span>
+              <label htmlFor="bdlist-severity-filter" style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Severity:</label>
               <select
+                id="bdlist-severity-filter"
                 className="form-select"
                 value={severityFilter}
                 onChange={(e) => setSeverityFilter(e.target.value)}
@@ -884,8 +887,9 @@ export function BreakdownList() {
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Area:</span>
+              <label htmlFor="bdlist-stage-filter" style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 600 }}>Area:</label>
               <select
+                id="bdlist-stage-filter"
                 className="form-select"
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value)}

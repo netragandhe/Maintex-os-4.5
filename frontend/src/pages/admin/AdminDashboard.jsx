@@ -59,7 +59,7 @@ export function AdminDashboard() {
   const location = useLocation();
   const canManageAdminResources = isAdminRole(currentRole || authRole);
 
-  const companyName = (currentRole?.user?.companyName && currentRole?.user?.companyName !== "MaintenX OS")
+  const companyName = (currentRole?.user?.companyName && currentRole?.user?.companyName !== "PlanForge")
     ? currentRole.user.companyName
     : localStorage.getItem("maintenx_tenant_name") || "";
 
@@ -417,7 +417,7 @@ export function AdminDashboard() {
                 <input
                   type="email"
                   required
-                  placeholder="e.g. jordan.miller@flowstate.io"
+                  placeholder="name@company.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="form-input"

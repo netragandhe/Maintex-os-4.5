@@ -91,15 +91,15 @@ export async function runDatabaseSeed() {
     // 3. Seed All 12 System Roles
     const roleDefinitions = [
       { code: "master_admin", name: "Master Admin", description: "Platform Chief Administrator & SuperAdmin" },
-      { code: "admin", name: "System Administrator", description: "Indore IT & System Configuration Administrator" },
-      { code: "planner", name: "Planner / Scheduler", description: "Lead Production & Demand Scheduler" },
-      { code: "warehouse", name: "Warehouse / Receiver", description: "Warehouse, Receiving & Logistics Manager" },
+      { code: "admin", name: "Company Admin", description: "Company Admin — manages users, roles, master data, organization setup, and company settings." },
+      { code: "planner", name: "Planner", description: "Lead Production & Demand Scheduler" },
+      { code: "warehouse", name: "Warehouse", description: "Warehouse, Receiving & Logistics Manager" },
       { code: "maintenance", name: "Maintenance", description: "Senior Reliability Technician & Maintenance Lead" },
-      { code: "supervisor", name: "Operations Supervisor", description: "Shift Operations & Workforce Supervisor" },
+      { code: "supervisor", name: "Supervisor", description: "Shift Operations & Workforce Supervisor" },
       { code: "line_lead", name: "Line Lead", description: "Line Lead - Packaging & Bottling" },
-      { code: "operator", name: "Line Operator", description: "Certified HMI Line Operator" },
-      { code: "quality", name: "Quality / QA", description: "Quality Assurance & Food Safety Lead" },
-      { code: "ci_engineer", name: "CI / Engineering", description: "Continuous Improvement & RCA Engineer" },
+      { code: "operator", name: "Operator", description: "Certified HMI Line Operator" },
+      { code: "quality", name: "Quality", description: "Quality Assurance & Food Safety Lead" },
+      { code: "ci_engineer", name: "CI Engineer", description: "Continuous Improvement & RCA Engineer" },
       { code: "plant_manager", name: "Plant Manager", description: "Plant 1 - Meat Processing & Smokehouse Facility Director & Operations Lead" },
       { code: "executive", name: "Executive", description: "Chief Operating Officer & Enterprise Executive" },
     ];

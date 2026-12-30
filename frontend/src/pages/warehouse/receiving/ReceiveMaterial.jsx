@@ -154,8 +154,10 @@ export function ReceiveMaterial() {
           <Card style={{ padding: "28px", display: "flex", flexDirection: "column", gap: "20px" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "16px" }}>
               <div>
-                <label className="form-label">PO Number *</label>
+                <label htmlFor="rcv-po-number" className="form-label">PO Number *</label>
                 <select
+                  id="rcv-po-number"
+                  aria-required="true"
                   value={selectedPoNumber}
                   onChange={(e) => {
                     setSelectedPoNumber(e.target.value);
@@ -173,8 +175,9 @@ export function ReceiveMaterial() {
               </div>
 
               <div>
-                <label className="form-label">Supplier (Auto)</label>
+                <label htmlFor="rcv-supplier" className="form-label">Supplier (Auto)</label>
                 <input
+                  id="rcv-supplier"
                   type="text"
                   value={selectedPo?.supplierName || ""}
                   readOnly
@@ -184,8 +187,10 @@ export function ReceiveMaterial() {
               </div>
 
               <div>
-                <label className="form-label">Item (From PO) *</label>
+                <label htmlFor="rcv-item" className="form-label">Item (From PO) *</label>
                 <select
+                  id="rcv-item"
+                  aria-required="true"
                   value={selectedLineIndex}
                   onChange={(e) => setSelectedLineIndex(Number(e.target.value))}
                   className="form-input"
@@ -222,8 +227,10 @@ export function ReceiveMaterial() {
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "16px" }}>
               <div>
-                <label className="form-label">Receiving Quantity *</label>
+                <label htmlFor="rcv-qty" className="form-label">Receiving Quantity *</label>
                 <input
+                  id="rcv-qty"
+                  aria-required="true"
                   type="number"
                   min="0.0001"
                   step="any"
@@ -235,8 +242,10 @@ export function ReceiveMaterial() {
               </div>
 
               <div>
-                <label className="form-label">Lot Number *</label>
+                <label htmlFor="rcv-lot" className="form-label">Lot Number *</label>
                 <input
+                  id="rcv-lot"
+                  aria-required="true"
                   type="text"
                   value={lotNumber}
                   onChange={(e) => setLotNumber(e.target.value)}
@@ -246,8 +255,8 @@ export function ReceiveMaterial() {
               </div>
 
               <div>
-                <label className="form-label">Dock Bay</label>
-                <select value={dockBay} onChange={(e) => setDockBay(e.target.value)} className="form-input">
+                <label htmlFor="rcv-dock" className="form-label">Dock Bay</label>
+                <select id="rcv-dock" value={dockBay} onChange={(e) => setDockBay(e.target.value)} className="form-input">
                   <option value="Dock Bay 01">Dock Bay 01</option>
                   <option value="Dock Bay 02">Dock Bay 02</option>
                   <option value="Dock Bay 03 (Cold Chain)">Dock Bay 03 (Cold Chain)</option>
@@ -256,8 +265,8 @@ export function ReceiveMaterial() {
               </div>
 
               <div>
-                <label className="form-label">QA Status *</label>
-                <select value={qaStatus} onChange={(e) => setQaStatus(e.target.value)} className="form-input">
+                <label htmlFor="rcv-qa-status" className="form-label">QA Status *</label>
+                <select id="rcv-qa-status" aria-required="true" value={qaStatus} onChange={(e) => setQaStatus(e.target.value)} className="form-input">
                   <option value="Pending Inspection">Pending Inspection (Quarantined)</option>
                   <option value="Quarantined">Quarantined</option>
                   <option value="Released">Released</option>
@@ -265,23 +274,23 @@ export function ReceiveMaterial() {
               </div>
 
               <div>
-                <label className="form-label">Carrier</label>
-                <input type="text" placeholder="e.g. Schneider Freight" value={carrier} onChange={(e) => setCarrier(e.target.value)} className="form-input" />
+                <label htmlFor="rcv-carrier" className="form-label">Carrier</label>
+                <input id="rcv-carrier" type="text" placeholder="e.g. Schneider Freight" value={carrier} onChange={(e) => setCarrier(e.target.value)} className="form-input" />
               </div>
 
               <div>
-                <label className="form-label">Truck Number</label>
-                <input type="text" placeholder="e.g. TRK-4092" value={truckNumber} onChange={(e) => setTruckNumber(e.target.value)} className="form-input" />
+                <label htmlFor="rcv-truck" className="form-label">Truck Number</label>
+                <input id="rcv-truck" type="text" placeholder="e.g. TRK-4092" value={truckNumber} onChange={(e) => setTruckNumber(e.target.value)} className="form-input" />
               </div>
 
               <div>
-                <label className="form-label">BOL Number</label>
-                <input type="text" placeholder="e.g. BOL-88321" value={bolNumber} onChange={(e) => setBolNumber(e.target.value)} className="form-input" />
+                <label htmlFor="rcv-bol" className="form-label">BOL Number</label>
+                <input id="rcv-bol" type="text" placeholder="e.g. BOL-88321" value={bolNumber} onChange={(e) => setBolNumber(e.target.value)} className="form-input" />
               </div>
 
               <div>
-                <label className="form-label">Temperature (if applicable)</label>
-                <input type="text" placeholder="e.g. 3.5°C" value={temperature} onChange={(e) => setTemperature(e.target.value)} className="form-input" />
+                <label htmlFor="rcv-temp" className="form-label">Temperature (if applicable)</label>
+                <input id="rcv-temp" type="text" placeholder="e.g. 3.5°C" value={temperature} onChange={(e) => setTemperature(e.target.value)} className="form-input" />
               </div>
             </div>
 

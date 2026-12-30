@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import {
   History,
   CheckCircle2,
@@ -14,9 +14,17 @@ import { Badge } from "./Badge";
 import { Button } from "./Button";
 
 export function RevisionHistoryModal({ isOpen, onClose, entityTitle, entityCode, revisions = [], parameters = [] }) {
+  const titleId = useId();
   const [selectedRevision, setSelectedRevision] = useState(revisions[0]?.revision || "R3");
   const [compareWithRevision, setCompareWithRevision] = useState(revisions[1]?.revision || "R2");
   const [activeTab, setActiveTab] = useState("timeline"); // "timeline" or "diff"
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -41,6 +49,9 @@ export function RevisionHistoryModal({ isOpen, onClose, entityTitle, entityCode,
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         style={{
           backgroundColor: "#FFFFFF",
           borderRadius: "14px",
@@ -81,7 +92,7 @@ export function RevisionHistoryModal({ isOpen, onClose, entityTitle, entityCode,
             </div>
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <h3 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
+                <h3 id={titleId} style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
                   Revision History & Audit Trace
                 </h3>
                 <Badge variant="cyan">{entityCode}</Badge>
@@ -93,6 +104,8 @@ export function RevisionHistoryModal({ isOpen, onClose, entityTitle, entityCode,
           </div>
 
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
             style={{
               background: "transparent",
@@ -103,7 +116,7 @@ export function RevisionHistoryModal({ isOpen, onClose, entityTitle, entityCode,
               color: "var(--text-muted)"
             }}
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 

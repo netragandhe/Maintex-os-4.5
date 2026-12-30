@@ -8,6 +8,7 @@ import { EditProfileModal } from "../../components/common/EditProfileModal";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { dashboardService } from "../../services/dashboardService";
+import { normalizeRoleDisplayName } from "../../utils/roleNormalizer";
 
 export function Profile() {
   const { addToast } = useApp();
@@ -16,7 +17,7 @@ export function Profile() {
   const [isEditing, setIsEditing] = useState(false);
   const [profileData, setProfileData] = useState({
     name: sessionUser.name || "",
-    title: sessionUser.role || currentRole?.label || "",
+    title: normalizeRoleDisplayName(sessionUser.roleCode || currentRole?.id || "operator", sessionUser.role || currentRole?.label),
     employeeId: sessionUser.employeeId || "",
     email: sessionUser.email || "",
     phone: sessionUser.phone || "",
@@ -37,7 +38,10 @@ export function Profile() {
             data.email.toLowerCase() === sessionUser.email.toLowerCase();
           setProfileData({
             name: (sameUser ? data.name : sessionUser.name) || sessionUser.name || "",
-            title: (sameUser ? data.title : (sessionUser.role || currentRole?.label)) || "",
+            title: normalizeRoleDisplayName(
+              sessionUser.roleCode || currentRole?.id || "operator",
+              (sameUser ? data.title : (sessionUser.role || currentRole?.label)) || ""
+            ),
             employeeId: (sameUser ? data.employeeId : sessionUser.employeeId) || "",
             email: (sameUser ? data.email : sessionUser.email) || sessionUser.email || "",
             phone: data.phone || sessionUser.phone || "",
@@ -114,7 +118,7 @@ export function Profile() {
               {profileData.plant && <Badge variant="purple">{profileData.plant}</Badge>}
             </div>
             <span style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)", display: "block" }}>
-              {profileData.title || "—"}
+              {normalizeRoleDisplayName(sessionUser.roleCode || currentRole?.id || "operator", profileData.title)}
             </span>
             <span style={{ fontSize: "12px", color: "var(--text-muted)", display: "block", marginTop: "2px" }}>
               Employee ID: {profileData.employeeId || "—"}

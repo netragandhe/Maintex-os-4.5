@@ -24,20 +24,21 @@ import { useMasterData } from "../../../context/MasterDataContext";
 import { useApp } from "../../../context/AppContext";
 
 import adminService from "../../../services/adminService";
+import { normalizeRoleDisplayName, normalizeRoleDescription } from "../../../utils/roleNormalizer";
 
 const ROLES_LIST = [
-  { id: "admin", label: "System Administrator" },
-  { id: "company_admin", label: "Company Administrator" },
+  { id: "admin", label: "Company Admin" },
+  { id: "company_admin", label: "Company Admin" },
   { id: "plant_manager", label: "Plant Manager" },
-  { id: "planner", label: "Planner / Scheduler" },
-  { id: "warehouse", label: "Warehouse / Receiver" },
-  { id: "maintenance", label: "Maintenance" },
-  { id: "supervisor", label: "Operations Supervisor" },
-  { id: "line_lead", label: "Line Lead" },
-  { id: "operator", label: "Line Operator" },
-  { id: "quality", label: "Quality / QA" },
-  { id: "ci_engineer", label: "CI / Engineering" },
   { id: "executive", label: "Executive" },
+  { id: "planner", label: "Planner" },
+  { id: "supervisor", label: "Supervisor" },
+  { id: "line_lead", label: "Line Lead" },
+  { id: "operator", label: "Operator" },
+  { id: "quality", label: "Quality" },
+  { id: "warehouse", label: "Warehouse" },
+  { id: "maintenance", label: "Maintenance" },
+  { id: "ci_engineer", label: "CI Engineer" },
 ];
 
 const MODULES_LIST = [
@@ -83,10 +84,14 @@ export function PermissionsMatrixPage() {
           (r) => r.code !== "master_admin" && r.name !== "Master Admin"
         );
         if (roles && roles.length > 0) {
-          const formatted = roles.map((r) => ({
-            id: r.code || r.id,
-            label: r.name ? `${r.name}${r.description ? ` / ${r.description}` : ""}` : (r.label || r.code || r.id)
-          }));
+          const formatted = roles.map((r) => {
+            const label = normalizeRoleDisplayName(r.code, r.name);
+            const desc = normalizeRoleDescription(r.code, r.description);
+            return {
+              id: r.code || r.id,
+              label: label ? `${label}${desc ? ` / ${desc}` : ""}` : (r.label || r.code || r.id)
+            };
+          });
           const seen = new Set();
           const unique = [];
           for (const item of [...formatted, ...ROLES_LIST]) {
@@ -203,7 +208,7 @@ export function PermissionsMatrixPage() {
       >
         <StatCard
           title="Active Role Selected"
-          value={rolesList.find((r) => r.id === selectedRoleKey)?.label.split(" / ")[0] || "Plant Manager"}
+          value={rolesList.find((r) => r.id === selectedRoleKey)?.label.split(" / ")[0] || normalizeRoleDisplayName(selectedRoleKey)}
           unit="Role"
           icon={ShieldCheck}
           colorVariant="emerald"

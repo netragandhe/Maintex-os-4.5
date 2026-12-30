@@ -2437,13 +2437,13 @@ export class MaintenanceService {
     }
 
     return {
-      id: targetUser?.id || "EMP-DM01",
+      id: targetUser?.id || "",
       name: fullName,
-      email: targetUser?.email || "maintenance@maintenx.com",
+      email: targetUser?.email || "",
       phone: targetUser?.phone || staffRec?.phone || "",
-      role: staffRec?.designation || "SENIOR RELIABILITY TECHNICIAN & MAINTENANCE LEAD",
+      role: staffRec?.designation || "Maintenance",
       plant: plantDisplay,
-      shift: staffRec?.shiftCode || "Shift A (06:00 - 14:30)",
+      shift: staffRec?.shiftCode || "",
       avatar: initials,
       bio: staffRec?.designation ? `Certified technician assigned to ${plantDisplay}.` : "",
       activeWorkOrdersCount: activeWos.length,
@@ -2456,7 +2456,7 @@ export class MaintenanceService {
 
   async updateProfile(tenantId: string, userId: string, input: any) {
     // 1. Update users table in PostgreSQL (match by userId first, then email)
-    const emailToUpdate = input.email || "maintenance@maintenx.com";
+    const emailToUpdate = input.email ? String(input.email).trim() : "";
     if (input.name || input.phone !== undefined) {
       const parts = String(input.name || "").trim().split(/\s+/).filter(Boolean);
       const firstName = parts[0];
@@ -2468,7 +2468,7 @@ export class MaintenanceService {
       };
       if (userId && isValidUuid(userId)) {
         await db.update(users).set(updateFields).where(and(eq(users.id, userId), eq(users.tenantId, requireTenantId(tenantId))));
-      } else {
+      } else if (emailToUpdate) {
         await db.update(users).set(updateFields).where(and(eq(users.email, emailToUpdate), eq(users.tenantId, requireTenantId(tenantId))));
       }
     }
