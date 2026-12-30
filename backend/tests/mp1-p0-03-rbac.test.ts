@@ -153,7 +153,8 @@ describe("MP-1 P0-03: Unified RBAC Matrix (All 12 Roles) & Module Enforcement", 
   afterAll(async () => {
     if (tenantId) {
       await pool.query("DELETE FROM public.purchase_orders WHERE tenant_id = $1::uuid", [tenantId]).catch(() => {});
-      await db.delete(tenants).where(eq(tenants.id, tenantId));
+      await pool.query("DELETE FROM public.work_orders WHERE tenant_id = $1::uuid", [tenantId]).catch(() => {});
+      await pool.query("DELETE FROM public.tenants WHERE id = $1::uuid AND id NOT IN (SELECT tenant_id FROM public.audit_logs)", [tenantId]).catch(() => {});
     }
     if (starterTenantId) {
       await db.delete(tenants).where(eq(tenants.id, starterTenantId));
