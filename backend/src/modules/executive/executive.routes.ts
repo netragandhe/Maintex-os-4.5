@@ -7,6 +7,10 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { requireModule } from "../../middleware/requireModule.js";
 
+const costConfigWriteRoles = authorizeRoles([
+  "executive", "finance", "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
+
 export async function executiveRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("intelligence"));
@@ -23,7 +27,11 @@ export async function executiveRoutes(fastify: FastifyInstance) {
   fastify.post("/enterprise/kpis/audit", { schema: { tags: ["Executive"], summary: "Initiate Plant Performance Audit" } }, executiveController.initiatePlantAudit.bind(executiveController));
 
   fastify.get("/finance/manufacturing", { schema: { tags: ["Executive"], summary: "Get Manufacturing Cost Intelligence" } }, executiveController.getManufacturingCosts.bind(executiveController));
-  fastify.put("/cost-config", { schema: { tags: ["Executive"], summary: "Configure Tenant Overhead Cost Rate (R40)" } }, async (req: any, reply) => {
+  fastify.get("/cost-config", { schema: { tags: ["Executive"], summary: "Get Tenant Overhead Cost Rate (R40)" } }, async (req: any, reply) => {
+    const data = await executiveService.getCostConfig(requireTenantId(req.user?.tenantId));
+    return reply.send(formatSuccess(data));
+  });
+  fastify.put("/cost-config", { preHandler: [costConfigWriteRoles], schema: { tags: ["Executive"], summary: "Configure Tenant Overhead Cost Rate (R40)" } }, async (req: any, reply) => {
     const data = await executiveService.updateCostConfig(requireTenantId(req.user?.tenantId), req.body || {}, req.user?.userId);
     return reply.send(formatSuccess(data, "Overhead cost configuration updated"));
   });

@@ -4,13 +4,57 @@ import { Card } from "../../../components/common/Card";
 import { StatCard } from "../../../components/common/StatCard";
 import { Button } from "../../../components/common/Button";
 import { useApp } from "../../../context/AppContext";
+import { useRole } from "../../../context/RoleContext";
 import { executiveService } from "../../../services/executiveService";
 import { NO_DATA_LABEL, safeString } from "../../../utils/metricFormat";
 
 export function ManufacturingCost() {
   const { addToast } = useApp();
+  const { currentRole } = useRole() || {};
+  const roleCode = String(currentRole?.id || currentRole?.role || "").toLowerCase();
+  const canEditCostConfig = ["executive", "finance", "admin", "company_admin", "system_admin", "super_admin", "master_admin"].includes(roleCode);
   const [selectedBatch, setSelectedBatch] = useState("");
   const [batchOptions, setBatchOptions] = useState([]);
+  const [costConfig, setCostConfig] = useState({ overheadRatePerHour: null, overheadPerUnit: null });
+  const [rateHourInput, setRateHourInput] = useState("");
+  const [rateUnitInput, setRateUnitInput] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
+
+  const loadCostConfig = async () => {
+    try {
+      const res = await executiveService.getCostConfig();
+      const cfg = res?.data?.data || res?.data || {};
+      setCostConfig({
+        overheadRatePerHour: cfg.overheadRatePerHour ?? null,
+        overheadPerUnit: cfg.overheadPerUnit ?? null,
+      });
+      setRateHourInput(cfg.overheadRatePerHour != null ? String(cfg.overheadRatePerHour) : "");
+      setRateUnitInput(cfg.overheadPerUnit != null ? String(cfg.overheadPerUnit) : "");
+    } catch {
+      // non-fatal
+    }
+  };
+
+  React.useEffect(() => {
+    loadCostConfig();
+  }, []);
+
+  const handleSaveCostConfig = async (e) => {
+    e.preventDefault();
+    setSavingConfig(true);
+    try {
+      await executiveService.updateCostConfig({
+        overheadRatePerHour: rateHourInput === "" ? undefined : Number(rateHourInput),
+        overheadPerUnit: rateUnitInput === "" ? undefined : Number(rateUnitInput),
+      });
+      addToast("Overhead cost rates updated.", "success");
+      await loadCostConfig();
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to update overhead cost configuration.", "error");
+    } finally {
+      setSavingConfig(false);
+    }
+  };
 
   const [current, setCurrent] = useState({
     material: null,
@@ -122,6 +166,34 @@ export function ManufacturingCost() {
             </div>
           ))}
         </div>
+      </Card>
+
+      {/* R40: Tenant Overhead Rate Configuration */}
+      <Card style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div>
+            <h3 style={{ fontSize: "15px", fontWeight: 800, margin: 0 }}>Overhead Allocation Rate Configuration (R40)</h3>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              Hourly Rate: <strong>{costConfig.overheadRatePerHour != null ? `$${costConfig.overheadRatePerHour}/hr` : "Not configured"}</strong> • Per-Unit Rate: <strong>{costConfig.overheadPerUnit != null ? `$${costConfig.overheadPerUnit}/unit` : "Not configured"}</strong>
+            </div>
+          </div>
+        </div>
+
+        {canEditCostConfig && (
+          <form onSubmit={handleSaveCostConfig} style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "flex-end" }}>
+            <div>
+              <label htmlFor="r40-hr" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Overhead Rate / Hour ($)</label>
+              <input id="r40-hr" type="number" step="0.01" min="0" className="form-input" placeholder="Not configured" value={rateHourInput} onChange={(e) => setRateHourInput(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="r40-unit" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Overhead Rate / Unit ($)</label>
+              <input id="r40-unit" type="number" step="0.01" min="0" className="form-input" placeholder="Not configured" value={rateUnitInput} onChange={(e) => setRateUnitInput(e.target.value)} />
+            </div>
+            <Button type="submit" variant="primary" disabled={savingConfig}>
+              {savingConfig ? "Saving..." : "Save Overhead Rates"}
+            </Button>
+          </form>
+        )}
       </Card>
     </div>
   );

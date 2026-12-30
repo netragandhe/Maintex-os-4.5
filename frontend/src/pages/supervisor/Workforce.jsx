@@ -27,6 +27,7 @@ import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { dashboardService } from "../../services/dashboardService";
+import workforceService from "../../services/workforceService";
 import { usePlantShifts } from "../../hooks/usePlantShifts";
 import { CLIENT_BRANDING } from "../../config/branding";
 
@@ -282,6 +283,59 @@ export function Workforce() {
     a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Workforce_List_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Workforce employee list exported to CSV.", "info");
+  };
+
+  const [wfAssignments, setWfAssignments] = useState([]);
+  const [isAssignShiftOpen, setIsAssignShiftOpen] = useState(false);
+  const [savingAssignment, setSavingAssignment] = useState(false);
+  const [assignError, setAssignError] = useState("");
+  const [assignAlternatives, setAssignAlternatives] = useState([]);
+  const [assignForm, setAssignForm] = useState({
+    employeeId: "",
+    shiftId: "",
+    lineId: "",
+    workDate: new Date().toISOString().slice(0, 10)
+  });
+
+  const loadWfAssignments = async () => {
+    try {
+      const res = await workforceService.getAssignments();
+      const rows = res?.data?.data || res?.data || [];
+      setWfAssignments(Array.isArray(rows) ? rows : []);
+    } catch {
+      // non-fatal
+    }
+  };
+
+  useEffect(() => {
+    loadWfAssignments();
+  }, []);
+
+  const handleCreateAssignment = async (e) => {
+    e.preventDefault();
+    setAssignError("");
+    setAssignAlternatives([]);
+    setSavingAssignment(true);
+    try {
+      await workforceService.assignWorkerToShift({
+        employeeId: assignForm.employeeId,
+        shiftId: assignForm.shiftId,
+        lineId: assignForm.lineId || undefined,
+        workDate: assignForm.workDate
+      });
+      addToast("Worker assigned to shift.", "success");
+      setIsAssignShiftOpen(false);
+      await loadWfAssignments();
+    } catch (err) {
+      const data = err?.response?.data || err?.data || {};
+      const msg = data?.message || data?.error?.message || err?.message || "Assignment blocked.";
+      const alts = data?.details?.suggestedAlternatives || data?.suggestedAlternatives || data?.alternatives || [];
+      setAssignError(msg);
+      setAssignAlternatives(Array.isArray(alts) ? alts : []);
+      addToast(msg, "error");
+    } finally {
+      setSavingAssignment(false);
+    }
   };
 
   return (
@@ -1502,6 +1556,109 @@ export function Workforce() {
                 })
               )}
             </select>
+          </div>
+        </form>
+      </Modal>
+
+      {/* R18: Shift Assignments & Capacity Checks */}
+      <Card style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div>
+            <h3 style={{ fontSize: "15px", fontWeight: 800, margin: 0 }}>Shift Assignments & Capacity Checks (R18)</h3>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              Blocks expired qualifications, double-booked workers, and overloaded packaging lines
+            </div>
+          </div>
+          <Button variant="primary" size="sm" icon={Plus} onClick={() => { setAssignError(""); setAssignAlternatives([]); setIsAssignShiftOpen(true); }}>
+            Assign Worker to Shift
+          </Button>
+        </div>
+
+        {wfAssignments.length === 0 ? (
+          <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>No shift assignments recorded yet.</div>
+        ) : (
+          <div className="data-table-container" style={{ overflowX: "auto" }}>
+            <table className="data-table" style={{ width: "100%", fontSize: "12.5px" }}>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Employee</th>
+                  <th>Shift</th>
+                  <th>Line</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {wfAssignments.map((a) => (
+                  <tr key={a.id}>
+                    <td>{a.workDate ? String(a.workDate).slice(0, 10) : "—"}</td>
+                    <td style={{ fontWeight: 700 }}>{a.employeeName || a.employeeCode || "—"}</td>
+                    <td>{a.shiftName || "—"}</td>
+                    <td>{a.lineName || "—"}</td>
+                    <td><Badge variant="emerald">{a.status || "ASSIGNED"}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        isOpen={isAssignShiftOpen}
+        onClose={() => setIsAssignShiftOpen(false)}
+        title="Assign Worker to Shift (R18)"
+        footer={
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+            <Button variant="secondary" onClick={() => setIsAssignShiftOpen(false)} disabled={savingAssignment}>Cancel</Button>
+            <Button variant="primary" onClick={handleCreateAssignment} disabled={savingAssignment}>
+              {savingAssignment ? "Checking..." : "Assign Worker"}
+            </Button>
+          </div>
+        }
+      >
+        <form onSubmit={handleCreateAssignment} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          {assignError && (
+            <div style={{ padding: "10px", borderRadius: "8px", backgroundColor: "#FEF2F2", color: "#991B1B", fontSize: "12px" }}>
+              <div style={{ fontWeight: 800 }}>{assignError}</div>
+              {assignAlternatives.length > 0 && (
+                <div style={{ marginTop: "6px" }}>
+                  <strong>Suggested alternatives:</strong>{" "}
+                  {assignAlternatives.map((alt) => alt.name || alt.lineName || alt.code || String(alt)).join(", ")}
+                </div>
+              )}
+            </div>
+          )}
+          <div>
+            <label htmlFor="assign-emp" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Employee *</label>
+            <select id="assign-emp" required className="input-field" value={assignForm.employeeId} onChange={(e) => setAssignForm({ ...assignForm, employeeId: e.target.value })}>
+              <option value="">Select employee...</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.id}>{emp.name} ({emp.employeeCode || emp.role || "Staff"})</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="assign-shift" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Shift *</label>
+            <select id="assign-shift" required className="input-field" value={assignForm.shiftId} onChange={(e) => setAssignForm({ ...assignForm, shiftId: e.target.value })}>
+              <option value="">Select shift...</option>
+              {shifts.map((s) => (
+                <option key={s.id || s.name} value={s.id}>{s.label || s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="assign-line" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Production Line</label>
+            <select id="assign-line" className="input-field" value={assignForm.lineId} onChange={(e) => setAssignForm({ ...assignForm, lineId: e.target.value })}>
+              <option value="">Select line (optional)...</option>
+              {masterLines.map((l) => (
+                <option key={l.id || l.lineId} value={l.id || l.lineId}>{l.name || l.lineCode || l.code}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="assign-date" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Work Date *</label>
+            <input id="assign-date" type="date" required className="input-field" value={assignForm.workDate} onChange={(e) => setAssignForm({ ...assignForm, workDate: e.target.value })} />
           </div>
         </form>
       </Modal>

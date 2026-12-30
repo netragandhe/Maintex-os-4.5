@@ -22,6 +22,8 @@ import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
 import { SKILLS_LIST } from "../../data/mockLabour";
 import dashboardService from "../../services/dashboardService";
+import workforceService from "../../services/workforceService";
+import masterDataService from "../../services/masterDataService";
 import { CLIENT_BRANDING } from "../../config/branding";
 
 export function SkillsTraining() {
@@ -57,9 +59,76 @@ export function SkillsTraining() {
     }
   };
 
+  const [qualList, setQualList] = useState([]);
+  const [qualReminders, setQualReminders] = useState([]);
+  const [staffOptions, setStaffOptions] = useState([]);
+  const [isQualModalOpen, setIsQualModalOpen] = useState(false);
+  const [savingQual, setSavingQual] = useState(false);
+  const [qualError, setQualError] = useState("");
+  const [newQual, setNewQual] = useState({
+    employeeId: "",
+    qualificationType: "HACCP",
+    issueDate: new Date().toISOString().slice(0, 10),
+    expiryDate: "",
+    reminderDays: 30
+  });
+
+  const loadQualifications = async () => {
+    try {
+      const [qRes, rRes, sRes] = await Promise.allSettled([
+        workforceService.getQualifications(),
+        workforceService.getQualificationReminders(),
+        masterDataService.getStaff()
+      ]);
+      if (qRes.status === "fulfilled") {
+        const rows = qRes.value?.data?.data || qRes.value?.data || [];
+        setQualList(Array.isArray(rows) ? rows : []);
+      }
+      if (rRes.status === "fulfilled") {
+        const rem = rRes.value?.data?.data || rRes.value?.data || [];
+        setQualReminders(Array.isArray(rem) ? rem : []);
+      }
+      if (sRes.status === "fulfilled") {
+        const st = sRes.value?.data?.data || sRes.value?.data || [];
+        const list = Array.isArray(st) ? st : [];
+        setStaffOptions(list);
+        if (list[0]?.id) {
+          setNewQual((prev) => (prev.employeeId ? prev : { ...prev, employeeId: list[0].id }));
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  };
+
   useEffect(() => {
     fetchSkills();
+    loadQualifications();
   }, []);
+
+  const handleSaveQualification = async (e) => {
+    e.preventDefault();
+    setQualError("");
+    setSavingQual(true);
+    try {
+      await workforceService.createQualification({
+        employeeId: newQual.employeeId,
+        qualificationType: newQual.qualificationType,
+        issueDate: newQual.issueDate,
+        expiryDate: newQual.expiryDate,
+        reminderDays: Number(newQual.reminderDays) || 30
+      });
+      addToast("Qualification recorded.", "success");
+      setIsQualModalOpen(false);
+      await loadQualifications();
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.data?.message || err?.message || "Failed to save qualification.";
+      setQualError(msg);
+      addToast(msg, "error");
+    } finally {
+      setSavingQual(false);
+    }
+  };
 
   const filteredSkills = useMemo(() => {
     return skills.filter((s) => {
@@ -158,6 +227,9 @@ export function SkillsTraining() {
         <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
           <Button variant="secondary" icon={Download} onClick={handleExportCSV}>
             Export Skills
+          </Button>
+          <Button variant="secondary" icon={Plus} onClick={() => { setQualError(""); setIsQualModalOpen(true); }}>
+            + Add Qualification (R08)
           </Button>
           <Button variant="primary" icon={Plus} onClick={() => setIsAddSkillModalOpen(true)}>
             + Add Skill Record
@@ -499,6 +571,119 @@ export function SkillsTraining() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* R08: Qualifications & Renewal Reminders */}
+      <Card style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div>
+            <h3 style={{ fontSize: "15px", fontWeight: 800, margin: 0, color: "var(--text-primary)" }}>
+              Employee Qualifications & Expiry Reminders (R08)
+            </h3>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              {qualReminders.length} expiring or expired reminder(s)
+            </div>
+          </div>
+          <Button variant="secondary" size="sm" icon={Plus} onClick={() => { setQualError(""); setIsQualModalOpen(true); }}>
+            Add Qualification
+          </Button>
+        </div>
+
+        {qualReminders.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            {qualReminders.map((r, idx) => (
+              <Badge key={r.id || idx} variant={String(r.status || "").toUpperCase() === "EXPIRED" ? "rose" : "amber"}>
+                {r.employeeName || r.employeeCode || "Employee"} — {r.qualificationType} ({r.status || "EXPIRING"}: {String(r.expiryDate || "").slice(0, 10)})
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {qualList.length === 0 ? (
+          <div style={{ fontSize: "12.5px", color: "var(--text-muted)", padding: "8px 0" }}>
+            No qualifications recorded yet. Click Add Qualification to record employee certifications.
+          </div>
+        ) : (
+          <div className="data-table-container" style={{ overflowX: "auto" }}>
+            <table className="data-table" style={{ width: "100%", fontSize: "12.5px" }}>
+              <thead>
+                <tr>
+                  <th>Employee</th>
+                  <th>Qualification Type</th>
+                  <th>Issue Date</th>
+                  <th>Expiry Date</th>
+                  <th>Reminder Days</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {qualList.map((q) => (
+                  <tr key={q.id}>
+                    <td style={{ fontWeight: 700 }}>{q.employeeName || q.employeeCode || "—"}</td>
+                    <td>{q.qualificationType}</td>
+                    <td>{q.issueDate ? String(q.issueDate).slice(0, 10) : "—"}</td>
+                    <td>{q.expiryDate ? String(q.expiryDate).slice(0, 10) : "—"}</td>
+                    <td>{q.reminderDays ?? 30} days</td>
+                    <td>
+                      <Badge variant={String(q.status || "").toUpperCase() === "EXPIRED" ? "rose" : String(q.status || "").toUpperCase() === "EXPIRING" ? "amber" : "emerald"}>
+                        {q.status || "ACTIVE"}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        isOpen={isQualModalOpen}
+        onClose={() => setIsQualModalOpen(false)}
+        title="Add Employee Qualification"
+        footer={
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+            <Button variant="secondary" onClick={() => setIsQualModalOpen(false)} disabled={savingQual}>Cancel</Button>
+            <Button variant="primary" onClick={handleSaveQualification} disabled={savingQual}>
+              {savingQual ? "Saving..." : "Save Qualification"}
+            </Button>
+          </div>
+        }
+      >
+        <form onSubmit={handleSaveQualification} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          {qualError && (
+            <div style={{ padding: "8px 10px", borderRadius: "6px", backgroundColor: "#FEF2F2", color: "#991B1B", fontSize: "12px", fontWeight: 700 }}>
+              {qualError}
+            </div>
+          )}
+          <div>
+            <label htmlFor="qual-emp" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Employee *</label>
+            <select id="qual-emp" className="input-field" required value={newQual.employeeId} onChange={(e) => setNewQual({ ...newQual, employeeId: e.target.value })}>
+              <option value="">Select employee...</option>
+              {staffOptions.map((s) => (
+                <option key={s.id} value={s.id}>{s.name} ({s.employeeCode || s.code || "Staff"})</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="qual-type" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Qualification Type *</label>
+            <input id="qual-type" type="text" required className="input-field" value={newQual.qualificationType} onChange={(e) => setNewQual({ ...newQual, qualificationType: e.target.value })} placeholder="e.g. HACCP, Smokehouse, Allergen Control" />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <div>
+              <label htmlFor="qual-issue" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Issue Date *</label>
+              <input id="qual-issue" type="date" required className="input-field" value={newQual.issueDate} onChange={(e) => setNewQual({ ...newQual, issueDate: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="qual-expiry" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Expiry Date *</label>
+              <input id="qual-expiry" type="date" required className="input-field" value={newQual.expiryDate} onChange={(e) => setNewQual({ ...newQual, expiryDate: e.target.value })} />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="qual-rem" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Reminder Days Before Expiry</label>
+            <input id="qual-rem" type="number" min="1" className="input-field" value={newQual.reminderDays} onChange={(e) => setNewQual({ ...newQual, reminderDays: e.target.value })} />
+          </div>
+        </form>
       </Modal>
     </div>
   );

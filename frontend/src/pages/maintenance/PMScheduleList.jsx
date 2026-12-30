@@ -59,6 +59,67 @@ export function PMScheduleList({ initialViewMode }) {
 
   // View Mode: 'calendar' | 'list'
   const [viewMode, setViewMode] = useState(initialViewMode || "list");
+  const [pmExecutions, setPmExecutions] = useState([]);
+  const [triggeringPm, setTriggeringPm] = useState(false);
+  const [completingExec, setCompletingExec] = useState(null);
+  const [execEvidenceNotes, setExecEvidenceNotes] = useState("");
+  const [execEvidenceUrl, setExecEvidenceUrl] = useState("");
+  const [savingExec, setSavingExec] = useState(false);
+
+  const loadPmExecutions = React.useCallback(async () => {
+    try {
+      const res = await maintenanceService.getPmExecutions();
+      const rows = res?.data?.data || res?.data || [];
+      setPmExecutions(Array.isArray(rows) ? rows : []);
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  React.useEffect(() => {
+    loadPmExecutions();
+  }, [loadPmExecutions]);
+
+  const handleTriggerDuePm = async () => {
+    setTriggeringPm(true);
+    try {
+      const res = await maintenanceService.triggerDuePmTasks();
+      const created = res?.data?.createdCount ?? res?.data?.data?.createdCount ?? 0;
+      addToast(`Due PM check complete (${created} new task(s) created).`, "success");
+      await loadPmExecutions();
+      if (refreshPMSchedules) await refreshPMSchedules();
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to trigger due PM tasks.", "error");
+    } finally {
+      setTriggeringPm(false);
+    }
+  };
+
+  const handleCompleteExecution = async (e) => {
+    e.preventDefault();
+    if (!completingExec) return;
+    if (!execEvidenceNotes.trim() && !execEvidenceUrl.trim()) {
+      addToast("Evidence notes or evidence URL is required.", "warning");
+      return;
+    }
+    setSavingExec(true);
+    try {
+      await maintenanceService.completePmExecution(completingExec.id, {
+        evidenceNotes: execEvidenceNotes.trim() || undefined,
+        evidenceUrl: execEvidenceUrl.trim() || undefined,
+      });
+      addToast("PM execution completed with evidence.", "success");
+      setCompletingExec(null);
+      setExecEvidenceNotes("");
+      setExecEvidenceUrl("");
+      await loadPmExecutions();
+      if (refreshPMSchedules) await refreshPMSchedules();
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || "Failed to complete PM execution.", "error");
+    } finally {
+      setSavingExec(false);
+    }
+  };
 
   React.useEffect(() => {
     if (initialViewMode) {
@@ -1511,6 +1572,88 @@ export function PMScheduleList({ initialViewMode }) {
                 Delete Schedule
               </Button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* R36: Due & Overdue PM Executions */}
+      <Card style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "12px", marginTop: "8px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div>
+            <h3 style={{ fontSize: "15px", fontWeight: 800, margin: 0 }}>Due & Overdue PM Executions (R36)</h3>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              Triggering twice for the same due date creates at most one task; completion requires evidence.
+            </div>
+          </div>
+          <Button variant="primary" size="sm" onClick={handleTriggerDuePm} disabled={triggeringPm}>
+            {triggeringPm ? "Triggering..." : "Trigger Due Tasks"}
+          </Button>
+        </div>
+
+        {pmExecutions.length === 0 ? (
+          <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>No PM execution tasks recorded yet.</div>
+        ) : (
+          <div className="data-table-container" style={{ overflowX: "auto" }}>
+            <table className="data-table" style={{ width: "100%", fontSize: "12.5px" }}>
+              <thead>
+                <tr>
+                  <th>Schedule</th>
+                  <th>Due Date</th>
+                  <th>Next Due Date</th>
+                  <th>Status</th>
+                  <th>Evidence</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pmExecutions.map((ex) => {
+                  const isOverdue = Boolean(ex.isOverdue || String(ex.status || "").toUpperCase() === "OVERDUE");
+                  const isDone = String(ex.status || "").toUpperCase() === "COMPLETED";
+                  return (
+                    <tr key={ex.id}>
+                      <td style={{ fontWeight: 700 }}>{ex.scheduleTitle || ex.scheduleCode || ex.scheduleId}</td>
+                      <td>{ex.dueDate ? String(ex.dueDate).slice(0, 10) : "—"}</td>
+                      <td>{ex.nextDueDate ? String(ex.nextDueDate).slice(0, 10) : "—"}</td>
+                      <td>
+                        <Badge variant={isDone ? "emerald" : isOverdue ? "rose" : "amber"}>
+                          {isOverdue && !isDone ? "OVERDUE" : (ex.status || "DUE")}
+                        </Badge>
+                      </td>
+                      <td>{ex.evidenceNotes || ex.evidenceUrl || "—"}</td>
+                      <td>
+                        {!isDone && (
+                          <Button variant="success" size="sm" onClick={() => { setCompletingExec(ex); setExecEvidenceNotes(""); setExecEvidenceUrl(""); }}>
+                            Complete
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {completingExec && (
+        <div style={{ position: "fixed", inset: 0, backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "16px" }}>
+          <div style={{ backgroundColor: "#FFF", borderRadius: "12px", width: "100%", maxWidth: "460px", padding: "20px" }}>
+            <h3 style={{ fontSize: "16px", fontWeight: 800, marginBottom: "12px" }}>Complete PM Execution with Evidence</h3>
+            <form onSubmit={handleCompleteExecution} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div>
+                <label htmlFor="pm-ev-notes" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Evidence Notes *</label>
+                <textarea id="pm-ev-notes" rows={3} className="form-input" value={execEvidenceNotes} onChange={(e) => setExecEvidenceNotes(e.target.value)} placeholder="Describe inspection findings, readings, or parts replaced..." />
+              </div>
+              <div>
+                <label htmlFor="pm-ev-url" style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "4px" }}>Evidence URL (optional if notes provided)</label>
+                <input id="pm-ev-url" type="url" className="form-input" value={execEvidenceUrl} onChange={(e) => setExecEvidenceUrl(e.target.value)} placeholder="https://..." />
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                <Button type="button" variant="secondary" onClick={() => setCompletingExec(null)} disabled={savingExec}>Cancel</Button>
+                <Button type="submit" variant="primary" disabled={savingExec}>{savingExec ? "Completing..." : "Complete PM"}</Button>
+              </div>
+            </form>
           </div>
         </div>
       )}

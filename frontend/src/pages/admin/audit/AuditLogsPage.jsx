@@ -44,6 +44,18 @@ export function AuditLogsPage() {
   const [deletingLog, setDeletingLog] = useState(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isActioning, setIsActioning] = useState(false);
+  const [mdHistory, setMdHistory] = useState([]);
+  const [mdEntityFilter, setMdEntityFilter] = useState("");
+  const [mdSearch, setMdSearch] = useState("");
+
+  useEffect(() => {
+    adminService.getMasterDataAuditHistory(mdEntityFilter ? { entityType: mdEntityFilter } : {})
+      .then((res) => {
+        const rows = res?.data?.data || res?.data || [];
+        setMdHistory(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {});
+  }, [mdEntityFilter]);
 
   // Form states for creating a new log
   const [newLog, setNewLog] = useState({
@@ -457,6 +469,87 @@ export function AuditLogsPage() {
             </tbody>
           </table>
         </div>
+      </Card>
+
+      {/* R05: Read-Only Master Data Change History */}
+      <Card style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "12px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+          <div>
+            <h3 style={{ fontSize: "15px", fontWeight: 800, margin: 0 }}>Master Data Change History (R05 — Read-Only)</h3>
+            <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+              Immutable actor, role, timestamp, change reason, and old/new values from GET /master-data/audit-history
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              placeholder="Filter by actor, reason, or entity..."
+              value={mdSearch}
+              onChange={(e) => setMdSearch(e.target.value)}
+              className="form-input"
+              style={{ height: "34px", fontSize: "12px", width: "220px" }}
+            />
+            <select
+              value={mdEntityFilter}
+              onChange={(e) => setMdEntityFilter(e.target.value)}
+              className="form-input"
+              style={{ height: "34px", fontSize: "12px", width: "160px" }}
+            >
+              <option value="">All Entities</option>
+              <option value="SKU">SKU</option>
+              <option value="BOM">BOM / Recipe</option>
+              <option value="PRODUCTION_LINE">Production Line</option>
+              <option value="ASSET">Asset</option>
+              <option value="QUALITY_SPEC">Quality Spec</option>
+            </select>
+          </div>
+        </div>
+        {(() => {
+          const filteredMd = mdHistory.filter((h) => {
+            if (!mdSearch.trim()) return true;
+            const q = mdSearch.toLowerCase();
+            return (
+              String(h.actorName || "").toLowerCase().includes(q) ||
+              String(h.entityType || "").toLowerCase().includes(q) ||
+              String(h.entityId || "").toLowerCase().includes(q) ||
+              String(h.changeReason || h.reason || "").toLowerCase().includes(q)
+            );
+          });
+          if (filteredMd.length === 0) {
+            return <div style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>No master data change history entries match your filter.</div>;
+          }
+          return (
+            <div className="data-table-container" style={{ overflowX: "auto" }}>
+              <table className="data-table" style={{ width: "100%", fontSize: "12px" }}>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Actor & Role</th>
+                    <th>Entity</th>
+                    <th>Reason</th>
+                    <th>Old Value</th>
+                    <th>New Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredMd.map((h) => (
+                    <tr key={h.id}>
+                      <td>{h.createdAt ? new Date(h.createdAt).toLocaleString() : "—"}</td>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{h.actorName || "Unknown user"}</div>
+                        <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{h.actorRole || "—"}</div>
+                      </td>
+                      <td>{h.entityType} ({h.entityId})</td>
+                      <td>{h.changeReason || h.reason || "—"}</td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "11px" }}>{h.oldValues ? JSON.stringify(h.oldValues) : "—"}</td>
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "11px" }}>{h.newValues ? JSON.stringify(h.newValues) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </Card>
 
       {/* Add Audit Record Modal */}

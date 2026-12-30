@@ -50,6 +50,17 @@ export async function workforceRoutes(fastify: FastifyInstance) {
   });
 
   // B4 (R38): Attendance & Batch Labour KPI
+  fastify.get("/attendance", { schema: { tags: ["Workforce & Labour"], summary: "List Tenant & Plant-Scoped Employee Attendance (R38)" } }, async (req, reply) => {
+    const q = (req.query as any) || {};
+    const plantId = q.plantId || (req.user as any)?.plantId || null;
+    const data = await workforceService.listAttendance(req.user.tenantId, plantId, {
+      employeeId: q.employeeId,
+      fromDate: q.fromDate,
+      toDate: q.toDate,
+    });
+    return reply.send(formatSuccess(data));
+  });
+
   fastify.post("/attendance", { schema: { tags: ["Workforce & Labour"], summary: "Record Employee Attendance with Break Deduction (R38)" } }, async (req, reply) => {
     const data = await workforceService.recordAttendance(req.user.tenantId, req.body || {});
     return reply.status(201).send(formatSuccess(data, "Attendance recorded"));

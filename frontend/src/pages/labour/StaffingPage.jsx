@@ -23,6 +23,7 @@ import { StatCard } from "../../components/common/StatCard";
 import { useApp } from "../../context/AppContext";
 import { dashboardService } from "../../services/dashboardService";
 import masterDataService from "../../services/masterDataService";
+import workforceService from "../../services/workforceService";
 import { usePlantShifts } from "../../hooks/usePlantShifts";
 
 export function StaffingPage() {
@@ -108,10 +109,18 @@ export function StaffingPage() {
     }
   }, []);
 
+  const [forecastRows, setForecastRows] = useState([]);
+
   // Initial load
   useEffect(() => {
     fetchAllocations(selectedShift);
     fetchMasterData();
+    workforceService.getStaffingForecast()
+      .then((res) => {
+        const data = res?.data?.data || res?.data || [];
+        setForecastRows(Array.isArray(data) ? data : (Array.isArray(data?.shifts) ? data.shifts : []));
+      })
+      .catch(() => {});
   }, [selectedShift, fetchAllocations, fetchMasterData]);
 
   // Open Modal for Add
@@ -328,6 +337,13 @@ export function StaffingPage() {
           colorVariant="emerald"
         />
         <StatCard
+          title="Forecast Shortages (R39)"
+          value={forecastRows.filter((r) => Number(r.shortageHours || 0) > 0 || r.hasShortage).length}
+          unit="Shifts Short"
+          icon={AlertTriangle}
+          colorVariant={forecastRows.some((r) => Number(r.shortageHours || 0) > 0 || r.hasShortage) ? "rose" : "emerald"}
+        />
+        <StatCard
           title="Takt Utilization"
           value={kpis.taktUtilization.value}
           unit={kpis.taktUtilization.unit || "Productivity"}
@@ -336,6 +352,46 @@ export function StaffingPage() {
           colorVariant={kpis.taktUtilization.isPositive ? "amber" : "rose"}
         />
       </div>
+
+      {/* R39: Staffing Forecast vs Demand by Shift */}
+      {forecastRows.length > 0 && (
+        <Card style={{ padding: "16px" }}>
+          <h3 style={{ fontSize: "14px", fontWeight: 800, marginBottom: "10px" }}>
+            Staffing Forecast vs Demand by Shift (R39)
+          </h3>
+          <div className="data-table-container" style={{ overflowX: "auto" }}>
+            <table className="data-table" style={{ width: "100%", fontSize: "12.5px" }}>
+              <thead>
+                <tr>
+                  <th>Shift</th>
+                  <th>Scheduled Hours</th>
+                  <th>Demand Hours</th>
+                  <th>Variance / Shortage</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {forecastRows.map((r, i) => {
+                  const short = Number(r.shortageHours || 0);
+                  return (
+                    <tr key={r.shiftId || i}>
+                      <td style={{ fontWeight: 700 }}>{r.shiftName || r.shiftCode || "Shift"}</td>
+                      <td>{Number(r.scheduledHours || 0).toFixed(1)} hrs</td>
+                      <td>{Number(r.demandHours || 0).toFixed(1)} hrs</td>
+                      <td style={{ fontWeight: 700, color: short > 0 ? "#DC2626" : "#059669" }}>
+                        {short > 0 ? `-${short.toFixed(1)} hrs short` : `+${Number(r.surplusHours || 0).toFixed(1)} hrs`}
+                      </td>
+                      <td>
+                        <Badge variant={short > 0 ? "rose" : "emerald"}>{short > 0 ? "SHORTAGE" : "COVERED"}</Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       {/* Staffing Allocation Table Card */}
       <Card style={{ padding: "18px", minWidth: 0, width: "100%", boxSizing: "border-box" }}>

@@ -165,6 +165,14 @@ export const executiveService = {
 
   async updateProfile(data = {}) {
     return apiClient.put("/executive/profile", data);
+  },
+
+  async getCostConfig() {
+    return apiClient.get("/executive/cost-config");
+  },
+
+  async updateCostConfig(data = {}) {
+    return apiClient.put("/executive/cost-config", data);
   }
 };
 

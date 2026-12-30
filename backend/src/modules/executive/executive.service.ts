@@ -439,6 +439,19 @@ export class ExecutiveService {
     };
   }
 
+  /** R40: Read tenant overhead allocation rate from tenants.settings */
+  async getCostConfig(tenantId: string) {
+    const tId = requireTenantId(tenantId);
+    const rows = await q(`SELECT settings FROM public.tenants WHERE id = $1::uuid LIMIT 1`, [tId]);
+    const s = rows[0]?.settings || {};
+    const hr = s.overheadRatePerHour !== undefined && s.overheadRatePerHour !== null && s.overheadRatePerHour !== "" ? Number(s.overheadRatePerHour) : null;
+    const unit = s.overheadPerUnit !== undefined && s.overheadPerUnit !== null && s.overheadPerUnit !== "" ? Number(s.overheadPerUnit) : null;
+    return {
+      overheadRatePerHour: hr !== null && Number.isFinite(hr) ? hr : null,
+      overheadPerUnit: unit !== null && Number.isFinite(unit) ? unit : null,
+    };
+  }
+
   /** R40: Configure tenant overhead allocation rate in tenants.settings */
   async updateCostConfig(
     tenantId: string,

@@ -76,15 +76,24 @@ export function SystemReportsPage() {
     status: "PUBLISHED"
   });
 
+  const [obsMetrics, setObsMetrics] = useState(null);
+
   const fetchReports = async () => {
     try {
       setIsLoading(true);
-      const data = await adminService.getSystemReports();
-      if (data && typeof data === "object") {
+      const [repRes, obsRes] = await Promise.allSettled([
+        adminService.getSystemReports(),
+        adminService.getObservabilityMetrics()
+      ]);
+      if (repRes.status === "fulfilled" && repRes.value && typeof repRes.value === "object") {
+        const data = repRes.value;
         setReports((prev) => ({ ...prev, ...data }));
         if (Array.isArray(data.reports)) {
           setSavedReports(data.reports);
         }
+      }
+      if (obsRes.status === "fulfilled") {
+        setObsMetrics(obsRes.value?.data?.data || obsRes.value?.data || obsRes.value || null);
       }
     } catch (err) {
       console.warn("System reports DB load error:", err.message);
@@ -260,6 +269,27 @@ export function SystemReportsPage() {
           unit=""
           icon={Users}
           colorVariant="emerald"
+        />
+        <StatCard
+          title="API p95 Latency"
+          value={obsMetrics?.latencyMs?.p95 != null ? `${obsMetrics.latencyMs.p95} ms` : "—"}
+          unit="since last restart"
+          icon={Activity}
+          colorVariant="cyan"
+        />
+        <StatCard
+          title="Server Error Count"
+          value={obsMetrics?.serverErrorCount != null ? String(obsMetrics.serverErrorCount) : "—"}
+          unit="since last restart"
+          icon={ShieldCheck}
+          colorVariant={Number(obsMetrics?.serverErrorCount || 0) > 0 ? "rose" : "emerald"}
+        />
+        <StatCard
+          title="DB Response Time"
+          value={obsMetrics?.database?.latencyMs != null ? `${obsMetrics.database.latencyMs} ms` : "—"}
+          unit="since last restart"
+          icon={Database}
+          colorVariant="amber"
         />
       </div>
 

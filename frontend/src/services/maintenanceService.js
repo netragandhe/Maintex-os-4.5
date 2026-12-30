@@ -236,6 +236,19 @@ export const maintenanceService = {
   async generateReport(id, format = "CSV") {
     return apiClient.post(`/maintenance/reports/${id}/generate`, { format });
   },
+
+  // R36: PM Executions (Due / Overdue / Complete with Evidence)
+  async getPmExecutions() {
+    return apiClient.get("/maintenance/pm-executions");
+  },
+
+  async triggerDuePmTasks(asOfDate) {
+    return apiClient.post("/maintenance/pm-executions/trigger-due", asOfDate ? { asOfDate } : {});
+  },
+
+  async completePmExecution(id, payload) {
+    return apiClient.post(`/maintenance/pm-executions/${encodeURIComponent(id)}/complete`, payload);
+  },
 };
 
 export default maintenanceService;

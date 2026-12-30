@@ -551,6 +551,14 @@ export class AdminService {
   async exportSystemReport() {
     return await apiClient.post("/admin/system-reports/export", {});
   }
+
+  async getMasterDataAuditHistory(params = {}) {
+    return await apiClient.get("/master-data/audit-history", { params });
+  }
+
+  async getObservabilityMetrics() {
+    return await apiClient.get("/admin/observability/metrics");
+  }
 }
 
 

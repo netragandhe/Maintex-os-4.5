@@ -352,8 +352,26 @@ export class WorkforceService {
     );
     if (!empRes.rows[0]) throw new NotFoundError("Employee", `Employee ${employeeId} not found.`);
 
-    const clockIn = new Date(input.clockIn);
-    const clockOut = new Date(input.clockOut);
+    const workDate = input.workDate || (typeof input.clockIn === "string" && /^\d{4}-\d{2}-\d{2}/.test(input.clockIn) ? input.clockIn.slice(0, 10) : new Date().toISOString().slice(0, 10));
+    const parseClock = (raw: any, baseDate: string) => {
+      const s = String(raw || "").trim();
+      if (/^\d{2}:\d{2}(:\d{2})?$/.test(s)) {
+        return new Date(`${baseDate}T${s.length === 5 ? `${s}:00` : s}Z`);
+      }
+      return new Date(s);
+    };
+    const clockIn = parseClock(input.clockIn, workDate);
+    let clockOut = parseClock(input.clockOut, workDate);
+    if (
+      typeof input.clockOut === "string" &&
+      /^\d{2}:\d{2}(:\d{2})?$/.test(input.clockOut.trim()) &&
+      !Number.isNaN(clockIn.getTime()) &&
+      !Number.isNaN(clockOut.getTime()) &&
+      clockOut <= clockIn
+    ) {
+      // Shift crosses midnight (e.g. 22:00 -> 06:00)
+      clockOut = new Date(clockOut.getTime() + 24 * 3600000);
+    }
     if (Number.isNaN(clockIn.getTime()) || Number.isNaN(clockOut.getTime()) || clockOut <= clockIn) {
       throw new ValidationError("Valid clockIn and clockOut (clockOut > clockIn) are required.");
     }
@@ -364,7 +382,6 @@ export class WorkforceService {
     const grossHours = (clockOut.getTime() - clockIn.getTime()) / 3600000;
     const actualHours = Math.max(0, Number((grossHours - breakMinutes / 60).toFixed(2)));
     const hourlyRate = Number(input.hourlyRate ?? 0);
-    const workDate = input.workDate || clockIn.toISOString().slice(0, 10);
 
     const { rows } = await pool.query(
       `INSERT INTO public.employee_attendance (
@@ -395,6 +412,55 @@ export class WorkforceService {
       hourlyRate: Number(r.hourlyRate),
       labourCost: Number((Number(r.actualHours) * Number(r.hourlyRate)).toFixed(2)),
     };
+  }
+
+  async listAttendance(
+    tenantId: string,
+    plantId?: string | null,
+    filters?: { employeeId?: string; fromDate?: string; toDate?: string }
+  ) {
+    const tId = requireTenantId(tenantId);
+    const params: any[] = [tId];
+    const conds: string[] = ["a.tenant_id = $1::uuid"];
+    if (plantId && isValidUuid(plantId)) {
+      params.push(plantId);
+      conds.push(`(a.plant_id IS NULL OR a.plant_id = $${params.length}::uuid)`);
+    }
+    if (filters?.employeeId && isValidUuid(filters.employeeId)) {
+      params.push(filters.employeeId);
+      conds.push(`a.employee_id = $${params.length}::uuid`);
+    }
+    if (filters?.fromDate) {
+      params.push(filters.fromDate);
+      conds.push(`a.work_date >= $${params.length}::date`);
+    }
+    if (filters?.toDate) {
+      params.push(filters.toDate);
+      conds.push(`a.work_date <= $${params.length}::date`);
+    }
+
+    const { rows } = await pool.query(
+      `SELECT a.id, a.plant_id AS "plantId", a.employee_id AS "employeeId",
+              s.name AS "employeeName", s.employee_code AS "employeeCode",
+              a.shift_id AS "shiftId", sh.name AS "shiftName",
+              a.work_date::text AS "workDate", a.clock_in AS "clockIn", a.clock_out AS "clockOut",
+              a.break_minutes AS "breakMinutes", a.actual_hours AS "actualHours",
+              a.hourly_rate AS "hourlyRate", a.status, a.notes
+         FROM public.employee_attendance a
+         LEFT JOIN public.staff s ON s.id = a.employee_id AND s.tenant_id = a.tenant_id
+         LEFT JOIN public.shifts sh ON sh.id = a.shift_id AND sh.tenant_id = a.tenant_id
+        WHERE ${conds.join(" AND ")}
+        ORDER BY a.work_date DESC, a.clock_in DESC
+        LIMIT 200`,
+      params
+    );
+
+    return rows.map((r: any) => ({
+      ...r,
+      actualHours: Number(r.actualHours || 0),
+      hourlyRate: Number(r.hourlyRate || 0),
+      labourCost: Number((Number(r.actualHours || 0) * Number(r.hourlyRate || 0)).toFixed(2)),
+    }));
   }
 
   async getBatchLabourKpi(tenantId: string, filters?: { fromDate?: string; toDate?: string }) {
