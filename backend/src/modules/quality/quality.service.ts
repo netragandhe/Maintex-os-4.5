@@ -1307,26 +1307,65 @@ export class QualityService {
       );
 
       if (disposition === "RELEASED") {
-        // 4. Finished goods are created from the actual batch output — no invented quantities, SKUs or locations.
+        // 4. Finished goods: release any existing QUARANTINED/HOLD FG lot created by packaging for this batch
+        //    to prevent double-counting inventory; otherwise create the FG lot from actual batch output.
         const qty = Number(batch.actual_volume);
         const uom = batch.uom || "KG";
         const today = new Date();
         const expiry = Number(batch.shelf_life_days) > 0
           ? new Date(today.getTime() + Number(batch.shelf_life_days) * 86400000).toISOString().slice(0, 10)
           : null;
-        const fgLot = `FG-${batch.batch_number}`;
-        const lotRes = await client.query(
-          `INSERT INTO public.inventory_lots (tenant_id, plant_id, sku_id, lot_number, lot_type, initial_quantity, current_quantity, reserved_quantity, uom, mfg_date, expiry_date, status)
-           VALUES ($1, $2, $3, $4, 'FINISHED_GOOD', $5, $5, 0, $6, NOW(), $7, 'RELEASED')
-           RETURNING id`,
-          [tenantId, batchPlant, batch.sku_id, fgLot, qty, uom, expiry]
+
+        const existingFgRes = await client.query(
+          `SELECT il.id, il.lot_number, il.current_quantity
+             FROM public.inventory_lots il
+            WHERE il.tenant_id = $1::uuid
+              AND UPPER(COALESCE(il.lot_type, '')) IN ('FINISHED_GOOD', 'FINISHED_GOODS', 'FG')
+              AND (
+                il.lot_number = $3
+                OR EXISTS (
+                  SELECT 1 FROM public.lot_genealogies lg
+                   WHERE lg.tenant_id = $1::uuid AND lg.batch_id = $2::uuid AND lg.child_lot_id = il.id
+                )
+              )
+            ORDER BY il.created_at DESC
+            LIMIT 1`,
+          [tenantId, batch.id, `FG-${batch.batch_number}`]
         );
-        await client.query(
-          `INSERT INTO public.inventory_transactions (tenant_id, plant_id, lot_id, sku_id, type, quantity, uom, reference_type, reference_id, notes, performed_by)
-           VALUES ($1, $2, $3, $4, 'RECEIPT', $5, $6, 'QA_RELEASE', $7, $8, $9)`,
-          [tenantId, batchPlant, lotRes.rows[0].id, batch.sku_id, qty, uom, `QAREL:${batch.batch_number}`,
-           `Finished goods from QA-released batch ${batch.batch_number}`, userId]
-        );
+
+        let fgLot = `FG-${batch.batch_number}`;
+        let fgLotId: string;
+        if (existingFgRes.rows[0]) {
+          fgLotId = existingFgRes.rows[0].id;
+          fgLot = existingFgRes.rows[0].lot_number;
+          await client.query(
+            `UPDATE public.inventory_lots
+                SET status = 'RELEASED', updated_at = NOW()
+              WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+            [fgLotId, tenantId]
+          );
+          await client.query(
+            `INSERT INTO public.inventory_transactions (tenant_id, plant_id, lot_id, sku_id, type, quantity, uom, reference_type, reference_id, notes, performed_by)
+             VALUES ($1, $2, $3, $4, 'QA_RELEASE', $5, $6, 'QA_RELEASE', $7, $8, $9)
+             ON CONFLICT DO NOTHING`,
+            [tenantId, batchPlant, fgLotId, batch.sku_id, Number(existingFgRes.rows[0].current_quantity || qty), uom, `QAREL:${batch.batch_number}`,
+             `Existing FG lot ${fgLot} released by dual-signature QA approval for batch ${batch.batch_number}`, userId]
+          );
+        } else {
+          const lotRes = await client.query(
+            `INSERT INTO public.inventory_lots (tenant_id, plant_id, sku_id, lot_number, lot_type, initial_quantity, current_quantity, reserved_quantity, uom, mfg_date, expiry_date, status)
+             VALUES ($1, $2, $3, $4, 'FINISHED_GOOD', $5, $5, 0, $6, NOW(), $7, 'RELEASED')
+             RETURNING id`,
+            [tenantId, batchPlant, batch.sku_id, fgLot, qty, uom, expiry]
+          );
+          fgLotId = lotRes.rows[0].id;
+          await client.query(
+            `INSERT INTO public.inventory_transactions (tenant_id, plant_id, lot_id, sku_id, type, quantity, uom, reference_type, reference_id, notes, performed_by)
+             VALUES ($1, $2, $3, $4, 'RECEIPT', $5, $6, 'QA_RELEASE', $7, $8, $9)`,
+            [tenantId, batchPlant, fgLotId, batch.sku_id, qty, uom, `QAREL:${batch.batch_number}`,
+             `Finished goods from QA-released batch ${batch.batch_number}`, userId]
+          );
+        }
         await client.query(
           `INSERT INTO public.finished_goods (tenant_id, plant_id, sku, product_name, finished_lot, batch_number, quantity, storage_location,
                                               production_date, expiry_date, qa_status, shipment_status, notes)
