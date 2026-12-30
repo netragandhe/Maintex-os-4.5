@@ -59,8 +59,8 @@ export function CISavings() {
 
   const handleOpenVerifyModal = (project) => {
     setSelectedProject(project);
-    const rawVal = (project?.actual || "14,800").replace(/[^0-9.]/g, "");
-    setVerifiedAmount(rawVal || "14,800");
+    const rawVal = String(project?.actual ?? "").replace(/[^0-9.]/g, "");
+    setVerifiedAmount(rawVal || "");
     setIsVerifyModalOpen(true);
   };
 

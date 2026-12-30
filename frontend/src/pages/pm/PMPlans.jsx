@@ -28,11 +28,13 @@ import { StatCard } from "../../components/common/StatCard";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
+import { usePlantShifts } from "../../hooks/usePlantShifts";
 import { useNavigate } from "react-router-dom";
 
 export function PMPlans() {
   const { pmPlans = [], addPMPlan, assets = [] } = useCMMS();
   const { currentRole } = useRole() || {};
+  const { shifts: plantShifts = [], shiftsLoaded } = usePlantShifts();
   const { addToast } = useApp();
   const navigate = useNavigate();
   const currentUserName = currentRole?.user?.name || "";
@@ -50,7 +52,7 @@ export function PMPlans() {
   const [formData, setFormData] = useState({
     name: "",
     targetAssetType: "Packaging",
-    linkedAssetId: "FM-001",
+    linkedAssetId: assets[0]?.id || "",
     leadTechnician: currentUserName,
     frequency: "Weekly / Monthly",
     description: "",
@@ -98,7 +100,7 @@ export function PMPlans() {
     setFormData({
       name: "",
       targetAssetType: "Packaging",
-      linkedAssetId: "FM-001",
+      linkedAssetId: assets[0]?.id || "",
       leadTechnician: currentUserName,
       frequency: "Weekly / Monthly",
       description: "",
@@ -374,19 +376,19 @@ export function PMPlans() {
                 <div>
                   <span style={{ color: "var(--text-muted)", fontSize: "10px", fontWeight: 700, textTransform: "uppercase" }}>Target Asset:</span>
                   <div
-                    onClick={() => navigate(`/assets/360?id=${plan.linkedAssetId || "FM-001"}`)}
+                    onClick={() => plan.linkedAssetId && navigate(`/assets/360?id=${plan.linkedAssetId}`)}
                     style={{
                       fontWeight: 700,
-                      color: "#0284C7",
-                      cursor: "pointer",
+                      color: plan.linkedAssetId ? "#0284C7" : "var(--text-muted)",
+                      cursor: plan.linkedAssetId ? "pointer" : "default",
                       whiteSpace: "nowrap",
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       fontSize: "12px"
                     }}
-                    title={plan.linkedAssetName || plan.linkedAssetId}
+                    title={plan.linkedAssetName || plan.linkedAssetId || "Unassigned"}
                   >
-                    {plan.linkedAssetName || plan.linkedAssetId}
+                    {plan.linkedAssetName || plan.linkedAssetId || "Unassigned"}
                   </div>
                 </div>
 
@@ -812,36 +814,37 @@ export function PMPlans() {
 
               <div>
                 <h4 style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "8px" }}>
-                  Upcoming Execution Cycles (Next 90 Days)
+                  Configured Plant Shifts
                 </h4>
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  {[
-                    { date: "Mon, Sep 07, 2026", shift: "Shift A (06:00)", status: "Upcoming", type: "Weekly Checklist" },
-                    { date: "Mon, Sep 14, 2026", shift: "Shift A (06:00)", status: "Scheduled", type: "Weekly Checklist" },
-                    { date: "Thu, Oct 01, 2026", shift: "Shift B (14:30)", status: "Scheduled", type: "Monthly Comprehensive PM" },
-                    { date: "Sun, Nov 15, 2026", shift: "Weekend Shutdown", status: "Planned", type: "Semi-Annual Overhaul" }
-                  ].map((cycle, i) => (
-                    <div
-                      key={i}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        padding: "10px 12px",
-                        borderRadius: "8px",
-                        backgroundColor: "#FFFFFF",
-                        border: "1px solid var(--border-subtle)",
-                        fontSize: "12px"
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{cycle.date}</div>
-                        <div style={{ color: "var(--text-secondary)", fontSize: "11px" }}>{cycle.shift} • {cycle.type}</div>
+                {shiftsLoaded && plantShifts.length === 0 ? (
+                  <div style={{ padding: "12px", borderRadius: "8px", border: "1px dashed var(--border-subtle)", color: "var(--text-muted)", fontSize: "12px" }}>
+                    No shifts configured - add them in Admin &gt; Shifts
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    {plantShifts.map((s) => (
+                      <div
+                        key={s.id || s.name}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "10px 12px",
+                          borderRadius: "8px",
+                          backgroundColor: "#FFFFFF",
+                          border: "1px solid var(--border-subtle)",
+                          fontSize: "12px"
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{s.label}</div>
+                          <div style={{ color: "var(--text-secondary)", fontSize: "11px" }}>Available window for {schedulingPlan.frequency} execution</div>
+                        </div>
+                        <Badge variant="slate">Configured</Badge>
                       </div>
-                      <Badge variant={i === 0 ? "amber" : "slate"}>{cycle.status}</Badge>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>

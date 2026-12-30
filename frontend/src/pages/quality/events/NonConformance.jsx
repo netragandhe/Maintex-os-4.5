@@ -6,6 +6,7 @@ import {
 import { Card } from "../../../components/common/Card";
 import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
+import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { qualityService } from "../../../services/qualityService";
 
@@ -26,11 +27,29 @@ export function NonConformance() {
   const [formReason, setFormReason] = useState("");
   const [formSeverity, setFormSeverity] = useState("HIGH");
   const [formDisposition, setFormDisposition] = useState("QUARANTINED");
+  const [ncrErrors, setNcrErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
   // Disposition review state
   const [reviewDisposition, setReviewDisposition] = useState("RETURN_TO_VENDOR");
   const [reviewComments, setReviewComments] = useState("");
+
+  const closeCreateModal = () => {
+    setShowCreateModal(false);
+    setFormPart("");
+    setFormLot("");
+    setFormReason("");
+    setFormSeverity("HIGH");
+    setFormDisposition("QUARANTINED");
+    setNcrErrors({});
+  };
+
+  const closeReviewModal = () => {
+    setShowReviewModal(false);
+    setSelectedNcr(null);
+    setReviewDisposition("RETURN_TO_VENDOR");
+    setReviewComments("");
+  };
 
   const fetchNcrs = async () => {
     setLoading(true);
@@ -52,13 +71,20 @@ export function NonConformance() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!formPart || !formReason) return;
+    const errs = {};
+    if (!formPart.trim()) errs.part = "Part / material name is required.";
+    if (!formReason.trim()) errs.reason = "Discrepancy reason is required.";
+    if (Object.keys(errs).length > 0) {
+      setNcrErrors(errs);
+      return;
+    }
+    setNcrErrors({});
 
     setSubmitting(true);
     try {
       const payload = {
-        part: formLot ? `${formPart} (${formLot})` : formPart,
-        reason: formReason,
+        part: formLot.trim() ? `${formPart.trim()} (${formLot.trim()})` : formPart.trim(),
+        reason: formReason.trim(),
         severity: formSeverity,
         disposition: formDisposition
       };
@@ -67,10 +93,7 @@ export function NonConformance() {
       await fetchNcrs();
 
       addToast(`NCR logged successfully.`, "success");
-      setFormPart("");
-      setFormLot("");
-      setFormReason("");
-      setShowCreateModal(false);
+      closeCreateModal();
     } catch (err) {
       console.error(err);
       addToast("Error creating NCR report.", "error");
@@ -105,8 +128,7 @@ export function NonConformance() {
 
       await fetchNcrs();
       addToast(`Disposition '${reviewDisposition}' confirmed for ${selectedNcr.id}.`, "success");
-      setShowReviewModal(false);
-      setSelectedNcr(null);
+      closeReviewModal();
     } catch (err) {
       console.error(err);
       addToast("Failed to submit NCR disposition", "error");
@@ -388,218 +410,164 @@ export function NonConformance() {
       </Card>
 
       {/* Modal: Create New NCR */}
-      {showCreateModal && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(30, 20, 10, 0.5)",
-          backdropFilter: "blur(4px)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 1000,
-          padding: "20px"
-        }}>
-          <div style={{
-            backgroundColor: "#FFFFFF",
-            borderRadius: "20px",
-            border: "1px solid #E8DDCF",
-            width: "100%",
-            maxWidth: "560px",
-            boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-            overflow: "hidden"
-          }}>
-            <div style={{ padding: "20px 24px", borderBottom: "1px solid #E8DDCF", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FAF8F5" , flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "rgba(200, 149, 71, 0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <AlertOctagon size={18} color="#C89547" />
-                </div>
-                <h3 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                  Log Non-Conformance Report (NCR)
-                </h3>
+      <Modal
+        isOpen={showCreateModal}
+        onClose={closeCreateModal}
+        title="Log Non-Conformance Report (NCR)"
+        maxWidth="560px"
+      >
+        <form noValidate onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div>
+            <label htmlFor="ncr-part" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+              Part / Material Name *
+            </label>
+            <input
+              id="ncr-part"
+              type="text"
+              placeholder="e.g. Food-grade packaging material or sealed tray 330g"
+              value={formPart}
+              onChange={(e) => {
+                setFormPart(e.target.value);
+                if (ncrErrors.part) setNcrErrors((prev) => ({ ...prev, part: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(ncrErrors.part)}
+              aria-describedby={ncrErrors.part ? "ncr-part-err" : undefined}
+              style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", boxSizing: "border-box" }}
+              required
+            />
+            {ncrErrors.part && (
+              <div id="ncr-part-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {ncrErrors.part}
               </div>
-              <button 
-                onClick={() => setShowCreateModal(false)}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
-              >
-                <X size={20} />
-              </button>
+            )}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="ncr-lot" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                Lot / Pallet Reference
+              </label>
+              <input
+                id="ncr-lot"
+                type="text"
+                placeholder="Enter lot number"
+                value={formLot}
+                onChange={(e) => setFormLot(e.target.value)}
+                style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", boxSizing: "border-box" }}
+              />
             </div>
 
-            <form onSubmit={handleCreate} style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  Part / Material Name *
-                </label>
-                <input 
-                  type="text"
-                  placeholder="e.g. Food-grade packaging material or sealed tray 330g"
-                  value={formPart}
-                  onChange={(e) => setFormPart(e.target.value)}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
-                  required
-                />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                    Lot / Pallet Reference
-                  </label>
-                  <input 
-                    type="text"
-                    placeholder="Enter lot number"
-                    value={formLot}
-                    onChange={(e) => setFormLot(e.target.value)}
-                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", outline: "none", boxSizing: "border-box" }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                    Severity
-                  </label>
-                  <select
-                    value={formSeverity}
-                    onChange={(e) => setFormSeverity(e.target.value)}
-                    style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", outline: "none", boxSizing: "border-box" }}
-                  >
-                    <option value="CRITICAL">Critical (Total Lot Rejection)</option>
-                    <option value="HIGH">High (Dimensional / Tolerance Variance)</option>
-                    <option value="MEDIUM">Medium (Minor Cosmetic / Labeling)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  Discrepancy Reason / Defect Specification *
-                </label>
-                <textarea
-                  placeholder="Detail out-of-tolerance dimensions, supplier test failures, contamination..."
-                  value={formReason}
-                  onChange={(e) => setFormReason(e.target.value)}
-                  rows={3}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
-                  required
-                />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-                <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" disabled={submitting}>
-                  {submitting ? "Logging..." : "Create NCR"}
-                </Button>
-              </div>
-            </form>
+            <div>
+              <label htmlFor="ncr-severity" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                Severity
+              </label>
+              <select
+                id="ncr-severity"
+                value={formSeverity}
+                onChange={(e) => setFormSeverity(e.target.value)}
+                style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", boxSizing: "border-box" }}
+              >
+                <option value="CRITICAL">Critical (Total Lot Rejection)</option>
+                <option value="HIGH">High (Dimensional / Tolerance Variance)</option>
+                <option value="MEDIUM">Medium (Minor Cosmetic / Labeling)</option>
+              </select>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="ncr-reason" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+              Discrepancy Reason / Defect Specification *
+            </label>
+            <textarea
+              id="ncr-reason"
+              placeholder="Detail out-of-tolerance dimensions, supplier test failures, contamination..."
+              value={formReason}
+              onChange={(e) => {
+                setFormReason(e.target.value);
+                if (ncrErrors.reason) setNcrErrors((prev) => ({ ...prev, reason: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(ncrErrors.reason)}
+              aria-describedby={ncrErrors.reason ? "ncr-reason-err" : undefined}
+              rows={3}
+              style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", boxSizing: "border-box" }}
+              required
+            />
+            {ncrErrors.reason && (
+              <div id="ncr-reason-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {ncrErrors.reason}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+            <Button type="button" variant="outline" onClick={closeCreateModal}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? "Logging..." : "Create NCR"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Modal: NCR Review & Disposition */}
-      {showReviewModal && selectedNcr && (
-        <div style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(30, 20, 10, 0.5)",
-          backdropFilter: "blur(4px)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          zIndex: 1000,
-          padding: "20px"
-        }}>
-          <div style={{
-            backgroundColor: "#FFFFFF",
-            borderRadius: "20px",
-            border: "1px solid #E8DDCF",
-            width: "100%",
-            maxWidth: "560px",
-            boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-            overflow: "hidden"
-          }}>
-            <div style={{ padding: "20px 24px", borderBottom: "1px solid #E8DDCF", display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "#FAF8F5" , flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <div style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "rgba(200, 149, 71, 0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <FileCheck size={18} color="#C89547" />
-                </div>
-                <h3 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                  QA Disposition for {selectedNcr.id}
-                </h3>
-              </div>
-              <button 
-                onClick={() => {
-                  setShowReviewModal(false);
-                  setSelectedNcr(null);
-                }}
-                style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
-              >
-                <X size={20} />
-              </button>
+      <Modal
+        isOpen={Boolean(showReviewModal && selectedNcr)}
+        onClose={closeReviewModal}
+        title={selectedNcr ? `QA Disposition for ${selectedNcr.id}` : "QA Disposition"}
+        maxWidth="560px"
+      >
+        {selectedNcr && (
+          <form onSubmit={handleDisposeSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div style={{ padding: "12px 16px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "#2B1D11" }}>{selectedNcr.part}</div>
+              <div style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px" }}>Reason: {selectedNcr.reason}</div>
             </div>
 
-            <form onSubmit={handleDisposeSubmit} style={{ padding: "24px", display: "flex", flexDirection: "column", gap: "16px" }}>
-              <div style={{ padding: "12px 16px", borderRadius: "8px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>
-                <div style={{ fontSize: "13px", fontWeight: 700, color: "#2B1D11" }}>{selectedNcr.part}</div>
-                <div style={{ fontSize: "12px", color: "#6B5B4E", marginTop: "2px" }}>Reason: {selectedNcr.reason}</div>
-              </div>
+            <div>
+              <label htmlFor="ncr-review-disp" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                QA Disposition Decision *
+              </label>
+              <select
+                id="ncr-review-disp"
+                value={reviewDisposition}
+                onChange={(e) => setReviewDisposition(e.target.value)}
+                style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", boxSizing: "border-box" }}
+              >
+                <option value="RETURN_TO_VENDOR">Return to Vendor (RTV) with Chargeback</option>
+                <option value="SCRAP_REWORK">Scrap &amp; Destroy Lot (Full Write-Off)</option>
+                <option value="RELEASE_CONDITIONAL">Conditional Release with Secondary QA Check</option>
+                <option value="DOWNGRADE_USE">Downgrade Material for Non-Critical SKU</option>
+              </select>
+            </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  QA Disposition Decision *
-                </label>
-                <select
-                  value={reviewDisposition}
-                  onChange={(e) => setReviewDisposition(e.target.value)}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", backgroundColor: "#FFFFFF", outline: "none", boxSizing: "border-box" }}
-                >
-                  <option value="RETURN_TO_VENDOR">Return to Vendor (RTV) with Chargeback</option>
-                  <option value="SCRAP_REWORK">Scrap & Destroy Lot (Full Write-Off)</option>
-                  <option value="RELEASE_CONDITIONAL">Conditional Release with Secondary QA Check</option>
-                  <option value="DOWNGRADE_USE">Downgrade Material for Non-Critical SKU</option>
-                </select>
-              </div>
+            <div>
+              <label htmlFor="ncr-review-comments" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+                QA Lead Notes / Authorization Comments
+              </label>
+              <textarea
+                id="ncr-review-comments"
+                placeholder="Enter quality verification rationale, vendor notification ticket number..."
+                value={reviewComments}
+                onChange={(e) => setReviewComments(e.target.value)}
+                rows={3}
+                style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", boxSizing: "border-box" }}
+              />
+            </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  QA Lead Notes / Authorization Comments
-                </label>
-                <textarea
-                  placeholder="Enter quality verification rationale, vendor notification ticket number..."
-                  value={reviewComments}
-                  onChange={(e) => setReviewComments(e.target.value)}
-                  rows={3}
-                  style={{ width: "100%", padding: "10px 14px", borderRadius: "8px", border: "1px solid #E8DDCF", fontSize: "13px", color: "#2B1D11", resize: "vertical", outline: "none", boxSizing: "border-box" }}
-                />
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-                <Button 
-                  type="button" 
-                  variant="outline" 
-                  onClick={() => {
-                    setShowReviewModal(false);
-                    setSelectedNcr(null);
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary">
-                  Authorize Disposition
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+              <Button type="button" variant="outline" onClick={closeReviewModal}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="primary">
+                Authorize Disposition
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Modal: View NCR Details */}
       {selectedNcr && !showReviewModal && (

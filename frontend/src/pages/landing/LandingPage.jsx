@@ -39,6 +39,7 @@ import "./landing.css";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { useMasterAdmin, DEFAULT_PLANS } from "../../context/MasterAdminContext";
+import { Modal } from "../../components/common/Modal";
 import billingService from "../../services/billingService";
 import authService from "../../services/authService";
 
@@ -63,6 +64,11 @@ export function LandingPage() {
   const [isDemoModalOpen, setIsDemoModalOpen] = useState(false);
   const [demoForm, setDemoForm] = useState({ name: "", email: "", plant: "" });
 
+  const closeDemoModal = () => {
+    setIsDemoModalOpen(false);
+    setDemoForm({ name: "", email: "", plant: "" });
+  };
+
   // Plan Registration & Checkout Modal State
   const [isPlanModalOpen, setIsPlanModalOpen] = useState(false);
   const [planModalError, setPlanModalError] = useState("");
@@ -83,6 +89,13 @@ export function LandingPage() {
   });
   const [showPlanPassword, setShowPlanPassword] = useState(false);
   const [isSubmittingPlan, setIsSubmittingPlan] = useState(false);
+
+  const closePlanModal = () => {
+    setIsPlanModalOpen(false);
+    setPlanModalError("");
+    setPlanForm({ name: "", email: "", phone: "", password: "", company: "", planId: "pilot" });
+    setShowPlanPassword(false);
+  };
 
   // Legal & Compliance Modal State
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
@@ -178,10 +191,7 @@ export function LandingPage() {
           : `Account created on Trial for ${ownerName}. Complete payment to activate ${getPlanDisplayName(selectedPlan.name)}.`,
         "success"
       );
-      setIsPlanModalOpen(false);
-      setPlanModalError("");
-      setPlanForm({ name: "", email: "", phone: "", password: "", company: "", planId: "pilot" });
-      setShowPlanPassword(false);
+      closePlanModal();
       navigate(selectedPlan?.isFree ? "/admin/console" : "/pricing");
     } catch (err) {
       console.error("Registration error:", err);
@@ -212,8 +222,7 @@ export function LandingPage() {
         throw new Error(errBody?.message || "Failed to submit demo request");
       }
       addToast(`Thank you, ${userName}! Your demo request has been submitted. Our team will contact you shortly.`, "success");
-      setIsDemoModalOpen(false);
-      setDemoForm({ name: "", email: "", plant: "" });
+      closeDemoModal();
     } catch (err) {
       addToast(err.message || "Could not submit demo request. Please try again.", "error");
     }
@@ -284,10 +293,11 @@ export function LandingPage() {
       <nav className="landing-nav">
         <div className="landing-nav-container">
           {/* Client Branding Logo */}
-          <div 
-            className="landing-brand-logo" 
+          <button
+            type="button"
+            className="landing-brand-logo"
             onClick={() => handleNavClick("/", "home")}
-            style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer" }}
+            aria-label={`${CLIENT_BRANDING.companyName} home`}
           >
             {CLIENT_BRANDING.logoUrl ? (
               <div
@@ -336,15 +346,15 @@ export function LandingPage() {
                 {CLIENT_BRANDING.tagline.toUpperCase()}
               </span>
             </div>
-          </div>
+          </button>
 
           {/* Navigation Links */}
           <ul className="landing-nav-links">
-            <li><span onClick={() => handleNavClick("/", "home")} className="landing-nav-link">Home</span></li>
-            <li><span onClick={() => handleNavClick("/features", "features")} className="landing-nav-link">Features</span></li>
-            <li><span onClick={() => handleNavClick("/why-us", "why-us")} className="landing-nav-link">Why Us</span></li>
-            <li><span onClick={() => handleNavClick("/pricing", "pricing")} className="landing-nav-link">Pricing</span></li>
-            <li><span onClick={() => handleNavClick("/contact", "contact")} className="landing-nav-link">Contact</span></li>
+            <li><button type="button" onClick={() => handleNavClick("/", "home")} className="landing-nav-link">Home</button></li>
+            <li><button type="button" onClick={() => handleNavClick("/features", "features")} className="landing-nav-link">Features</button></li>
+            <li><button type="button" onClick={() => handleNavClick("/why-us", "why-us")} className="landing-nav-link">Why Us</button></li>
+            <li><button type="button" onClick={() => handleNavClick("/pricing", "pricing")} className="landing-nav-link">Pricing</button></li>
+            <li><button type="button" onClick={() => handleNavClick("/contact", "contact")} className="landing-nav-link">Contact</button></li>
           </ul>
 
           {/* Right Actions */}
@@ -812,11 +822,11 @@ export function LandingPage() {
             <div>
               <div className="saas-footer-col-title">Quick Links</div>
               <ul className="saas-footer-links">
-                <li><span onClick={() => handleNavClick("/", "home")} className="saas-footer-link">Home Overview</span></li>
-                <li><span onClick={() => handleNavClick("/features", "features")} className="saas-footer-link">Core Features</span></li>
-                <li><span onClick={() => handleNavClick("/why-us", "why-us")} className="saas-footer-link">Why PlanForge</span></li>
-                <li><span onClick={() => handleNavClick("/pricing", "pricing")} className="saas-footer-link">Subscription Pricing</span></li>
-                <li onClick={() => setIsDemoModalOpen(true)} className="saas-footer-link">Schedule a Demo</li>
+                <li><button type="button" onClick={() => handleNavClick("/", "home")} className="saas-footer-link">Home Overview</button></li>
+                <li><button type="button" onClick={() => handleNavClick("/features", "features")} className="saas-footer-link">Core Features</button></li>
+                <li><button type="button" onClick={() => handleNavClick("/why-us", "why-us")} className="saas-footer-link">Why PlanForge</button></li>
+                <li><button type="button" onClick={() => handleNavClick("/pricing", "pricing")} className="saas-footer-link">Subscription Pricing</button></li>
+                <li><button type="button" onClick={() => setIsDemoModalOpen(true)} className="saas-footer-link">Schedule a Demo</button></li>
               </ul>
             </div>
 
@@ -859,10 +869,10 @@ export function LandingPage() {
           {/* Footer Copyright Bottom Bar */}
           <div className="saas-footer-bottom">
             <div>© 2026 PlanForge. All rights reserved.</div>
-            <div style={{ display: "flex", gap: "20px" }}>
-              <span onClick={() => openLegalModal("privacy")} className="saas-legal-link">Privacy Policy</span>
-              <span onClick={() => openLegalModal("terms")} className="saas-legal-link">Terms of Service</span>
-              <span onClick={() => openLegalModal("compliance")} className="saas-legal-link">Compliance Disclosures</span>
+            <div style={{ display: "flex", gap: "20px", flexWrap: "wrap" }}>
+              <button type="button" onClick={() => openLegalModal("privacy")} className="saas-legal-link">Privacy Policy</button>
+              <button type="button" onClick={() => openLegalModal("terms")} className="saas-legal-link">Terms of Service</button>
+              <button type="button" onClick={() => openLegalModal("compliance")} className="saas-legal-link">Compliance Disclosures</button>
             </div>
           </div>
         </div>
@@ -871,396 +881,352 @@ export function LandingPage() {
       {/* --------------------------------------------------------- */}
       {/* 8. Interactive Request a Demo Modal                       */}
       {/* --------------------------------------------------------- */}
-      {isDemoModalOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 10000,
-            backgroundColor: "rgba(38, 22, 3, 0.6)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "20px"
-          }}
-          onClick={() => setIsDemoModalOpen(false)}
-        >
-          <div
-            style={{
-              backgroundColor: "#FFFFFF",
-              border: "1.5px solid var(--accent-amber, #C89547)",
-              borderRadius: "18px",
-              padding: "32px",
-              width: "100%",
-              maxWidth: "480px",
-              boxShadow: "0 24px 60px rgba(70, 45, 15, 0.25)",
-              color: "var(--text-primary, #2B1D11)",
-              position: "relative"
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "16px" , flexWrap: "wrap", gap: "10px" }}>
-              <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "#B27E33", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  PlanForge • Enterprise Walkthrough
-                </span>
-                <h3 style={{ fontSize: "20px", fontWeight: 850, color: "#2B1D11", margin: "4px 0 0 0" }}>
-                  Schedule a Factory Demo
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsDemoModalOpen(false)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "#9C8C7E",
-                  fontSize: "20px",
-                  cursor: "pointer",
-                  padding: "4px 8px"
-                }}
-              >
-                ✕
-              </button>
-            </div>
+      <Modal
+        isOpen={isDemoModalOpen}
+        onClose={closeDemoModal}
+        title="Schedule a Factory Demo"
+        subtitle="PlanForge • Enterprise Walkthrough"
+        maxWidth="480px"
+      >
+        <p style={{ fontSize: "13px", color: "#6B5B4E", lineHeight: 1.5, marginBottom: "20px", marginTop: 0 }}>
+          See live SCADA telemetry, automated CCP quality holds, and predictive schedule recovery tailored to your production lines.
+        </p>
 
-            <p style={{ fontSize: "13px", color: "#6B5B4E", lineHeight: 1.5, marginBottom: "20px" }}>
-              See live SCADA telemetry, automated CCP quality holds, and predictive schedule recovery tailored to your production lines.
-            </p>
-
-            <form onSubmit={handleDemoSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Full name"
-                  value={demoForm.name}
-                  onChange={(e) => setDemoForm({ ...demoForm, name: e.target.value })}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: "8px",
-                    backgroundColor: "var(--bg-main, #F6F3EE)",
-                    border: "1px solid var(--border-subtle, #E8DDCF)",
-                    color: "#2B1D11",
-                    fontSize: "13px",
-                    boxSizing: "border-box",
-                    outline: "none"
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="name@company.com"
-                  value={demoForm.email}
-                  onChange={(e) => setDemoForm({ ...demoForm, email: e.target.value })}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: "8px",
-                    backgroundColor: "var(--bg-main, #F6F3EE)",
-                    border: "1px solid var(--border-subtle, #E8DDCF)",
-                    color: "#2B1D11",
-                    fontSize: "13px",
-                    boxSizing: "border-box",
-                    outline: "none"
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
-                  Plant / Company Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. North Processing Facility 04"
-                  value={demoForm.plant}
-                  onChange={(e) => setDemoForm({ ...demoForm, plant: e.target.value })}
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: "8px",
-                    backgroundColor: "var(--bg-main, #F6F3EE)",
-                    border: "1px solid var(--border-subtle, #E8DDCF)",
-                    color: "#2B1D11",
-                    fontSize: "13px",
-                    boxSizing: "border-box",
-                    outline: "none"
-                  }}
-                />
-              </div>
-
-              <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
-                <button
-                  type="button"
-                  onClick={() => setIsDemoModalOpen(false)}
-                  style={{
-                    flex: 1,
-                    padding: "10px",
-                    borderRadius: "8px",
-                    border: "1px solid #E8DDCF",
-                    backgroundColor: "#FFFFFF",
-                    color: "#6B5B4E",
-                    fontSize: "13px",
-                    fontWeight: 700,
-                    cursor: "pointer"
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="landing-btn-login"
-                  style={{
-                    flex: 2,
-                    padding: "10px",
-                    fontSize: "13px",
-                    borderRadius: "8px",
-                    justifyContent: "center"
-                  }}
-                >
-                  Request Live Demo →
-                </button>
-              </div>
-            </form>
+        <form onSubmit={handleDemoSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div>
+            <label htmlFor="landing-demo-name" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+              Full Name
+            </label>
+            <input
+              id="landing-demo-name"
+              type="text"
+              required
+              aria-required="true"
+              placeholder="e.g. Full name"
+              value={demoForm.name}
+              onChange={(e) => setDemoForm({ ...demoForm, name: e.target.value })}
+              style={{
+                width: "100%",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                backgroundColor: "var(--bg-main, #F6F3EE)",
+                border: "1px solid var(--border-subtle, #E8DDCF)",
+                color: "#2B1D11",
+                fontSize: "13px",
+                boxSizing: "border-box"
+              }}
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="landing-demo-email" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+              Email
+            </label>
+            <input
+              id="landing-demo-email"
+              type="email"
+              required
+              aria-required="true"
+              placeholder="name@company.com"
+              value={demoForm.email}
+              onChange={(e) => setDemoForm({ ...demoForm, email: e.target.value })}
+              style={{
+                width: "100%",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                backgroundColor: "var(--bg-main, #F6F3EE)",
+                border: "1px solid var(--border-subtle, #E8DDCF)",
+                color: "#2B1D11",
+                fontSize: "13px",
+                boxSizing: "border-box"
+              }}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="landing-demo-plant" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#2B1D11", marginBottom: "6px" }}>
+              Plant / Company Name
+            </label>
+            <input
+              id="landing-demo-plant"
+              type="text"
+              placeholder="e.g. North Processing Facility 04"
+              value={demoForm.plant}
+              onChange={(e) => setDemoForm({ ...demoForm, plant: e.target.value })}
+              style={{
+                width: "100%",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                backgroundColor: "var(--bg-main, #F6F3EE)",
+                border: "1px solid var(--border-subtle, #E8DDCF)",
+                color: "#2B1D11",
+                fontSize: "13px",
+                boxSizing: "border-box"
+              }}
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
+            <button
+              type="button"
+              onClick={closeDemoModal}
+              style={{
+                flex: 1,
+                padding: "10px",
+                borderRadius: "8px",
+                border: "1px solid #E8DDCF",
+                backgroundColor: "#FFFFFF",
+                color: "#6B5B4E",
+                fontSize: "13px",
+                fontWeight: 700,
+                cursor: "pointer"
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="landing-btn-login"
+              style={{
+                flex: 2,
+                padding: "10px",
+                fontSize: "13px",
+                borderRadius: "8px",
+                justifyContent: "center"
+              }}
+            >
+              Request Live Demo →
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* --------------------------------------------------------- */}
       {/* 9. Plan Registration & Payment Checkout Modal             */}
       {/* --------------------------------------------------------- */}
-      {isPlanModalOpen && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 10000,
-            backgroundColor: "rgba(38, 22, 3, 0.6)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "20px"
-          }}
-          onClick={() => setIsPlanModalOpen(false)}
-        >
+      <Modal
+        isOpen={isPlanModalOpen}
+        onClose={closePlanModal}
+        title={isExistingCompany ? `Upgrade Subscription – ${getPlanDisplayName(selectedPlan.name)}` : `Register Company – ${getPlanDisplayName(selectedPlan.name)}`}
+        subtitle="PlanForge • Tenant Registration"
+        maxWidth="480px"
+      >
+        <p style={{ fontSize: "13px", color: "#6B5B4E", lineHeight: 1.5, marginBottom: "16px", marginTop: 0 }}>
+          {isExistingCompany
+            ? "Upgrade your organization's subscription to instantly activate entitled manufacturing modules."
+            : "Register your company on PlanForge with your chosen subscription plan."}
+        </p>
+
+        {planModalError && (
           <div
+            role="alert"
             style={{
-              backgroundColor: "#FFFFFF",
-              border: "1.5px solid var(--accent-amber, #C89547)",
-              borderRadius: "18px",
-              padding: "32px",
-              width: "100%",
-              maxWidth: "480px",
-              boxShadow: "0 24px 60px rgba(70, 45, 15, 0.25)",
-              color: "var(--text-primary, #2B1D11)",
-              position: "relative"
+              padding: "10px 14px",
+              backgroundColor: "rgba(239, 68, 68, 0.12)",
+              border: "1.5px solid #EF4444",
+              borderRadius: "8px",
+              color: "#DC2626",
+              fontSize: "13px",
+              fontWeight: 600,
+              marginBottom: "16px",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
             }}
-            onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "14px" , flexWrap: "wrap", gap: "10px" }}>
-              <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "#B27E33", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  PlanForge • Tenant Registration
-                </span>
-                <h3 style={{ fontSize: "20px", fontWeight: 850, color: "#2B1D11", margin: "4px 0 0 0" }}>
-                  {isExistingCompany ? `Upgrade Subscription – ${getPlanDisplayName(selectedPlan.name)}` : `Register Company – ${getPlanDisplayName(selectedPlan.name)}`}
-                </h3>
+            <AlertCircle size={18} style={{ flexShrink: 0 }} />
+            <span>{planModalError}</span>
+          </div>
+        )}
+
+        {isExistingCompany ? (
+          <form onSubmit={handlePlanSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <div style={{
+              padding: "16px",
+              backgroundColor: "var(--bg-main, #F6F3EE)",
+              borderRadius: "12px",
+              border: "1px solid var(--border-subtle, #E8DDCF)",
+              display: "flex",
+              flexDirection: "column",
+              gap: "12px"
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                <div>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#8C7B6E", textTransform: "uppercase" }}>Organization</span>
+                  <div style={{ fontSize: "15px", fontWeight: 800, color: "#2B1D11" }}>{currentCompanyName}</div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: "#8C7B6E", textTransform: "uppercase" }}>Current Plan</span>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>{getPlanDisplayName(currentPlanName)}</div>
+                </div>
               </div>
-              <button
-                onClick={() => setIsPlanModalOpen(false)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "#9C8C7E",
-                  fontSize: "20px",
-                  cursor: "pointer",
-                  padding: "4px 8px"
-                }}
-              >
-                ✕
-              </button>
+
+              <div style={{
+                padding: "12px",
+                backgroundColor: "#FFFFFF",
+                borderRadius: "8px",
+                border: "1.5px solid var(--accent-amber, #C89547)",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center"
+              }}>
+                <div>
+                  <span style={{ fontSize: "10px", fontWeight: 800, color: "#059669", textTransform: "uppercase" }}>Target Plan</span>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11" }}>{getPlanDisplayName(selectedPlan.name)}</div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <span style={{ fontSize: "15px", fontWeight: 800, color: "#B27E33" }}>{selectedPlan.price}</span>
+                  <span style={{ fontSize: "12px", color: "#6B5B4E" }}> {selectedPlan.period}</span>
+                </div>
+              </div>
+
+              <div style={{ backgroundColor: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: "8px", padding: "12px" }}>
+                <div style={{ fontSize: "12px", fontWeight: 800, color: "#166534", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
+                  <CheckCircle2 size={14} color="#16A34A" /> Entitled Manufacturing Modules:
+                </div>
+                <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "11.5px", color: "#15803D", lineHeight: 1.6 }}>
+                  {(selectedPlan.id === "pilot" || (selectedPlan.name || "").toLowerCase().includes("pilot")) ? (
+                    <li>Produce Module (HMI Touchscreen Console, Shift Execution, Operator & Supervisor)</li>
+                  ) : (selectedPlan.id === "starter" || (selectedPlan.name || "").toLowerCase().includes("individual")) ? (
+                    <>
+                      <li>Produce Module (Operator, Line Lead, Shift Supervisor)</li>
+                      <li>Verify Module (Quality Gates, Inline QA Inspection, CCP Validation)</li>
+                    </>
+                  ) : (selectedPlan.id === "standard" || (selectedPlan.name || "").toLowerCase().includes("bundle")) ? (
+                    <>
+                      <li>Plan Module (APS Capacity Scheduling, Batch Sequencing)</li>
+                      <li>Produce Module (Shopfloor Execution & SCADA Telemetry)</li>
+                      <li>Verify Module (Inline Quality & CCP Validation Gates)</li>
+                      <li>Maintain Module (CMMS, Breakdown Tracking, PM Schedules, Spares)</li>
+                      <li>Move Module (Warehouse Inbound/Outbound, Inventory FIFO)</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>All 8 Core Manufacturing Modules (Plan, Produce, Verify, Maintain, Move, People, Improve, Intelligence)</li>
+                      <li>Full Cloud Suite with Multi-Plant Corporate SLA</li>
+                    </>
+                  )}
+                </ul>
+              </div>
             </div>
 
-            <p style={{ fontSize: "13px", color: "#6B5B4E", lineHeight: 1.5, marginBottom: "16px" }}>
-              {isExistingCompany 
-                ? "Upgrade your organization's subscription to instantly activate entitled manufacturing modules." 
-                : "Register your company on PlanForge with your chosen subscription plan."}
-            </p>
-
-            {planModalError && (
-              <div
+            <div style={{ display: "flex", gap: "10px" }}>
+              <button
+                type="button"
+                onClick={closePlanModal}
+                disabled={isSubmittingPlan}
                 style={{
-                  padding: "10px 14px",
-                  backgroundColor: "rgba(239, 68, 68, 0.12)",
-                  border: "1.5px solid #EF4444",
+                  flex: 1,
+                  padding: "12px",
                   borderRadius: "8px",
-                  color: "#DC2626",
+                  border: "1px solid #E8DDCF",
+                  backgroundColor: "#FFFFFF",
+                  color: "#6B5B4E",
                   fontSize: "13px",
-                  fontWeight: 600,
-                  marginBottom: "16px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
+                  fontWeight: 700,
+                  cursor: "pointer"
                 }}
               >
-                <AlertCircle size={18} style={{ flexShrink: 0 }} />
-                <span>{planModalError}</span>
-              </div>
-            )}
-
-            {isExistingCompany ? (
-              <form onSubmit={handlePlanSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                <div style={{
-                  padding: "16px",
-                  backgroundColor: "var(--bg-main, #F6F3EE)",
-                  borderRadius: "12px",
-                  border: "1px solid var(--border-subtle, #E8DDCF)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px"
-                }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" , flexWrap: "wrap", gap: "10px" }}>
-                    <div>
-                      <span style={{ fontSize: "11px", fontWeight: 700, color: "#8C7B6E", textTransform: "uppercase" }}>Organization</span>
-                      <div style={{ fontSize: "15px", fontWeight: 800, color: "#2B1D11" }}>{currentCompanyName}</div>
-                    </div>
-                    <div style={{ textAlign: "right" }}>
-                      <span style={{ fontSize: "11px", fontWeight: 700, color: "#8C7B6E", textTransform: "uppercase" }}>Current Plan</span>
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>{getPlanDisplayName(currentPlanName)}</div>
-                    </div>
-                  </div>
-
-                  <div style={{
-                    padding: "12px",
-                    backgroundColor: "#FFFFFF",
-                    borderRadius: "8px",
-                    border: "1.5px solid var(--accent-amber, #C89547)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center"
-                  }}>
-                    <div>
-                      <span style={{ fontSize: "10px", fontWeight: 800, color: "#059669", textTransform: "uppercase" }}>Target Plan</span>
-                      <div style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11" }}>{getPlanDisplayName(selectedPlan.name)}</div>
-                    </div>
-                    <div style={{ textAlign: "right" }}>
-                      <span style={{ fontSize: "15px", fontWeight: 800, color: "#B27E33" }}>{selectedPlan.price}</span>
-                      <span style={{ fontSize: "12px", color: "#6B5B4E" }}> {selectedPlan.period}</span>
-                    </div>
-                  </div>
-
-                  <div style={{ backgroundColor: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: "8px", padding: "12px" }}>
-                    <div style={{ fontSize: "12px", fontWeight: 800, color: "#166534", marginBottom: "6px", display: "flex", alignItems: "center", gap: "6px" }}>
-                      <CheckCircle2 size={14} color="#16A34A" /> Entitled Manufacturing Modules:
-                    </div>
-                    <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "11.5px", color: "#15803D", lineHeight: 1.6 }}>
-                      {(selectedPlan.id === "pilot" || (selectedPlan.name || "").toLowerCase().includes("pilot")) ? (
-                        <li>Produce Module (HMI Touchscreen Console, Shift Execution, Operator & Supervisor)</li>
-                      ) : (selectedPlan.id === "starter" || (selectedPlan.name || "").toLowerCase().includes("individual")) ? (
-                        <>
-                          <li>Produce Module (Operator, Line Lead, Shift Supervisor)</li>
-                          <li>Verify Module (Quality Gates, Inline QA Inspection, CCP Validation)</li>
-                        </>
-                      ) : (selectedPlan.id === "standard" || (selectedPlan.name || "").toLowerCase().includes("bundle")) ? (
-                        <>
-                          <li>Plan Module (APS Capacity Scheduling, Batch Sequencing)</li>
-                          <li>Produce Module (Shopfloor Execution & SCADA Telemetry)</li>
-                          <li>Verify Module (Inline Quality & CCP Validation Gates)</li>
-                          <li>Maintain Module (CMMS, Breakdown Tracking, PM Schedules, Spares)</li>
-                          <li>Move Module (Warehouse Inbound/Outbound, Inventory FIFO)</li>
-                        </>
-                      ) : (
-                        <>
-                          <li>All 8 Core Manufacturing Modules (Plan, Produce, Verify, Maintain, Move, People, Improve, Intelligence)</li>
-                          <li>Full Cloud Suite with Multi-Plant Corporate SLA</li>
-                        </>
-                      )}
-                    </ul>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", gap: "10px" }}>
-                  <button
-                    type="button"
-                    onClick={() => setIsPlanModalOpen(false)}
-                    disabled={isSubmittingPlan}
-                    style={{
-                      flex: 1,
-                      padding: "12px",
-                      borderRadius: "8px",
-                      border: "1px solid #E8DDCF",
-                      backgroundColor: "#FFFFFF",
-                      color: "#6B5B4E",
-                      fontSize: "13px",
-                      fontWeight: 700,
-                      cursor: "pointer"
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmittingPlan}
-                    className="landing-btn-login"
-                    style={{
-                      flex: 2,
-                      padding: "12px",
-                      fontSize: "13px",
-                      borderRadius: "8px",
-                      justifyContent: "center",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px"
-                    }}
-                  >
-                    {isSubmittingPlan ? "Activating Plan..." : `Confirm Upgrade to ${getPlanDisplayName(selectedPlan.name)} →`}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handlePlanSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "75vh", overflowY: "auto", paddingRight: "4px" }}>
-              {/* Section 1: Company Details */}
-              <div style={{
-                padding: "14px",
-                backgroundColor: "var(--bg-main, #F6F3EE)",
-                borderRadius: "12px",
-                border: "1px solid var(--border-subtle, #E8DDCF)",
-              }}>
-                <div style={{
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingPlan}
+                className="landing-btn-login"
+                style={{
+                  flex: 2,
+                  padding: "12px",
+                  fontSize: "13px",
+                  borderRadius: "8px",
+                  justifyContent: "center",
                   display: "flex",
                   alignItems: "center",
-                  gap: "6px",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "#B27E33",
-                  marginBottom: "8px",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                }}>
-                  <Building2 size={14} color="#B27E33" /> Company Details
-                </div>
+                  gap: "6px"
+                }}
+              >
+                {isSubmittingPlan ? "Activating Plan..." : `Confirm Upgrade to ${getPlanDisplayName(selectedPlan.name)} →`}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handlePlanSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <div style={{
+              padding: "14px",
+              backgroundColor: "var(--bg-main, #F6F3EE)",
+              borderRadius: "12px",
+              border: "1px solid var(--border-subtle, #E8DDCF)",
+            }}>
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "#B27E33",
+                marginBottom: "8px",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+              }}>
+                <Building2 size={14} color="#B27E33" /> Company Details
+              </div>
+              <div>
+                <label htmlFor="landing-plan-company" style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
+                  Company Name *
+                </label>
+                <input
+                  id="landing-plan-company"
+                  type="text"
+                  required
+                  aria-required="true"
+                  placeholder="e.g. Acme Manufacturing Ltd"
+                  value={planForm.company}
+                  onChange={(e) => setPlanForm({ ...planForm, company: e.target.value })}
+                  style={{
+                    width: "100%",
+                    padding: "10px 14px",
+                    borderRadius: "8px",
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid var(--border-subtle, #E8DDCF)",
+                    color: "#2B1D11",
+                    fontSize: "13px",
+                    boxSizing: "border-box"
+                  }}
+                />
+              </div>
+            </div>
+
+            <div style={{
+              padding: "14px",
+              backgroundColor: "var(--bg-main, #F6F3EE)",
+              borderRadius: "12px",
+              border: "1px solid var(--border-subtle, #E8DDCF)",
+            }}>
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "var(--accent-cyan, #0284C7)",
+                marginBottom: "10px",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+              }}>
+                <User size={14} color="var(--accent-cyan, #0284C7)" /> Company Owner Details
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
-                    Company Name *
+                  <label htmlFor="landing-plan-owner" style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
+                    Company Owner Name *
                   </label>
                   <input
+                    id="landing-plan-owner"
                     type="text"
                     required
-                    placeholder="e.g. Acme Manufacturing Ltd"
-                    value={planForm.company}
-                    onChange={(e) => setPlanForm({ ...planForm, company: e.target.value })}
+                    aria-required="true"
+                    placeholder="e.g. Owner full name"
+                    value={planForm.name}
+                    onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
                     style={{
                       width: "100%",
                       padding: "10px 14px",
@@ -1269,45 +1235,25 @@ export function LandingPage() {
                       border: "1px solid var(--border-subtle, #E8DDCF)",
                       color: "#2B1D11",
                       fontSize: "13px",
-                      boxSizing: "border-box",
-                      outline: "none"
+                      boxSizing: "border-box"
                     }}
                   />
                 </div>
-              </div>
 
-              {/* Section 2: Company Owner Details */}
-              <div style={{
-                padding: "14px",
-                backgroundColor: "var(--bg-main, #F6F3EE)",
-                borderRadius: "12px",
-                border: "1px solid var(--border-subtle, #E8DDCF)",
-              }}>
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "6px",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "var(--accent-cyan, #0284C7)",
-                  marginBottom: "10px",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                }}>
-                  <User size={14} color="var(--accent-cyan, #0284C7)" /> Company Owner Details
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                  {/* Row 1: Name */}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "10px" }}>
                   <div>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
-                      Company Owner Name *
+                    <label htmlFor="landing-plan-email" style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
+                      <Mail size={12} style={{ display: "inline", marginRight: "4px" }} />
+                      Owner Email *
                     </label>
                     <input
-                      type="text"
+                      id="landing-plan-email"
+                      type="email"
                       required
-                      placeholder="e.g. Owner full name"
-                      value={planForm.name}
-                      onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
+                      aria-required="true"
+                      placeholder="name@company.com"
+                      value={planForm.email}
+                      onChange={(e) => setPlanForm({ ...planForm, email: e.target.value })}
                       style={{
                         width: "100%",
                         padding: "10px 14px",
@@ -1316,492 +1262,391 @@ export function LandingPage() {
                         border: "1px solid var(--border-subtle, #E8DDCF)",
                         color: "#2B1D11",
                         fontSize: "13px",
-                        boxSizing: "border-box",
-                        outline: "none"
+                        boxSizing: "border-box"
                       }}
                     />
                   </div>
-
-                  {/* Row 2: Email + Phone */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "10px" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
-                        <Mail size={12} style={{ display: "inline", marginRight: "4px" }} />
-                        Owner Email *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        placeholder="name@company.com"
-                        value={planForm.email}
-                        onChange={(e) => setPlanForm({ ...planForm, email: e.target.value })}
-                        style={{
-                          width: "100%",
-                          padding: "10px 14px",
-                          borderRadius: "8px",
-                          backgroundColor: "#FFFFFF",
-                          border: "1px solid var(--border-subtle, #E8DDCF)",
-                          color: "#2B1D11",
-                          fontSize: "13px",
-                          boxSizing: "border-box",
-                          outline: "none"
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
-                        <Phone size={12} style={{ display: "inline", marginRight: "4px" }} />
-                        Owner Phone
-                      </label>
-                      <input
-                        type="tel"
-                        placeholder="+1 000 000 0000"
-                        value={planForm.phone}
-                        onChange={(e) => setPlanForm({ ...planForm, phone: e.target.value })}
-                        style={{
-                          width: "100%",
-                          padding: "10px 14px",
-                          borderRadius: "8px",
-                          backgroundColor: "#FFFFFF",
-                          border: "1px solid var(--border-subtle, #E8DDCF)",
-                          color: "#2B1D11",
-                          fontSize: "13px",
-                          boxSizing: "border-box",
-                          outline: "none"
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Row 3: Password */}
                   <div>
-                    <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
-                      <Lock size={12} style={{ display: "inline", marginRight: "4px" }} />
-                      Owner Password *
+                    <label htmlFor="landing-plan-phone" style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
+                      <Phone size={12} style={{ display: "inline", marginRight: "4px" }} />
+                      Owner Phone
                     </label>
-                    <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-                      <input
-                        type={showPlanPassword ? "text" : "password"}
-                        required
-                        placeholder="Create login password (min 6 chars)"
-                        value={planForm.password}
-                        onChange={(e) => setPlanForm({ ...planForm, password: e.target.value })}
-                        autoComplete="new-password"
-                        style={{
-                          width: "100%",
-                          padding: "10px 40px 10px 14px",
-                          borderRadius: "8px",
-                          backgroundColor: "#FFFFFF",
-                          border: "1px solid var(--border-subtle, #E8DDCF)",
-                          color: "#2B1D11",
-                          fontSize: "13px",
-                          boxSizing: "border-box",
-                          outline: "none"
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPlanPassword((prev) => !prev)}
-                        style={{
-                          position: "absolute",
-                          right: "10px",
-                          background: "transparent",
-                          border: "none",
-                          cursor: "pointer",
-                          color: "#6B5B4E",
-                          display: "flex",
-                          alignItems: "center",
-                          padding: "4px",
-                        }}
-                        title={showPlanPassword ? "Hide password" : "Show password"}
-                      >
-                        {showPlanPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
+                    <input
+                      id="landing-plan-phone"
+                      type="tel"
+                      placeholder="+1 000 000 0000"
+                      value={planForm.phone}
+                      onChange={(e) => setPlanForm({ ...planForm, phone: e.target.value })}
+                      style={{
+                        width: "100%",
+                        padding: "10px 14px",
+                        borderRadius: "8px",
+                        backgroundColor: "#FFFFFF",
+                        border: "1px solid var(--border-subtle, #E8DDCF)",
+                        color: "#2B1D11",
+                        fontSize: "13px",
+                        boxSizing: "border-box"
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="landing-plan-password" style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
+                    <Lock size={12} style={{ display: "inline", marginRight: "4px" }} />
+                    Owner Password *
+                  </label>
+                  <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                    <input
+                      id="landing-plan-password"
+                      type={showPlanPassword ? "text" : "password"}
+                      required
+                      aria-required="true"
+                      placeholder="Create login password (min 6 chars)"
+                      value={planForm.password}
+                      onChange={(e) => setPlanForm({ ...planForm, password: e.target.value })}
+                      autoComplete="new-password"
+                      style={{
+                        width: "100%",
+                        padding: "10px 40px 10px 14px",
+                        borderRadius: "8px",
+                        backgroundColor: "#FFFFFF",
+                        border: "1px solid var(--border-subtle, #E8DDCF)",
+                        color: "#2B1D11",
+                        fontSize: "13px",
+                        boxSizing: "border-box"
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPlanPassword((prev) => !prev)}
+                      aria-label={showPlanPassword ? "Hide password" : "Show password"}
+                      style={{
+                        position: "absolute",
+                        right: "10px",
+                        background: "transparent",
+                        border: "none",
+                        cursor: "pointer",
+                        color: "#6B5B4E",
+                        display: "flex",
+                        alignItems: "center",
+                        padding: "4px",
+                      }}
+                      title={showPlanPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPlanPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                    </button>
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* Section 3: Billing & Subscription */}
+            <div style={{
+              padding: "14px",
+              backgroundColor: "var(--bg-main, #F6F3EE)",
+              borderRadius: "12px",
+              border: "1px solid var(--border-subtle, #E8DDCF)",
+            }}>
               <div style={{
-                padding: "14px",
-                backgroundColor: "var(--bg-main, #F6F3EE)",
-                borderRadius: "12px",
-                border: "1px solid var(--border-subtle, #E8DDCF)",
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "var(--accent-emerald, #16A34A)",
+                marginBottom: "8px",
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
               }}>
+                <CreditCard size={14} color="var(--accent-emerald, #16A34A)" /> Billing &amp; Subscription
+              </div>
+              <div>
+                <div style={{ fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
+                  Selected Plan (Pre-selected)
+                </div>
                 <div style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: "6px",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "var(--accent-emerald, #16A34A)",
-                  marginBottom: "8px",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
+                  justifyContent: "space-between",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  backgroundColor: "#FFFFFF",
+                  border: "1.5px solid var(--accent-amber, #C89547)",
                 }}>
-                  <CreditCard size={14} color="var(--accent-emerald, #16A34A)" /> Billing &amp; Subscription
+                  <span style={{ fontSize: "14px", fontWeight: 800, color: "#2B1D11" }}>
+                    {getPlanDisplayName(selectedPlan.name)}
+                  </span>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>
+                    {selectedPlan.price} {selectedPlan.period}
+                  </span>
                 </div>
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: 600, color: "#2B1D11", marginBottom: "4px" }}>
-                    Selected Plan (Pre-selected)
-                  </label>
-                  <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "10px 14px",
-                    borderRadius: "8px",
-                    backgroundColor: "#FFFFFF",
-                    border: "1.5px solid var(--accent-amber, #C89547)",
-                  }}>
-                    <span style={{ fontSize: "14px", fontWeight: 800, color: "#2B1D11" }}>
-                      {getPlanDisplayName(selectedPlan.name)}
-                    </span>
-                    <span style={{ fontSize: "13px", fontWeight: 700, color: "#B27E33" }}>
-                      {selectedPlan.price} {selectedPlan.period}
-                    </span>
-                  </div>
-                  <p style={{ fontSize: "11px", color: "var(--text-muted, #9C8C7E)", marginTop: "6px", marginBottom: 0 }}>
-                    The company owner will use their email and this password to log in.
-                  </p>
-                </div>
+                <p style={{ fontSize: "11px", color: "var(--text-muted, #9C8C7E)", marginTop: "6px", marginBottom: 0 }}>
+                  The company owner will use their email and this password to log in.
+                </p>
               </div>
+            </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: "flex", gap: "10px", marginTop: "8px" }}>
-                <button
-                  type="button"
-                  onClick={() => setIsPlanModalOpen(false)}
-                  disabled={isSubmittingPlan}
-                  style={{
-                    flex: 1,
-                    padding: "11px",
-                    borderRadius: "8px",
-                    border: "1px solid #E8DDCF",
-                    backgroundColor: "#FFFFFF",
-                    color: "#6B5B4E",
-                    fontSize: "13px",
-                    fontWeight: 700,
-                    cursor: "pointer"
-                  }}
-                >
-                  Cancel
-                </button>
+            <div style={{ display: "flex", gap: "10px", marginTop: "8px" }}>
+              <button
+                type="button"
+                onClick={closePlanModal}
+                disabled={isSubmittingPlan}
+                style={{
+                  flex: 1,
+                  padding: "11px",
+                  borderRadius: "8px",
+                  border: "1px solid #E8DDCF",
+                  backgroundColor: "#FFFFFF",
+                  color: "#6B5B4E",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  cursor: "pointer"
+                }}
+              >
+                Cancel
+              </button>
 
-                <button
-                  type="submit"
-                  disabled={isSubmittingPlan}
-                  className="landing-btn-login"
-                  style={{
-                    flex: 2,
-                    padding: "11px",
-                    fontSize: "13px",
-                    borderRadius: "8px",
-                    justifyContent: "center",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px"
-                  }}
-                >
-                  {isSubmittingPlan 
-                    ? "Creating Company..." 
-                    : (selectedPlan.isFree ? "Create Company & Start Pilot →" : "Create Company & Activate Plan →")}
-                </button>
-              </div>
-            </form>
-          )}
-          </div>
-        </div>
-      )}
+              <button
+                type="submit"
+                disabled={isSubmittingPlan}
+                className="landing-btn-login"
+                style={{
+                  flex: 2,
+                  padding: "11px",
+                  fontSize: "13px",
+                  borderRadius: "8px",
+                  justifyContent: "center",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px"
+                }}
+              >
+                {isSubmittingPlan
+                  ? "Creating Company..."
+                  : (selectedPlan.isFree ? "Create Company & Start Pilot →" : "Create Company & Activate Plan →")}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* --------------------------------------------------------- */}
       {/* 10. Legal & Compliance Trust Modal                        */}
       {/* --------------------------------------------------------- */}
-      {isLegalModalOpen && (
+      <Modal
+        isOpen={isLegalModalOpen}
+        onClose={() => setIsLegalModalOpen(false)}
+        title="PlanForge Trust Center"
+        subtitle="Legal & Regulatory Governance"
+        maxWidth="640px"
+        footer={
+          <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "11px", color: "#8C7B6E" }}>
+              PlanForge Compliance &amp; Legal Operations
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsLegalModalOpen(false)}
+              className="landing-btn-login"
+              style={{
+                padding: "7px 20px",
+                fontSize: "12.5px"
+              }}
+            >
+              Close
+            </button>
+          </div>
+        }
+      >
+        <div
+          role="tablist"
+          aria-label="Trust Center sections"
+          style={{
+            display: "flex",
+            borderBottom: "1px solid #E8DDCF",
+            marginBottom: "18px",
+            gap: "4px",
+            flexWrap: "wrap"
+          }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={legalModalTab === "privacy"}
+            onClick={() => setLegalModalTab("privacy")}
+            style={{
+              padding: "10px 14px",
+              fontSize: "13px",
+              fontWeight: legalModalTab === "privacy" ? 800 : 600,
+              color: legalModalTab === "privacy" ? "#B27E33" : "#6B5B4E",
+              border: "none",
+              borderBottom: legalModalTab === "privacy" ? "2.5px solid #C89547" : "2.5px solid transparent",
+              backgroundColor: "transparent",
+              cursor: "pointer"
+            }}
+          >
+            Privacy Policy
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={legalModalTab === "terms"}
+            onClick={() => setLegalModalTab("terms")}
+            style={{
+              padding: "10px 14px",
+              fontSize: "13px",
+              fontWeight: legalModalTab === "terms" ? 800 : 600,
+              color: legalModalTab === "terms" ? "#B27E33" : "#6B5B4E",
+              border: "none",
+              borderBottom: legalModalTab === "terms" ? "2.5px solid #C89547" : "2.5px solid transparent",
+              backgroundColor: "transparent",
+              cursor: "pointer"
+            }}
+          >
+            Terms of Service
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={legalModalTab === "compliance"}
+            onClick={() => setLegalModalTab("compliance")}
+            style={{
+              padding: "10px 14px",
+              fontSize: "13px",
+              fontWeight: legalModalTab === "compliance" ? 800 : 600,
+              color: legalModalTab === "compliance" ? "#B27E33" : "#6B5B4E",
+              border: "none",
+              borderBottom: legalModalTab === "compliance" ? "2.5px solid #C89547" : "2.5px solid transparent",
+              backgroundColor: "transparent",
+              cursor: "pointer"
+            }}
+          >
+            Compliance Disclosures
+          </button>
+        </div>
+
         <div
           style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 10000,
-            backgroundColor: "rgba(38, 22, 3, 0.65)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "20px"
+            fontSize: "13px",
+            lineHeight: 1.6,
+            color: "#4A3B2C"
           }}
-          onClick={() => setIsLegalModalOpen(false)}
         >
-          <div
-            style={{
-              backgroundColor: "#FFFFFF",
-              border: "1.5px solid var(--accent-amber, #C89547)",
-              borderRadius: "18px",
-              padding: "0",
-              width: "100%",
-              maxWidth: "640px",
-              maxHeight: "88vh",
-              display: "flex",
-              flexDirection: "column",
-              boxShadow: "0 24px 60px rgba(70, 45, 15, 0.25)",
-              color: "var(--text-primary, #2B1D11)",
-              position: "relative",
-              overflow: "hidden"
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div
-              style={{
-                padding: "22px 28px 16px 28px",
-                borderBottom: "1px solid var(--border-subtle, #E8DDCF)",
-                backgroundColor: "var(--bg-main, #F6F3EE)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center"
-              }}
-            >
-              <div>
-                <span style={{ fontSize: "11px", fontWeight: 800, color: "#B27E33", letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                  Legal & Regulatory Governance
-                </span>
-                <h3 style={{ fontSize: "19px", fontWeight: 850, color: "#2B1D11", margin: "2px 0 0 0" }}>
-                  PlanForge Trust Center
-                </h3>
+          {legalModalTab === "privacy" && (
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
+                <h4 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
+                  Industrial Privacy &amp; Telemetry Policy
+                </h4>
+                <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Effective: January 2026</span>
               </div>
-              <button
-                onClick={() => setIsLegalModalOpen(false)}
-                style={{
-                  background: "transparent",
-                  border: "none",
-                  color: "#9C8C7E",
-                  fontSize: "20px",
-                  cursor: "pointer",
-                  padding: "4px 8px"
-                }}
-              >
-                ✕
-              </button>
+              <p style={{ marginBottom: "14px" }}>
+                PlanForge is engineered for mission-critical manufacturing facilities. We recognize that industrial sensory signals, PLC ladder data, and plant yields constitute highly proprietary commercial assets.
+              </p>
+
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>1. Zero Data Monetization</div>
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  We do not sell, rent, or commercialize your machine telemetry, recipe setpoints, OEE scores, or packaging volumes to third parties or data brokers under any circumstances.
+                </p>
+              </div>
+
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>2. Edge Isolation &amp; End-to-End Encryption</div>
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  Shopfloor edge gateways transmit telemetry via mutual TLS 1.3 cryptographic channels over outbound-only reverse MQTT/WSS ports. Ingested telemetry is stored using AES-256 at-rest encryption in dedicated tenant partitions.
+                </p>
+              </div>
+
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>3. Operator Privacy &amp; Shift Logs</div>
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  Operator RFID badges and electronic signature timestamps are recorded exclusively for ISO 9001 and FDA 21 CFR Part 11 audit trails, respecting workplace labor laws and employee privacy standards.
+                </p>
+              </div>
             </div>
+          )}
 
-            {/* Navigation Tabs */}
-            <div
-              style={{
-                display: "flex",
-                borderBottom: "1px solid #E8DDCF",
-                backgroundColor: "#FFFFFF",
-                padding: "0 20px"
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setLegalModalTab("privacy")}
-                style={{
-                  padding: "12px 16px",
-                  fontSize: "13px",
-                  fontWeight: legalModalTab === "privacy" ? 800 : 600,
-                  color: legalModalTab === "privacy" ? "#B27E33" : "#6B5B4E",
-                  border: "none",
-                  borderBottom: legalModalTab === "privacy" ? "2.5px solid #C89547" : "2.5px solid transparent",
-                  backgroundColor: "transparent",
-                  cursor: "pointer",
-                  transition: "all 0.18s ease"
-                }}
-              >
-                Privacy Policy
-              </button>
-              <button
-                type="button"
-                onClick={() => setLegalModalTab("terms")}
-                style={{
-                  padding: "12px 16px",
-                  fontSize: "13px",
-                  fontWeight: legalModalTab === "terms" ? 800 : 600,
-                  color: legalModalTab === "terms" ? "#B27E33" : "#6B5B4E",
-                  border: "none",
-                  borderBottom: legalModalTab === "terms" ? "2.5px solid #C89547" : "2.5px solid transparent",
-                  backgroundColor: "transparent",
-                  cursor: "pointer",
-                  transition: "all 0.18s ease"
-                }}
-              >
-                Terms of Service
-              </button>
-              <button
-                type="button"
-                onClick={() => setLegalModalTab("compliance")}
-                style={{
-                  padding: "12px 16px",
-                  fontSize: "13px",
-                  fontWeight: legalModalTab === "compliance" ? 800 : 600,
-                  color: legalModalTab === "compliance" ? "#B27E33" : "#6B5B4E",
-                  border: "none",
-                  borderBottom: legalModalTab === "compliance" ? "2.5px solid #C89547" : "2.5px solid transparent",
-                  backgroundColor: "transparent",
-                  cursor: "pointer",
-                  transition: "all 0.18s ease"
-                }}
-              >
-                Compliance Disclosures
-              </button>
+          {legalModalTab === "terms" && (
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
+                <h4 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
+                  Enterprise Master Subscription Agreement
+                </h4>
+                <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Effective: January 2026</span>
+              </div>
+              <p style={{ marginBottom: "14px" }}>
+                These Terms of Service govern your organization’s access to the PlanForge manufacturing operating system, shopfloor HMIs, and SCADA telemetry ingest engines.
+              </p>
+
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>1. 99.99% Telemetry Uptime SLA</div>
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  PlanForge guarantees 99.99% availability for production-line monitoring. Local edge gateways buffer up to 72 hours of telemetry during unexpected network outages, guaranteeing zero data loss.
+                </p>
+              </div>
+
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>2. IP Ownership &amp; Sovereign Data Rights</div>
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  Customer retains exclusive intellectual property rights to all recipes, production logs, quality inspection gates, and operational metrics. You may export or purge your factory data at any time in open Parquet / JSON formats.
+                </p>
+              </div>
+
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>3. Safety &amp; Physical Override Authority</div>
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  While PlanForge provides automated CCP quality gates and predictive recommendations, physical emergency e-stops and plant safety interlocks remain under the supervisory governance of on-site plant engineers.
+                </p>
+              </div>
             </div>
+          )}
 
-            {/* Modal Body (Scrollable) */}
-            <div
-              style={{
-                padding: "24px 28px",
-                overflowY: "auto",
-                maxHeight: "56vh",
-                fontSize: "13px",
-                lineHeight: 1.6,
-                color: "#4A3B2C"
-              }}
-            >
-              {legalModalTab === "privacy" && (
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" , flexWrap: "wrap", gap: "10px" }}>
-                    <h4 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                      Industrial Privacy & Telemetry Policy
-                    </h4>
-                    <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Effective: January 2026</span>
-                  </div>
-                  <p style={{ marginBottom: "14px" }}>
-                    PlanForge is engineered for mission-critical manufacturing facilities. We recognize that industrial sensory signals, PLC ladder data, and plant yields constitute highly proprietary commercial assets.
-                  </p>
-                  
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>1. Zero Data Monetization</div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      We do not sell, rent, or commercialize your machine telemetry, recipe setpoints, OEE scores, or packaging volumes to third parties or data brokers under any circumstances.
-                    </p>
-                  </div>
+          {legalModalTab === "compliance" && (
+            <div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
+                <h4 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
+                  Regulatory Compliance &amp; Industrial Certifications
+                </h4>
+                <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Audited: 2026</span>
+              </div>
+              <p style={{ marginBottom: "14px" }}>
+                PlanForge is architected to satisfy stringent pharmaceutical, food &amp; beverage, and heavy manufacturing regulatory frameworks.
+              </p>
 
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>2. Edge Isolation & End-to-End Encryption</div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      Shopfloor edge gateways transmit telemetry via mutual TLS 1.3 cryptographic channels over outbound-only reverse MQTT/WSS ports. Ingested telemetry is stored using AES-256 at-rest encryption in dedicated tenant partitions.
-                    </p>
-                  </div>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>3. Operator Privacy & Shift Logs</div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      Operator RFID badges and electronic signature timestamps are recorded exclusively for ISO 9001 and FDA 21 CFR Part 11 audit trails, respecting workplace labor laws and employee privacy standards.
-                    </p>
-                  </div>
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                  <span style={{ fontSize: "10px", fontWeight: 800, background: "rgba(200, 149, 71, 0.15)", color: "#B27E33", padding: "2px 6px", borderRadius: "4px" }}>FDA VALIDATED</span>
+                  <span style={{ fontWeight: 750, color: "#2B1D11" }}>21 CFR Part 11 Electronic Records</span>
                 </div>
-              )}
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  Includes tamper-evident audit logs, non-repudiation cryptographic signatures, dual-authorization sign-offs, and automated shift handover documentation.
+                </p>
+              </div>
 
-              {legalModalTab === "terms" && (
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" , flexWrap: "wrap", gap: "10px" }}>
-                    <h4 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                      Enterprise Master Subscription Agreement
-                    </h4>
-                    <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Effective: January 2026</span>
-                  </div>
-                  <p style={{ marginBottom: "14px" }}>
-                    These Terms of Service govern your organization’s access to the PlanForge manufacturing operating system, shopfloor HMIs, and SCADA telemetry ingest engines.
-                  </p>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>1. 99.99% Telemetry Uptime SLA</div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      PlanForge guarantees 99.99% availability for production-line monitoring. Local edge gateways buffer up to 72 hours of telemetry during unexpected network outages, guaranteeing zero data loss.
-                    </p>
-                  </div>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>2. IP Ownership & Sovereign Data Rights</div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      Customer retains exclusive intellectual property rights to all recipes, production logs, quality inspection gates, and operational metrics. You may export or purge your factory data at any time in open Parquet / JSON formats.
-                    </p>
-                  </div>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ fontWeight: 750, color: "#2B1D11", marginBottom: "4px" }}>3. Safety & Physical Override Authority</div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      While PlanForge provides automated CCP quality gates and predictive recommendations, physical emergency e-stops and plant safety interlocks remain under the supervisory governance of on-site plant engineers.
-                    </p>
-                  </div>
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                  <span style={{ fontSize: "10px", fontWeight: 800, background: "rgba(200, 149, 71, 0.15)", color: "#B27E33", padding: "2px 6px", borderRadius: "4px" }}>ISA-95 LEVEL 3</span>
+                  <span style={{ fontWeight: 750, color: "#2B1D11" }}>Manufacturing Operations Management</span>
                 </div>
-              )}
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  Certified data structures for shop-floor work centers, production orders, material lot tracking, and bidirectional ERP integration (SAP S/4HANA, Oracle Cloud).
+                </p>
+              </div>
 
-              {legalModalTab === "compliance" && (
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" , flexWrap: "wrap", gap: "10px" }}>
-                    <h4 style={{ fontSize: "16px", fontWeight: 800, color: "#2B1D11", margin: 0 }}>
-                      Regulatory Compliance & Industrial Certifications
-                    </h4>
-                    <span style={{ fontSize: "11px", color: "#8C7B6E", fontWeight: 600 }}>Audited: 2026</span>
-                  </div>
-                  <p style={{ marginBottom: "14px" }}>
-                    PlanForge is architected to satisfy stringent pharmaceutical, food & beverage, and heavy manufacturing regulatory frameworks.
-                  </p>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                      <span style={{ fontSize: "10px", fontWeight: 800, background: "rgba(200, 149, 71, 0.15)", color: "#B27E33", padding: "2px 6px", borderRadius: "4px" }}>FDA VALIDATED</span>
-                      <span style={{ fontWeight: 750, color: "#2B1D11" }}>21 CFR Part 11 Electronic Records</span>
-                    </div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      Includes tamper-evident audit logs, non-repudiation cryptographic signatures, dual-authorization sign-offs, and automated shift handover documentation.
-                    </p>
-                  </div>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                      <span style={{ fontSize: "10px", fontWeight: 800, background: "rgba(200, 149, 71, 0.15)", color: "#B27E33", padding: "2px 6px", borderRadius: "4px" }}>ISA-95 LEVEL 3</span>
-                      <span style={{ fontWeight: 750, color: "#2B1D11" }}>Manufacturing Operations Management</span>
-                    </div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      Certified data structures for shop-floor work centers, production orders, material lot tracking, and bidirectional ERP integration (SAP S/4HANA, Oracle Cloud).
-                    </p>
-                  </div>
-
-                  <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
-                      <span style={{ fontSize: "10px", fontWeight: 800, background: "rgba(200, 149, 71, 0.15)", color: "#B27E33", padding: "2px 6px", borderRadius: "4px" }}>SOC 2 TYPE II</span>
-                      <span style={{ fontWeight: 750, color: "#2B1D11" }}>Cloud & Edge Security Assurance</span>
-                    </div>
-                    <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
-                      Annual third-party audit verifying continuous controls across system availability, data confidentiality, edge intrusion prevention, and vulnerability mitigation.
-                    </p>
-                  </div>
+              <div style={{ backgroundColor: "#FBF9F5", border: "1px solid #EFEAE2", borderRadius: "10px", padding: "14px", marginBottom: "14px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                  <span style={{ fontSize: "10px", fontWeight: 800, background: "rgba(200, 149, 71, 0.15)", color: "#B27E33", padding: "2px 6px", borderRadius: "4px" }}>SOC 2 TYPE II</span>
+                  <span style={{ fontWeight: 750, color: "#2B1D11" }}>Cloud &amp; Edge Security Assurance</span>
                 </div>
-              )}
+                <p style={{ margin: 0, fontSize: "12.5px", color: "#6B5B4E" }}>
+                  Annual third-party audit verifying continuous controls across system availability, data confidentiality, edge intrusion prevention, and vulnerability mitigation.
+                </p>
+              </div>
             </div>
-
-            {/* Modal Footer */}
-            <div
-              style={{
-                padding: "14px 28px",
-                borderTop: "1px solid var(--border-subtle, #E8DDCF)",
-                backgroundColor: "var(--bg-main, #F6F3EE)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center"
-              }}
-            >
-              <span style={{ fontSize: "11px", color: "#8C7B6E" }}>
-                PlanForge Compliance & Legal Operations
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsLegalModalOpen(false)}
-                className="landing-btn-login"
-                style={{
-                  padding: "7px 20px",
-                  fontSize: "12.5px"
-                }}
-              >
-                Close
-              </button>
-            </div>
-          </div>
+          )}
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

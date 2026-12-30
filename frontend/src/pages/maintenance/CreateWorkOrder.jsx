@@ -6,15 +6,26 @@ import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
-import { useMasterData } from "../../context/MasterDataContext";
+import maintenanceService from "../../services/maintenanceService";
 
 export function CreateWorkOrder() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { assets, addWorkOrder, failureCodes, spareParts } = useCMMS();
-  const { employees = [] } = useMasterData() || {};
   const { addToast } = useApp();
-  const staffOptions = employees.filter((e) => e?.name);
+  const [technicians, setTechnicians] = useState([]);
+  const [titleError, setTitleError] = useState("");
+  const [qtyError, setQtyError] = useState("");
+
+  React.useEffect(() => {
+    maintenanceService
+      .getTechnicians()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setTechnicians(list);
+      })
+      .catch(() => setTechnicians([]));
+  }, []);
 
   const [assetId, setAssetId] = useState(searchParams.get("assetId") || assets[0]?.id || "");
   const [title, setTitle] = useState("");
@@ -32,32 +43,48 @@ export function CreateWorkOrder() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    let hasErr = false;
     if (!title.trim()) {
-      addToast("Please provide a Work Order title", "warning");
+      setTitleError("Work order title is required.");
+      hasErr = true;
+    } else {
+      setTitleError("");
+    }
+    const qtyNum = Number(selectedPartQty);
+    if (selectedPartNo && (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum))) {
+      setQtyError("Quantity must be a whole number greater than 0.");
+      hasErr = true;
+    } else {
+      setQtyError("");
+    }
+    if (hasErr) {
+      addToast("Please fix the highlighted fields.", "warning");
       return;
     }
 
     const partObj = spareParts.find((p) => p.partNo === selectedPartNo);
+    const selectedTech = technicians.find((t) => String(t.id) === String(technician));
     let newWO;
     try {
     newWO = await addWorkOrder({
-      title,
+      title: title.trim(),
       assetId,
       assetName: selectedAsset?.name || assetId,
       type,
       priority,
       department: selectedAsset?.department || "General",
-      assignedTechnician: technician || "Unassigned",
+      assignedTo: selectedTech?.id || undefined,
+      assignedTechnician: selectedTech?.name || selectedTech?.fullName || selectedTech?.email || "Unassigned",
       dueDate,
       failureCode: failureCode ? `${failureCode} (${failureCodes.find(f => f.code === failureCode)?.name || ""})` : "",
-      symptom,
-      description,
+      symptom: symptom.trim(),
+      description: description.trim(),
       partsRequired: selectedPartNo
         ? [
             {
               partNo: partObj?.partNo || selectedPartNo,
               name: partObj?.name || "Replacement Component",
-              qty: selectedPartQty,
+              qty: qtyNum,
               unitCost: partObj?.unitCost || 0,
               status: "Issued"
             }
@@ -89,7 +116,7 @@ export function CreateWorkOrder() {
         </h1>
       </div>
 
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+      <form noValidate onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
         {/* Machine & Classification Card */}
         <Card>
           <h3 style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "16px" }}>
@@ -130,12 +157,12 @@ export function CreateWorkOrder() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Assigned Technician</label>
-              <select className="form-select" value={technician} onChange={(e) => setTechnician(e.target.value)}>
-                <option value="">-- Select Technician --</option>
-                {staffOptions.map((emp) => (
-                  <option key={emp.id || emp.employeeId || emp.name} value={emp.name}>
-                    {emp.name}{emp.role ? ` (${emp.role})` : ""}
+              <label htmlFor="cwo-tech" className="form-label">Assigned Technician</label>
+              <select id="cwo-tech" className="form-select" value={technician} onChange={(e) => setTechnician(e.target.value)}>
+                <option value="">{technicians.length > 0 ? "-- Select Technician --" : "No eligible technicians configured"}</option>
+                {technicians.map((tech) => (
+                  <option key={tech.id} value={tech.id}>
+                    {tech.name || tech.fullName || tech.email}
                   </option>
                 ))}
               </select>
@@ -150,15 +177,27 @@ export function CreateWorkOrder() {
           </h3>
 
           <div className="form-group">
-            <label className="form-label">Work Order Title *</label>
+            <label htmlFor="cwo-title" className="form-label">Work Order Title *</label>
             <input
+              id="cwo-title"
               type="text"
               className="form-input"
               placeholder="e.g. Replace Lower Spindle Bearing Cartridge"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (titleError) setTitleError("");
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(titleError)}
+              aria-describedby={titleError ? "cwo-title-err" : undefined}
               required
             />
+            {titleError && (
+              <div id="cwo-title-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {titleError}
+              </div>
+            )}
           </div>
 
           <div className="form-group">
@@ -203,15 +242,27 @@ export function CreateWorkOrder() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">Quantity</label>
+              <label htmlFor="cwo-part-qty" className="form-label">Quantity</label>
               <input
+                id="cwo-part-qty"
                 type="number"
                 min="1"
                 max="20"
+                step="1"
                 className="form-input"
                 value={selectedPartQty}
-                onChange={(e) => setSelectedPartQty(parseInt(e.target.value) || 1)}
+                onChange={(e) => {
+                  setSelectedPartQty(e.target.value);
+                  if (qtyError) setQtyError("");
+                }}
+                aria-invalid={Boolean(qtyError)}
+                aria-describedby={qtyError ? "cwo-part-qty-err" : undefined}
               />
+              {qtyError && (
+                <div id="cwo-part-qty-err" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                  {qtyError}
+                </div>
+              )}
             </div>
           </div>
         </Card>

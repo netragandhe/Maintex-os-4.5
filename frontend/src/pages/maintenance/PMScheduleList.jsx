@@ -37,6 +37,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { maintenanceService } from "../../services/maintenanceService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 
 
@@ -1037,7 +1038,7 @@ export function PMScheduleList({ initialViewMode }) {
               columns={listColumns}
               data={filteredPmSchedules}
               searchPlaceholder=""
-              exportFilename="flowstate_pm_schedules.csv"
+              exportFilename={`${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_pm_schedules.csv`}
             />
           </Card>
         </div>
@@ -1278,13 +1279,7 @@ export function PMScheduleList({ initialViewMode }) {
                       </option>
                     ))}
                     {assets.length === 0 && (
-                      <>
-                        <option value="FM-001">FM-001 - High-Speed Rotary Filler 12-Head</option>
-                        <option value="HT-105">HT-105 - Plate Heat Exchanger HTST-300</option>
-                        <option value="CP-102">CP-102 - Arol Rotary Capper</option>
-                        <option value="AC-505">AC-505 - Rotary Air Compressor GA 75</option>
-                        <option value="CV-301">CV-301 - Incline Belt Conveyor</option>
-                      </>
+                      <option value="" disabled>No registered assets found</option>
                     )}
                   </select>
                 </div>

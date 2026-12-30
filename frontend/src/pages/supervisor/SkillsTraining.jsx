@@ -22,6 +22,7 @@ import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
 import { SKILLS_LIST } from "../../data/mockLabour";
 import dashboardService from "../../services/dashboardService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function SkillsTraining() {
   const { addToast } = useApp();
@@ -123,7 +124,7 @@ export function SkillsTraining() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Skills_Matrix_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Skills_Matrix_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Skills matrix exported to CSV.", "info");
   };

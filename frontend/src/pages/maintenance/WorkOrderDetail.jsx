@@ -341,7 +341,7 @@ export function WorkOrderDetail() {
               )}
               <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-subtle)" , flexWrap: "wrap", gap: "10px" }}>
                 <span style={{ color: "var(--text-muted)" }}>Failure Code:</span>
-                <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{wo.failureCode || "MEC-004"}</span>
+                <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{wo.failureCode || "No data"}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--border-subtle)" , flexWrap: "wrap", gap: "10px" }}>
                 <span style={{ color: "var(--text-muted)" }}>Safety & LOTO Protocol:</span>

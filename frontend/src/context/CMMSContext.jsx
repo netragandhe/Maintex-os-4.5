@@ -1096,7 +1096,7 @@ export function CMMSProvider({ children }) {
       status: "Open",
       department: "Maintenance",
       assignedTechnician: userProfile?.name || currentUserName,
-      failureCode: "MEC-004",
+      failureCode: "",
       symptom: `Failed PM Check during '${checklistName}': ${checkItemLabel}. Actual: ${actualValue}, Limit: ${limitText}.`,
       description: desc
     });
@@ -1121,7 +1121,7 @@ export function CMMSProvider({ children }) {
       ...serverBD,
     };
     setBreakdowns((prev) => [newBD, ...prev]);
-    if (breakdownData.assetId) {
+    if (breakdownData.assetId && String(breakdownData.severity || "") === "Critical") {
       updateAssetStatus(breakdownData.assetId, "DOWN", -35);
     }
     refreshWorkOrders();

@@ -36,12 +36,21 @@ import { useApp } from "../../context/AppContext";
 import { useRole } from "../../context/RoleContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import maintenanceService from "../../services/maintenanceService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function BreakdownList() {
   const { currentRole } = useRole() || {};
   const { employees = [] } = useMasterData() || {};
   const currentUserName = currentRole?.user?.name || "";
-  const staffOptions = employees.filter((e) => e?.name);
+  const currentUserId = currentRole?.user?.id || "";
+  const [eligibleTechnicians, setEligibleTechnicians] = useState([]);
+  const [newFailureCodes, setNewFailureCodes] = useState([]);
+  const [editFailureCodes, setEditFailureCodes] = useState([]);
+  const [loadingNewCodes, setLoadingNewCodes] = useState(false);
+  const [loadingEditCodes, setLoadingEditCodes] = useState(false);
+  const [newFormError, setNewFormError] = useState("");
+  const staffOptions = eligibleTechnicians;
+  const exportPrefix = String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_");
   const {
     breakdowns = [],
     setBreakdowns,
@@ -73,6 +82,12 @@ export function BreakdownList() {
       }
     };
     fetchBDs();
+    maintenanceService.getTechnicians()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setEligibleTechnicians(list);
+      })
+      .catch(() => setEligibleTechnicians([]));
   }, [setBreakdowns]);
 
   // Filters State
@@ -117,39 +132,39 @@ export function BreakdownList() {
 
   // New Breakdown Form State
   const [newForm, setNewForm] = useState({
-    assetId: assets[0]?.id || "FM-001",
+    assetId: assets[0]?.id || "",
     symptom: "",
     failureCategory: "Mechanical",
-    failureCode: "MEC-004",
-    severity: "Critical",
-    reportedBy: currentUserName || "Operator",
-    technician: currentUserName,
+    failureCode: "",
+    severity: "High",
+    reportedBy: currentUserName,
+    technician: "",
     durationMinutes: 0,
-    productionLossUnits: 3000,
-    downtimeCostUSD: 4500
+    productionLossUnits: 0,
+    downtimeCostUSD: 0
   });
 
   // Edit Breakdown Form State
   const [editForm, setEditForm] = useState({
     symptom: "",
     failureCategory: "Mechanical",
-    failureCode: "MEC-004",
-    severity: "Critical",
+    failureCode: "",
+    severity: "High",
     status: "Open",
-    technician: currentUserName,
-    reportedBy: "Operator",
+    technician: "",
+    reportedBy: "",
     durationMinutes: 0
   });
 
   // Assign Tech Form State
-  const [assignTech, setAssignTech] = useState(currentUserName);
+  const [assignTech, setAssignTech] = useState("");
 
   // Create WO Form State
   const [woForm, setWoForm] = useState({
     title: "",
-    priority: "P1 - Critical",
+    priority: "P2 - High",
     type: "Emergency",
-    technician: currentUserName
+    technician: ""
   });
 
   // Resolve Form State
@@ -157,8 +172,55 @@ export function BreakdownList() {
     resolutionNotes: "",
     rootCause: "",
     partsReplaced: "",
-    downtimeMinutes: 45
+    downtimeMinutes: ""
   });
+
+  React.useEffect(() => {
+    let active = true;
+    setLoadingNewCodes(true);
+    maintenanceService.getFailureCodes(newForm.failureCategory)
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setNewFailureCodes(list);
+      })
+      .catch(() => {
+        if (active) setNewFailureCodes([]);
+      })
+      .finally(() => {
+        if (active) setLoadingNewCodes(false);
+      });
+    return () => { active = false; };
+  }, [newForm.failureCategory]);
+
+  React.useEffect(() => {
+    let active = true;
+    if (!isEditModalOpen) return;
+    setLoadingEditCodes(true);
+    maintenanceService.getFailureCodes(editForm.failureCategory)
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : []);
+        setEditFailureCodes(list);
+      })
+      .catch(() => {
+        if (active) setEditFailureCodes([]);
+      })
+      .finally(() => {
+        if (active) setLoadingEditCodes(false);
+      });
+    return () => { active = false; };
+  }, [isEditModalOpen, editForm.failureCategory]);
+
+  const isCurrentUserEligibleTech = useMemo(() => {
+    return Boolean(currentUserId && eligibleTechnicians.some((t) => t.id === currentUserId));
+  }, [currentUserId, eligibleTechnicians]);
+
+  const resolveTechnicianLabel = (val) => {
+    if (!val) return "Unassigned";
+    const found = eligibleTechnicians.find((t) => t.id === val || t.name === val);
+    return found ? found.name : val;
+  };
 
   const formatDuration = (totalMinutes) => {
     const mins = Math.round(Number(totalMinutes) || 0);
@@ -272,14 +334,16 @@ export function BreakdownList() {
 
   // Handlers
   const handleOpenReportModal = () => {
+    setNewFormError("");
     setNewForm({
       assetId: assets[0]?.id || "",
       symptom: "",
       failureCategory: "Mechanical",
       failureCode: "",
-      severity: "Critical",
+      severity: "High",
       reportedBy: currentUserName,
-      technician: "",
+      technician: isCurrentUserEligibleTech ? currentUserId : "",
+      durationMinutes: 0,
       productionLossUnits: 0,
       downtimeCostUSD: 0
     });
@@ -289,7 +353,14 @@ export function BreakdownList() {
   const handleSubmitReport = async (e) => {
     e.preventDefault();
     if (!newForm.symptom.trim()) {
+      setNewFormError("Please describe the breakdown symptom.");
       addToast("Please describe the breakdown symptom", "error");
+      return;
+    }
+    setNewFormError("");
+    const sev = String(newForm.severity || "").toUpperCase();
+    const isCritical = sev === "CRITICAL";
+    if (isCritical && !window.confirm("This is a Critical breakdown and will halt the line (mark asset DOWN). Continue?")) {
       return;
     }
     const asset = assets.find((a) => a.id === newForm.assetId || a.assetCode === newForm.assetId || a.dbId === newForm.assetId);
@@ -302,14 +373,14 @@ export function BreakdownList() {
       assetName: asset?.name || newForm.assetId,
       plant: asset?.plant || "",
       department: asset?.department || "",
-      line: asset?.line || "",
-      failureCode: newForm.failureCode,
+      line: asset?.line || null,
+      failureCode: newForm.failureCode || undefined,
       failureCategory: newForm.failureCategory,
-      symptom: newForm.symptom,
+      symptom: newForm.symptom.trim(),
       severity: newForm.severity,
       status: "Open",
-      reportedBy: newForm.reportedBy,
-      technician: newForm.technician,
+      reportedBy: newForm.reportedBy.trim(),
+      technician: newForm.technician || undefined,
       durationMinutes: Number(newForm.durationMinutes) || 0,
       productionLossUnits: parseInt(newForm.productionLossUnits) || 0,
       downtimeCostUSD: parseInt(newForm.downtimeCostUSD) || 0,
@@ -325,8 +396,6 @@ export function BreakdownList() {
       return;
     }
 
-    const sev = String(newForm.severity || "").toUpperCase();
-    const isCritical = sev.includes("CRITICAL") || sev.includes("P1");
     addToast(
       isCritical
         ? `Breakdown ${newBD?.id || "reported"} saved in database! Line halted.`
@@ -334,6 +403,7 @@ export function BreakdownList() {
       isCritical ? "warning" : "info"
     );
     setIsReportModalOpen(false);
+    setNewFormError("");
   };
 
   const handleOpenView = (bd) => {
@@ -369,7 +439,7 @@ export function BreakdownList() {
 
   const handleOpenAssign = (bd) => {
     setSelectedBreakdown(bd);
-    setAssignTech(bd.technician || currentUserName);
+    setAssignTech(bd.technicianId || bd.technician || (isCurrentUserEligibleTech ? currentUserId : ""));
     setIsAssignModalOpen(true);
   };
 
@@ -377,10 +447,10 @@ export function BreakdownList() {
     e.preventDefault();
     if (!selectedBreakdown) return;
     await updateBreakdown(selectedBreakdown.id, {
-      technician: assignTech,
+      technician: assignTech || undefined,
       status: selectedBreakdown.status === "Open" ? "Assigned" : selectedBreakdown.status
     });
-    addToast(`Technician ${assignTech} dispatched and saved in database.`, "success");
+    addToast(`Technician ${resolveTechnicianLabel(assignTech)} dispatched and saved in database.`, "success");
     setIsAssignModalOpen(false);
   };
 
@@ -390,7 +460,7 @@ export function BreakdownList() {
       title: `Emergency Repair: ${bd.symptom || bd.assetName}`,
       priority: getSeverity(bd) === "Critical" ? "P1 - Critical" : "P2 - High",
       type: "Emergency",
-      technician: bd.technician || currentUserName
+      technician: bd.technicianId || bd.technician || (isCurrentUserEligibleTech ? currentUserId : "")
     });
     setIsCreateWOModalOpen(true);
   };
@@ -538,7 +608,7 @@ export function BreakdownList() {
             {row.assetId} — {row.assetName}
           </div>
           <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-            {row.line || "Line 1"} • {row.department || "Packaging"}
+            {row.line || "Not mapped"} • {row.department || "—"}
           </div>
         </div>
       )
@@ -550,9 +620,13 @@ export function BreakdownList() {
       cellStyle: { minWidth: "140px", whiteSpace: "nowrap" },
       render: (val, row) => (
         <div>
-          <Badge variant="rose">{row.failureCode || "MEC-004"}</Badge>
+          {row.failureCode ? (
+            <Badge variant="rose">{row.failureCode}</Badge>
+          ) : (
+            <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>No code</span>
+          )}
           <div style={{ fontSize: "11px", color: "var(--text-secondary)", marginTop: "2px" }}>
-            {val || "Mechanical"}
+            {val || "—"}
           </div>
         </div>
       )
@@ -930,7 +1004,7 @@ export function BreakdownList() {
           data={filteredBreakdowns}
           searchPlaceholder="Search breakdown ID, asset, failure code, technician..."
           onRowClick={(row) => handleOpenView(row)}
-          exportFilename="maintenx_breakdown_register.csv"
+          exportFilename={`${exportPrefix}_breakdown_register.csv`}
         />
       </Card>
       </div>
@@ -938,10 +1012,10 @@ export function BreakdownList() {
       {/* 1. Report Breakdown Modal */}
       <Modal
         isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
+        onClose={() => { setIsReportModalOpen(false); setNewFormError(""); }}
         title="Report Unplanned Breakdown"
         subtitle={
-          /critical|p1/i.test(String(newForm.severity || ""))
+          String(newForm.severity || "") === "Critical"
             ? "Halt machine operations and immediately dispatch maintenance team"
             : "Log the failure for maintenance follow-up — the line keeps running"
         }
@@ -954,9 +1028,10 @@ export function BreakdownList() {
               value={newForm.assetId}
               onChange={(e) => setNewForm({ ...newForm, assetId: e.target.value })}
             >
+              {assets.length === 0 && <option value="">No registered assets</option>}
               {assets.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.id} — {a.name} ({a.line})
+                  {a.id} — {a.name} ({a.line || "Not mapped"})
                 </option>
               ))}
             </select>
@@ -968,7 +1043,7 @@ export function BreakdownList() {
               <select
                 className="form-select"
                 value={newForm.failureCategory}
-                onChange={(e) => setNewForm({ ...newForm, failureCategory: e.target.value })}
+                onChange={(e) => setNewForm({ ...newForm, failureCategory: e.target.value, failureCode: "" })}
               >
                 <option value="Mechanical">Mechanical</option>
                 <option value="Electrical">Electrical</option>
@@ -979,17 +1054,24 @@ export function BreakdownList() {
               </select>
             </div>
             <div className="form-group">
-              <label className="form-label">Failure Code</label>
+              <label className="form-label">Failure Code (Optional)</label>
               <select
                 className="form-select"
                 value={newForm.failureCode}
                 onChange={(e) => setNewForm({ ...newForm, failureCode: e.target.value })}
               >
-                <option value="MEC-004">MEC-004: Bearing Fatigue & Jam</option>
-                <option value="HYD-002">HYD-002: Hydraulic Pressure Drop</option>
-                <option value="ELE-008">ELE-008: Optical Sensor Drift</option>
-                <option value="PNE-003">PNE-003: Pneumatic Valve Stall</option>
-                <option value="AUT-001">AUT-001: PLC Communication Timeout</option>
+                <option value="">
+                  {loadingNewCodes
+                    ? "Loading codes..."
+                    : newFailureCodes.length === 0
+                      ? "No codes configured"
+                      : "None / Select failure code"}
+                </option>
+                {newFailureCodes.map((fc) => (
+                  <option key={fc.id || fc.code} value={fc.code}>
+                    {fc.code}: {fc.name || fc.description || fc.symptom || fc.category}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -1021,15 +1103,21 @@ export function BreakdownList() {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Observed Symptom / Error Alarm *</label>
+            <label htmlFor="bd-new-symptom" className="form-label">Observed Symptom / Error Alarm *</label>
             <textarea
+              id="bd-new-symptom"
               className="form-textarea"
               rows={3}
-              placeholder="e.g. Infeed star-wheel jammed at 600 BPM; audible alarm and torque overload sensor tripped."
+              aria-invalid={Boolean(newFormError)}
+              aria-describedby={newFormError ? "bd-new-symptom-err" : undefined}
+              placeholder="Describe observed symptom, alarm, or fault condition..."
               value={newForm.symptom}
-              onChange={(e) => setNewForm({ ...newForm, symptom: e.target.value })}
+              onChange={(e) => { setNewForm({ ...newForm, symptom: e.target.value }); if (newFormError) setNewFormError(""); }}
               required
             />
+            {newFormError && (
+              <div id="bd-new-symptom-err" role="alert" style={{ color: "#DC2626", fontSize: "12px", marginTop: "4px" }}>{newFormError}</div>
+            )}
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "12px" }}>
@@ -1040,10 +1128,10 @@ export function BreakdownList() {
                 value={newForm.technician}
                 onChange={(e) => setNewForm({ ...newForm, technician: e.target.value })}
               >
-                <option value="">-- Select Technician --</option>
-                {staffOptions.map((emp) => (
-                  <option key={emp.id || emp.employeeId || emp.name} value={emp.name}>
-                    {emp.name}{emp.role ? ` (${emp.role})` : ""}
+                <option value="">{staffOptions.length === 0 ? "No eligible technicians configured" : "-- Select Technician --"}</option>
+                {staffOptions.map((tech) => (
+                  <option key={tech.id} value={tech.id}>
+                    {tech.name}{tech.email ? ` (${tech.email})` : ""}
                   </option>
                 ))}
               </select>
@@ -1062,11 +1150,11 @@ export function BreakdownList() {
           </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "10px" }}>
-            <Button variant="secondary" onClick={() => setIsReportModalOpen(false)}>
+            <Button variant="secondary" type="button" onClick={() => { setIsReportModalOpen(false); setNewFormError(""); }}>
               Cancel
             </Button>
             <Button variant="danger" type="submit" icon={AlertOctagon}>
-              {/critical|p1/i.test(String(newForm.severity || "")) ? "Report Breakdown & Halt Line" : "Report Breakdown"}
+              {String(newForm.severity || "") === "Critical" ? "Report Breakdown & Halt Line" : "Report Breakdown"}
             </Button>
           </div>
         </form>
@@ -1105,20 +1193,20 @@ export function BreakdownList() {
               <div>
                 <span style={{ color: "var(--text-muted)", fontSize: "11px", textTransform: "uppercase", fontWeight: 600 }}>Line & Department:</span>
                 <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
-                  {selectedBreakdown.line || "Line 1"}
+                  {selectedBreakdown.line || "Not mapped"}
                 </div>
                 <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                  {selectedBreakdown.department || "Packaging"}
+                  {selectedBreakdown.department || "—"}
                 </div>
               </div>
 
               <div>
                 <span style={{ color: "var(--text-muted)", fontSize: "11px", textTransform: "uppercase", fontWeight: 600 }}>Failure Classification:</span>
                 <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
-                  {selectedBreakdown.failureCategory || "Mechanical"}
+                  {selectedBreakdown.failureCategory || "—"}
                 </div>
                 <div style={{ fontSize: "11px", color: "#EF4444", fontFamily: "var(--font-mono)" }}>
-                  Code: {selectedBreakdown.failureCode || "MEC-004"}
+                  Code: {selectedBreakdown.failureCode || "No code"}
                 </div>
               </div>
 
@@ -1160,7 +1248,7 @@ export function BreakdownList() {
               <div>
                 <span style={{ color: "var(--text-muted)", fontSize: "11px", textTransform: "uppercase", fontWeight: 600 }}>Production Impact:</span>
                 <div style={{ fontWeight: 600, color: "var(--text-primary)", marginTop: "2px" }}>
-                  {selectedBreakdown.impact?.downtimeCostUSD ? `$${selectedBreakdown.impact.downtimeCostUSD.toLocaleString()} USD` : "$3,500 USD"}
+                  {selectedBreakdown.impact?.downtimeCostUSD != null ? `$${Number(selectedBreakdown.impact.downtimeCostUSD).toLocaleString()} USD` : "No data"}
                 </div>
               </div>
             </div>
@@ -1226,7 +1314,7 @@ export function BreakdownList() {
                 <select
                   className="form-select"
                   value={editForm.failureCategory}
-                  onChange={(e) => setEditForm({ ...editForm, failureCategory: e.target.value })}
+                  onChange={(e) => setEditForm({ ...editForm, failureCategory: e.target.value, failureCode: "" })}
                 >
                   <option value="Mechanical">Mechanical</option>
                   <option value="Electrical">Electrical</option>
@@ -1237,14 +1325,28 @@ export function BreakdownList() {
                 </select>
               </div>
               <div className="form-group">
-                <label className="form-label">Failure Code</label>
-                <input
-                  type="text"
-                  className="form-input"
+                <label className="form-label">Failure Code (Optional)</label>
+                <select
+                  className="form-select"
                   value={editForm.failureCode}
                   onChange={(e) => setEditForm({ ...editForm, failureCode: e.target.value })}
-                  required
-                />
+                >
+                  <option value="">
+                    {loadingEditCodes
+                      ? "Loading codes..."
+                      : editFailureCodes.length === 0
+                        ? "No codes configured"
+                        : "None / Select failure code"}
+                  </option>
+                  {editForm.failureCode && !editFailureCodes.some((fc) => fc.code === editForm.failureCode) && (
+                    <option value={editForm.failureCode}>{editForm.failureCode} (Current)</option>
+                  )}
+                  {editFailureCodes.map((fc) => (
+                    <option key={fc.id || fc.code} value={fc.code}>
+                      {fc.code}: {fc.name || fc.description || fc.symptom || fc.category}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -1352,10 +1454,13 @@ export function BreakdownList() {
                 value={assignTech}
                 onChange={(e) => setAssignTech(e.target.value)}
               >
-                <option value="">-- Select Technician --</option>
-                {staffOptions.map((emp) => (
-                  <option key={emp.id || emp.employeeId || emp.name} value={emp.name}>
-                    {emp.name}{emp.role ? ` (${emp.role})` : ""}
+                <option value="">{staffOptions.length === 0 ? "No eligible technicians configured" : "-- Select Technician --"}</option>
+                {assignTech && !staffOptions.some((t) => t.id === assignTech || t.name === assignTech) && (
+                  <option value={assignTech}>{assignTech} (Current)</option>
+                )}
+                {staffOptions.map((tech) => (
+                  <option key={tech.id} value={tech.id}>
+                    {tech.name}{tech.email ? ` (${tech.email})` : ""}
                   </option>
                 ))}
               </select>

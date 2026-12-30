@@ -21,33 +21,62 @@ import { AreaChart } from "../../components/charts/AreaChart";
 import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useNavigate } from "react-router-dom";
+import { NO_DATA_LABEL, formatMetric } from "../../utils/metricFormat";
 
 export function BreakdownAnalysis() {
-  const { breakdowns, repeatFailures, reliabilityMetrics } = useCMMS();
+  const { breakdowns = [], repeatFailures = [], reliabilityMetrics = {} } = useCMMS();
   const { addToast } = useApp();
   const navigate = useNavigate();
 
   const [timeRange, setTimeRange] = useState("month");
 
-  const paretoData = [
-    { label: "Gasket Rupture (HYD-002)", count: 36, percentage: 42.0 },
-    { label: "Bearing Fatigue (MEC-004)", count: 22, percentage: 68.0 },
-    { label: "Optical Glare (ELE-008)", count: 12, percentage: 82.0 },
-    { label: "Belt Guide Jam (MEC-009)", count: 8, percentage: 91.0 },
-    { label: "Solenoid Sticking (PNE-003)", count: 7, percentage: 100.0 }
-  ];
+  const paretoData = React.useMemo(() => {
+    const byCode = new Map();
+    breakdowns.forEach((b) => {
+      const code = String(b.failureCode || "").trim() || "Uncoded";
+      const label = b.failureCategory ? `${b.failureCategory} (${code})` : code;
+      const mins = Number(b.durationMinutes) || 0;
+      const hrs = mins > 0 ? mins / 60 : 0;
+      const prev = byCode.get(code) || { code, label, count: 0, hours: 0 };
+      prev.count += 1;
+      prev.hours += hrs;
+      byCode.set(code, prev);
+    });
+    const sorted = Array.from(byCode.values()).sort((a, b) => (b.hours || b.count) - (a.hours || a.count));
+    const total = sorted.reduce((sum, item) => sum + (item.hours > 0 ? item.hours : item.count), 0);
+    let cum = 0;
+    return sorted.map((item) => {
+      const weight = item.hours > 0 ? item.hours : item.count;
+      cum += weight;
+      return {
+        code: item.code,
+        label: item.label,
+        count: item.count,
+        hours: Number(item.hours.toFixed(1)),
+        percentage: total > 0 ? Number(((cum / total) * 100).toFixed(1)) : 0
+      };
+    });
+  }, [breakdowns]);
 
-  const departmentLossData = [
-    { label: "Processing (Line 2)", value: 48 },
-    { label: "Packaging (Line 1)", value: 32 },
-    { label: "Packaging (Line 3)", value: 16 },
-    { label: "Utilities Backbone", value: 4 }
-  ];
+  const departmentLossData = React.useMemo(() => {
+    const byLine = new Map();
+    breakdowns.forEach((b) => {
+      const line = String(b.line || "").trim() || "Not mapped";
+      const hrs = (Number(b.durationMinutes) || 0) / 60;
+      byLine.set(line, (byLine.get(line) || 0) + hrs);
+    });
+    return Array.from(byLine.entries())
+      .map(([label, value]) => ({ label, value: Number(value.toFixed(1)) }))
+      .sort((a, b) => b.value - a.value);
+  }, [breakdowns]);
+
+  const topCause = paretoData[0] || null;
+  const mttrValue = reliabilityMetrics?.plantOverall?.mttrHours;
 
   const handleExport = () => {
     const csvContent =
       "Root Cause,Failure Code,Occurrences,Downtime Hours Lost,Cumulative %\n" +
-      paretoData.map((d) => `"${d.label}","${d.label.split("(")[1]?.replace(")", "")}",${d.count},${(d.count * 1.8).toFixed(1)},${d.percentage}%`).join("\n");
+      paretoData.map((d) => `"${d.label}","${d.code}",${d.count},${d.hours},${d.percentage}%`).join("\n");
     const blob = new Blob([csvContent], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -87,31 +116,31 @@ export function BreakdownAnalysis() {
       <div className="grid-4" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "16px" }}>
         <StatCard
           title="Plant MTTR"
-          value={`${reliabilityMetrics.plantOverall.mttrHours}`}
-          unit="hrs"
-          trend={{ value: "Target: 1.2 hrs", isPositive: false, text: "" }}
+          value={formatMetric(mttrValue)}
+          unit={mttrValue !== null && mttrValue !== undefined ? "hrs" : ""}
+          trend={{ value: mttrValue !== null && mttrValue !== undefined ? "Measured average" : NO_DATA_LABEL, isPositive: true, text: "" }}
           icon={Clock}
           colorVariant="amber"
         />
         <StatCard
           title="Top Failure Cause"
-          value="HYD-002"
-          unit="Gaskets"
-          trend={{ value: "42% of total downtime", isPositive: false, text: "" }}
+          value={topCause ? topCause.code : NO_DATA_LABEL}
+          unit={topCause ? `${topCause.count} event${topCause.count === 1 ? "" : "s"}` : ""}
+          trend={{ value: topCause ? `${topCause.percentage}% cumulative` : NO_DATA_LABEL, isPositive: !topCause, text: "" }}
           icon={AlertOctagon}
-          colorVariant="rose"
+          colorVariant={topCause ? "rose" : "slate"}
         />
         <StatCard
           title="Repeat Failures"
           value={repeatFailures.length.toString()}
           unit="Identified"
-          trend={{ value: "Action plans assigned", isPositive: true, text: "" }}
+          trend={{ value: repeatFailures.length > 0 ? "Action plans required" : "None recorded", isPositive: repeatFailures.length === 0, text: "" }}
           icon={Repeat}
           colorVariant="blue"
         />
         <StatCard
           title="First-Time Fix Rate"
-          value="—"
+          value={NO_DATA_LABEL}
           unit=""
           trend={{ value: "No historical baseline", isPositive: true, text: "" }}
           icon={Activity}
@@ -136,7 +165,13 @@ export function BreakdownAnalysis() {
             <Badge variant="rose">Top 80% Cutoff</Badge>
           </div>
 
-          <ParetoChart items={paretoData} height={240} />
+          {paretoData.length > 0 ? (
+            <ParetoChart items={paretoData} height={240} />
+          ) : (
+            <div role="img" aria-label="Pareto breakdown chart, no data recorded yet" style={{ height: "240px", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              {NO_DATA_LABEL}
+            </div>
+          )}
         </Card>
 
         {/* Breakdown Hours by Department */}
@@ -153,7 +188,13 @@ export function BreakdownAnalysis() {
             <Badge variant="cyan">Monthly Sum</Badge>
           </div>
 
-          <BarChart data={departmentLossData} height={240} color="#F59E0B" unit="h" />
+          {departmentLossData.length > 0 ? (
+            <BarChart data={departmentLossData} height={240} color="#F59E0B" unit="h" />
+          ) : (
+            <div role="img" aria-label="Stoppage hours by production line chart, no data recorded yet" style={{ height: "240px", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              {NO_DATA_LABEL}
+            </div>
+          )}
         </Card>
       </div>
 

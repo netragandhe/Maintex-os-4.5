@@ -31,7 +31,7 @@ export function TroubleshootingWizard() {
   const { addToast } = useApp();
   const currentUserName = currentRole?.user?.name || "";
 
-  const paramAsset = searchParams.get("assetId") || assets[0]?.id || "FM-001";
+  const paramAsset = searchParams.get("assetId") || assets[0]?.id || "";
   const paramSymptom = searchParams.get("symptom") || "";
 
   React.useEffect(() => {
@@ -49,12 +49,12 @@ export function TroubleshootingWizard() {
 
   // Wizard state initialized for live data input
   const [selectedAssetId, setSelectedAssetId] = useState(paramAsset);
-  const [selectedFailureCode, setSelectedFailureCode] = useState(failureCodes?.[0]?.code || "MEC-004");
+  const [selectedFailureCode, setSelectedFailureCode] = useState(failureCodes?.[0]?.code || "");
   const [symptom, setSymptom] = useState(paramSymptom);
 
   React.useEffect(() => {
-    if (failureCodes?.length > 0 && !failureCodes.some((f) => f.code === selectedFailureCode)) {
-      setSelectedFailureCode(failureCodes[0].code);
+    if (failureCodes?.length > 0 && selectedFailureCode && !failureCodes.some((f) => f.code === selectedFailureCode)) {
+      setSelectedFailureCode("");
     }
   }, [failureCodes]);
   const [diagnosticCheck, setDiagnosticCheck] = useState("");
@@ -65,7 +65,7 @@ export function TroubleshootingWizard() {
   const [verifiedBy, setVerifiedBy] = useState(currentUserName);
 
   const handleLoadSample = () => {
-    setSelectedAssetId(assets[0]?.id || "FM-001");
+    setSelectedAssetId(assets[0]?.id || "");
     setSymptom("Excessive vibration and acoustic rattling on rotary filler drive spindle at 600 BPM.");
     setDiagnosticCheck("1. Mount accelerometer on lower bearing hub.\n2. Perform FFT frequency spectrum analysis.\n3. Check shaft runout with dial gauge.");
     setActualEvidence("Vibration velocity measured at 4.8 mm/s RMS (limit < 3.0 mm/s). FFT reveals peak harmonic at 1,420 Hz corresponding to bearing outer race defect frequency (BPFO).");
@@ -172,7 +172,7 @@ export function TroubleshootingWizard() {
       assetId: selectedAssetId,
       assetType: "Packaging / Rotary Filler",
       applicableMachines: [selectedAssetId],
-      failureCode: selectedFailureCode || "MEC-004",
+      failureCode: selectedFailureCode || undefined,
       failureCategory: failureCodes?.find((f) => f.code === selectedFailureCode)?.category || "Mechanical",
       rootCause: selectedCause,
       diagnosticSteps: diagnosticCheck ? diagnosticCheck.split("\n") : [],
@@ -249,20 +249,12 @@ export function TroubleshootingWizard() {
             <div className="form-group">
               <label className="form-label">Failure Mode / ISO Code</label>
               <select className="form-select" value={selectedFailureCode} onChange={(e) => setSelectedFailureCode(e.target.value)}>
-                {failureCodes && failureCodes.length > 0 ? (
-                  failureCodes.map((fc) => (
-                    <option key={fc.code || fc.id} value={fc.code}>
-                      {fc.code} — {fc.name || fc.symptom} ({fc.category})
-                    </option>
-                  ))
-                ) : (
-                  <>
-                    <option value="MEC-004">MEC-004 — Bearing / Mechanical Fault</option>
-                    <option value="ELE-002">ELE-002 — Electrical / Drive Fault</option>
-                    <option value="PNE-003">PNE-003 — Pneumatic / Pressure Fault</option>
-                    <option value="SEN-004">SEN-004 — Sensor / Calibration Drift</option>
-                  </>
-                )}
+                <option value="">{failureCodes && failureCodes.length > 0 ? "None / Select failure code" : "No codes configured"}</option>
+                {failureCodes && failureCodes.length > 0 && failureCodes.map((fc) => (
+                  <option key={fc.code || fc.id} value={fc.code}>
+                    {fc.code} — {fc.name || fc.symptom} ({fc.category})
+                  </option>
+                ))}
               </select>
             </div>
 

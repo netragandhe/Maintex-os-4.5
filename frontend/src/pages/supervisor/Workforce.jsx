@@ -279,7 +279,7 @@ export function Workforce() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Workforce_List_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Workforce_List_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Workforce employee list exported to CSV.", "info");
   };

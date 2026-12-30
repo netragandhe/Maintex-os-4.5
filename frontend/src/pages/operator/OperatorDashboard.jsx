@@ -100,7 +100,7 @@ export function OperatorDashboard() {
     lotId: "—"
   };
 
-  const activeMachine = assets.find((a) => a.id === "FM-001") || assets[0] || {
+  const activeMachine = assets[0] || {
     vibration: scadaTelemetry.vibration || 0,
     temperature: scadaTelemetry.temperature || 0
   };

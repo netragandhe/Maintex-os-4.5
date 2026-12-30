@@ -27,6 +27,7 @@ import { StatCard } from "../../../components/common/StatCard";
 import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 import adminService from "../../../services/adminService";
+import { CLIENT_BRANDING } from "../../../config/branding";
 
 export function AuditLogsPage() {
   const { currentRole } = useRole() || {};
@@ -179,7 +180,7 @@ export function AuditLogsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Compliance_Audit_Trail_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Compliance_Audit_Trail_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Immutable 21 CFR Part 11 Audit Trail exported to CSV.", "info");
   };

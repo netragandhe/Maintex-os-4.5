@@ -17,14 +17,35 @@ import { Card } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
+import { Modal } from "../../components/common/Modal";
 import { useCMMS } from "../../context/CMMSContext";
+import { useMasterData } from "../../context/MasterDataContext";
 import { useApp } from "../../context/AppContext";
+import { formatSiteLabel, formatPercent, NO_DATA_LABEL } from "../../utils/metricFormat";
 import { useNavigate } from "react-router-dom";
 
 export function AssetRegister() {
   const { assets = [], addAsset, updateAssetStatus } = useCMMS();
+  const { plants = [], lines = [] } = useMasterData();
   const { addToast, openQrModal } = useApp();
   const navigate = useNavigate();
+
+  const activeLines = lines.filter(
+    (l) => l && l.isActive !== false && String(l.status || "ACTIVE").toUpperCase() !== "INACTIVE"
+  );
+
+  const emptyFormData = () => ({
+    name: "",
+    type: "Processing & Packaging",
+    plant: "",
+    department: "Packaging",
+    line: "",
+    location: "",
+    criticality: "High",
+    manufacturer: "",
+    serialNumber: "",
+    operator: ""
+  });
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -33,18 +54,14 @@ export function AssetRegister() {
 
   // Add Asset Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    type: "Processing & Packaging",
-    plant: "Plant 1 - North Facility",
-    department: "Packaging",
-    line: "",
-    location: "Bay 4 - Zone A",
-    criticality: "High",
-    manufacturer: "",
-    serialNumber: "",
-    operator: "Assigned Tech"
-  });
+  const [formData, setFormData] = useState(emptyFormData);
+  const [formError, setFormError] = useState("");
+
+  const closeAddModal = () => {
+    setIsAddModalOpen(false);
+    setFormData(emptyFormData());
+    setFormError("");
+  };
 
   const filteredAssets = assets.filter((asset) => {
     const matchesSearch =
@@ -55,33 +72,34 @@ export function AssetRegister() {
 
     const matchesStatus = statusFilter === "ALL" || asset.status === statusFilter;
     const matchesCriticality = criticalityFilter === "ALL" || asset.criticality === criticalityFilter;
-    const matchesPlant = selectedPlant === "ALL" || asset.plant?.includes(selectedPlant);
+    const selectedPlantObj = plants.find((p) => String(p.id) === String(selectedPlant) || p.name === selectedPlant);
+    const matchesPlant =
+      selectedPlant === "ALL" ||
+      String(asset.plantId || "") === String(selectedPlant) ||
+      asset.plant === selectedPlant ||
+      Boolean(selectedPlantObj && asset.plant === selectedPlantObj.name);
 
     return matchesSearch && matchesStatus && matchesCriticality && matchesPlant;
   });
 
   const handleCreateAsset = (e) => {
     e.preventDefault();
-    if (!formData.name) {
+    const trimmedName = formData.name.trim();
+    if (!trimmedName) {
+      setFormError("Asset name is required.");
       addToast("Please enter an asset name.", "warning");
       return;
     }
 
-    const created = addAsset(formData);
-    addToast(`Asset ${created?.id || "NEW"} registered successfully!`, "success");
-    setIsAddModalOpen(false);
-    setFormData({
-      name: "",
-      type: "Processing & Packaging",
-      plant: "Plant 1 - North Facility",
-      department: "Packaging",
-      line: "",
-      location: "Bay 4 - Zone A",
-      criticality: "High",
-      manufacturer: "",
-      serialNumber: "",
-      operator: "Assigned Tech"
+    const selectedLineObj = activeLines.find((l) => String(l.id) === String(formData.line) || l.name === formData.line);
+    const created = addAsset({
+      ...formData,
+      name: trimmedName,
+      lineId: selectedLineObj?.id || "",
+      line: selectedLineObj?.name || formData.line || ""
     });
+    addToast(`Asset ${created?.id || "NEW"} registered successfully!`, "success");
+    closeAddModal();
   };
 
   const handleExportCSV = () => {
@@ -224,14 +242,18 @@ export function AssetRegister() {
             <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
               <span style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Plant:</span>
               <select
+                aria-label="Filter by plant"
                 className="form-select"
-                style={{ height: "36px", minWidth: "110px", fontSize: "12px", backgroundColor: "#FFFFFF", borderRadius: "8px" }}
+                style={{ height: "36px", minWidth: "140px", fontSize: "12px", backgroundColor: "#FFFFFF", borderRadius: "8px" }}
                 value={selectedPlant}
                 onChange={(e) => setSelectedPlant(e.target.value)}
               >
                 <option value="ALL">All Plants</option>
-                <option value="Plant 1">Plant 1</option>
-                <option value="Plant 2">Plant 2</option>
+                {plants.map((p) => (
+                  <option key={p.id || p.code || p.name} value={p.id || p.name}>
+                    {formatSiteLabel(p.name, p.code)}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -328,8 +350,8 @@ export function AssetRegister() {
                         <div style={{ fontSize: "10px", color: "var(--text-muted)" }}>{asset.manufacturer || "OEM Model"}</div>
                       </td>
                       <td>
-                        <div style={{ fontSize: "12px", color: "var(--text-primary)", fontWeight: 600 }}>{asset.department}</div>
-                        <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{asset.line}</div>
+                        <div style={{ fontSize: "12px", color: "var(--text-primary)", fontWeight: 600 }}>{asset.department || NO_DATA_LABEL}</div>
+                        <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{asset.line || "Not mapped"}</div>
                       </td>
                       <td>
                         <select
@@ -357,17 +379,21 @@ export function AssetRegister() {
                         </select>
                       </td>
                       <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                          <span style={{ fontFamily: "var(--font-mono)", fontWeight: 800, color: asset.health > 80 ? "#059669" : asset.health > 60 ? "#D97706" : "#DC2626" }}>
-                            {asset.health}%
-                          </span>
-                          <div style={{ width: "40px", height: "4px", backgroundColor: "#E8DDCF", borderRadius: "2px" }}>
-                            <div style={{ width: `${asset.health}%`, height: "100%", backgroundColor: asset.health > 80 ? "#059669" : asset.health > 60 ? "#D97706" : "#DC2626", borderRadius: "2px" }} />
+                        {asset.health != null ? (
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                            <span style={{ fontFamily: "var(--font-mono)", fontWeight: 800, color: asset.health > 80 ? "#059669" : asset.health > 60 ? "#D97706" : "#DC2626" }}>
+                              {formatPercent(asset.health, 0)}
+                            </span>
+                            <div style={{ width: "40px", height: "4px", backgroundColor: "#E8DDCF", borderRadius: "2px" }}>
+                              <div style={{ width: `${Math.min(100, Math.max(0, Number(asset.health)))}%`, height: "100%", backgroundColor: asset.health > 80 ? "#059669" : asset.health > 60 ? "#D97706" : "#DC2626", borderRadius: "2px" }} />
+                            </div>
                           </div>
-                        </div>
+                        ) : (
+                          <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>{NO_DATA_LABEL}</span>
+                        )}
                       </td>
-                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: asset.vibration > 3.0 ? "#DC2626" : "var(--text-primary)" }}>
-                        {asset.vibration} mm/s
+                      <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: asset.vibration != null && Number(asset.vibration) > 3.0 ? "#DC2626" : "var(--text-primary)" }}>
+                        {asset.vibration != null ? `${asset.vibration} mm/s` : NO_DATA_LABEL}
                       </td>
                       <td>
                         {asset.openWorkOrders > 0 ? (
@@ -420,162 +446,180 @@ export function AssetRegister() {
       </Card>
 
       {/* ADD ASSET MODAL */}
-      {isAddModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIsAddModalOpen(false)}>
-          <div className="modal-content" style={{ maxWidth: "560px", margin: "16px" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 20px", borderBottom: "1px solid var(--border-subtle)", backgroundColor: "var(--bg-card-subtle)" , flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Layers size={18} color="#B27E33" />
-                <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--text-primary)" }}>
-                  Register New Equipment Asset
-                </h2>
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={closeAddModal}
+        title="Register New Equipment Asset"
+        maxWidth="560px"
+      >
+        <form noValidate onSubmit={handleCreateAsset} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <div>
+            <label htmlFor="asset-reg-name" className="form-label">Asset Name / Model *</label>
+            <input
+              id="asset-reg-name"
+              type="text"
+              required
+              aria-required="true"
+              aria-invalid={Boolean(formError)}
+              aria-describedby={formError ? "asset-reg-name-error" : undefined}
+              placeholder="e.g. High-Pressure Centrifugal CIP Pump 15kW"
+              value={formData.name}
+              onChange={(e) => {
+                setFormData({ ...formData, name: e.target.value });
+                if (formError) setFormError("");
+              }}
+              className="form-input"
+              style={{ backgroundColor: "#FFFFFF" }}
+            />
+            {formError && (
+              <div id="asset-reg-name-error" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                {formError}
               </div>
-              <button onClick={() => setIsAddModalOpen(false)} style={{ background: "transparent", border: "none", color: "var(--text-muted)", cursor: "pointer" }}>
-                <X size={18} />
-              </button>
+            )}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="asset-reg-type" className="form-label">Asset Category</label>
+              <select
+                id="asset-reg-type"
+                className="form-select"
+                value={formData.type}
+                onChange={(e) => setFormData({ ...formData, type: e.target.value })}
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                <option value="Processing & Packaging">Processing &amp; Packaging</option>
+                <option value="Processing & Mixing">Processing &amp; Mixing</option>
+                <option value="Thermal Processing">Thermal Processing</option>
+                <option value="Utilities & Facilities">Utilities &amp; Facilities</option>
+                <option value="Conveying & Handling">Conveying &amp; Handling</option>
+              </select>
             </div>
 
-            <form onSubmit={handleCreateAsset} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "14px", maxHeight: "80vh", overflowY: "auto" }}>
-              <div>
-                <label className="form-label">Asset Name / Model *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. High-Pressure Centrifugal CIP Pump 15kW"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="form-input"
-                  style={{ backgroundColor: "#FFFFFF" }}
-                />
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label">Asset Category</label>
-                  <select
-                    className="form-select"
-                    value={formData.type}
-                    onChange={(e) => setFormData({ ...formData, type: e.target.value })}
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="Processing & Packaging">Processing &amp; Packaging</option>
-                    <option value="Processing & Mixing">Processing & Mixing</option>
-                    <option value="Thermal Processing">Thermal Processing</option>
-                    <option value="Utilities & Facilities">Utilities & Facilities</option>
-                    <option value="Conveying & Handling">Conveying & Handling</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label">Criticality Rating</label>
-                  <select
-                    className="form-select"
-                    value={formData.criticality}
-                    onChange={(e) => setFormData({ ...formData, criticality: e.target.value })}
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="Critical">Critical (P1 Production Impact)</option>
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Low">Low</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label">Plant Facility</label>
-                  <select
-                    className="form-select"
-                    value={formData.plant}
-                    onChange={(e) => setFormData({ ...formData, plant: e.target.value })}
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="Plant 1 - North Facility">Plant 1 - North Facility</option>
-                    <option value="Plant 2 - South Facility">Plant 2 - South Facility</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="form-label">Department</label>
-                  <select
-                    className="form-select"
-                    value={formData.department}
-                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  >
-                    <option value="Packaging">Packaging</option>
-                    <option value="Processing">Processing</option>
-                    <option value="Facilities & Utilities">Facilities & Utilities</option>
-                    <option value="Warehouse & Shipping">Warehouse & Shipping</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label">Production Line</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Line 1 (Vacuum Packaging)"
-                    value={formData.line}
-                    onChange={(e) => setFormData({ ...formData, line: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-
-                <div>
-                  <label className="form-label">Bay / Physical Location</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Bay 3C - Wet Area"
-                    value={formData.location}
-                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
-                <div>
-                  <label className="form-label">OEM Manufacturer</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Krones / Alfa Laval / Grundfos"
-                    value={formData.manufacturer}
-                    onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-
-                <div>
-                  <label className="form-label">Serial Number</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. SN-2026-8812"
-                    value={formData.serialNumber}
-                    onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}
-                    className="form-input"
-                    style={{ backgroundColor: "#FFFFFF" }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
-                <Button variant="secondary" onClick={() => setIsAddModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="primary" type="submit">
-                  Confirm Registration
-                </Button>
-              </div>
-            </form>
+            <div>
+              <label htmlFor="asset-reg-crit" className="form-label">Criticality Rating</label>
+              <select
+                id="asset-reg-crit"
+                className="form-select"
+                value={formData.criticality}
+                onChange={(e) => setFormData({ ...formData, criticality: e.target.value })}
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                <option value="Critical">Critical (P1 Production Impact)</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
           </div>
-        </div>
-      )}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="asset-reg-plant" className="form-label">Plant Facility</label>
+              <select
+                id="asset-reg-plant"
+                className="form-select"
+                value={formData.plant}
+                onChange={(e) => setFormData({ ...formData, plant: e.target.value })}
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                <option value="">{plants.length > 0 ? "Select plant facility" : "No plants configured"}</option>
+                {plants.map((p) => (
+                  <option key={p.id || p.code || p.name} value={p.name}>
+                    {formatSiteLabel(p.name, p.code)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="asset-reg-dept" className="form-label">Department</label>
+              <select
+                id="asset-reg-dept"
+                className="form-select"
+                value={formData.department}
+                onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                <option value="Packaging">Packaging</option>
+                <option value="Processing">Processing</option>
+                <option value="Facilities & Utilities">Facilities &amp; Utilities</option>
+                <option value="Warehouse & Shipping">Warehouse &amp; Shipping</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="asset-reg-line" className="form-label">Production Line</label>
+              <select
+                id="asset-reg-line"
+                value={formData.line}
+                onChange={(e) => setFormData({ ...formData, line: e.target.value })}
+                className="form-select"
+                style={{ backgroundColor: "#FFFFFF" }}
+              >
+                <option value="">Not mapped</option>
+                {activeLines.map((l) => (
+                  <option key={l.id || l.code || l.name} value={l.id || l.name}>
+                    {l.name || l.code}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="asset-reg-loc" className="form-label">Bay / Physical Location</label>
+              <input
+                id="asset-reg-loc"
+                type="text"
+                placeholder="e.g. Bay 3C - Wet Area"
+                value={formData.location}
+                onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))", gap: "12px" }}>
+            <div>
+              <label htmlFor="asset-reg-oem" className="form-label">OEM Manufacturer</label>
+              <input
+                id="asset-reg-oem"
+                type="text"
+                placeholder="e.g. Krones / Alfa Laval / Grundfos"
+                value={formData.manufacturer}
+                onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="asset-reg-sn" className="form-label">Serial Number</label>
+              <input
+                id="asset-reg-sn"
+                type="text"
+                placeholder="e.g. SN-2026-8812"
+                value={formData.serialNumber}
+                onChange={(e) => setFormData({ ...formData, serialNumber: e.target.value })}
+                className="form-input"
+                style={{ backgroundColor: "#FFFFFF" }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px", borderTop: "1px solid var(--border-subtle)", paddingTop: "14px" }}>
+            <Button variant="secondary" type="button" onClick={closeAddModal}>
+              Cancel
+            </Button>
+            <Button variant="primary" type="submit">
+              Confirm Registration
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

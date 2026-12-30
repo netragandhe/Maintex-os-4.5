@@ -21,6 +21,7 @@ import { StatCard } from "../../components/common/StatCard";
 import { Modal } from "../../components/common/Modal";
 import { useApp } from "../../context/AppContext";
 import dashboardService from "../../services/dashboardService";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function LabourTime() {
   const { addToast } = useApp();
@@ -157,7 +158,7 @@ export function LabourTime() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `MaintenX_Labour_Report_${new Date().toISOString().substring(0, 10)}.csv`;
+    a.download = `${String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_")}_Labour_Report_${new Date().toISOString().substring(0, 10)}.csv`;
     a.click();
     addToast("Labour allocation data exported to CSV.", "info");
   };

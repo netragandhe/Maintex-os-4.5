@@ -30,18 +30,19 @@ export function CalibrationSchedulePage() {
 
   // Add Schedule Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    instrumentId: "INS-TT-502",
-    instrumentName: "Cleanroom Humidity & Temperature Sensor",
-    assetId: "FM-001",
-    range: "0 to 100% RH / -10 to 60°C",
-    accuracySpec: "±1.5% RH",
+  const emptyForm = () => ({
+    instrumentId: "",
+    instrumentName: "",
+    assetId: assets[0]?.id || "",
+    range: "",
+    accuracySpec: "",
     lastCalibrationDate: new Date().toISOString().substring(0, 10),
-    nextDueDate: "2026-12-31",
+    nextDueDate: "",
     calibrationIntervalMonths: 6,
-    technician: "Dr. Rachel Thorne",
-    standardUsed: "Vaisala Reference Hygrometer"
+    technician: "",
+    standardUsed: ""
   });
+  const [formData, setFormData] = useState(emptyForm);
 
   const dueSoonCount = calibrations.filter((c) => (c.status || "").toLowerCase() === "due soon" || (c.status || "").toLowerCase() === "due_soon").length;
   const overdueCount = calibrations.filter((c) => ["overdue", "failed", "expired"].includes((c.status || "").toLowerCase())).length;
@@ -70,18 +71,7 @@ export function CalibrationSchedulePage() {
 
     addToast(`Calibration Schedule for ${created?.instrumentId || formData.instrumentId} registered!`, "success");
     setIsAddModalOpen(false);
-    setFormData({
-      instrumentId: "INS-TT-502",
-      instrumentName: "Cleanroom Humidity & Temperature Sensor",
-      assetId: "FM-001",
-      range: "0 to 100% RH / -10 to 60°C",
-      accuracySpec: "±1.5% RH",
-      lastCalibrationDate: new Date().toISOString().substring(0, 10),
-      nextDueDate: "2026-12-31",
-      calibrationIntervalMonths: 6,
-      technician: "Dr. Rachel Thorne",
-      standardUsed: "Vaisala Reference Hygrometer"
-    });
+    setFormData(emptyForm());
   };
 
   const handleExportCSV = () => {

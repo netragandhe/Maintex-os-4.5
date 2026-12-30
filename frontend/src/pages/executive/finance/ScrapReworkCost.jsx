@@ -8,6 +8,7 @@ import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 import executiveService from "../../../services/executiveService";
+import { safeString } from "../../../utils/metricFormat";
 
 export function ScrapReworkCost() {
   const { addToast } = useApp();
@@ -157,7 +158,7 @@ export function ScrapReworkCost() {
                     <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
                       {ev.id} ({ev.batch})
                     </span>
-                    <Badge variant={ev.status === "Closed" || ev.status.includes("Verified") ? "emerald" : "warning"}>{ev.status}</Badge>
+                    <Badge variant={ev.status === "Closed" || safeString(ev.status).includes("Verified") ? "emerald" : "warning"}>{ev.status || "Pending"}</Badge>
                   </div>
                   <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "4px" }}>
                     Reason: <strong>{ev.reason}</strong>

@@ -63,6 +63,11 @@
   gap: 10px;
   cursor: pointer;
   text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
 }
 
 .landing-nav-links {
@@ -81,6 +86,10 @@
   text-decoration: none;
   transition: color 0.18s ease;
   cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
 }
 
 .landing-nav-link:hover {
@@ -894,6 +903,11 @@
   text-decoration: none;
   transition: color 0.18s ease;
   cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
 }
 
 .saas-footer-link:hover {
@@ -930,6 +944,11 @@
 .saas-legal-link {
   cursor: pointer;
   transition: color 0.18s ease;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
 }
 
 .saas-legal-link:hover {

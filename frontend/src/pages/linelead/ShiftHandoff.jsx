@@ -152,7 +152,7 @@ export function ShiftHandoff() {
                 required
               >
                 {shifts.length === 0 ? (
-                  <option value="">No shifts configured – ask Admin</option>
+                  <option value="">No shifts configured - add them in Admin &gt; Shifts</option>
                 ) : (
                   shifts.map((s) => (
                     <option key={s.id || s.name} value={s.name}>
@@ -169,25 +169,23 @@ export function ShiftHandoff() {
               </label>
               <select
                 value={shiftTo}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setShiftTo(val);
-                  const fromIdx = shifts.findIndex((s) => s.name === shiftFrom);
-                  const toIdx = shifts.findIndex((s) => s.name === val);
-                  setIsNextDayWrap(fromIdx !== -1 && toIdx !== -1 && toIdx <= fromIdx);
-                }}
+                onChange={(e) => setShiftTo(e.target.value)}
                 className="input-field"
                 style={{ width: "100%" }}
                 required
               >
                 {shifts.length === 0 ? (
-                  <option value="">No shifts configured – ask Admin</option>
+                  <option value="">No shifts configured - add them in Admin &gt; Shifts</option>
                 ) : (
-                  shifts.map((s) => (
-                    <option key={s.id || s.name} value={s.name}>
-                      {s.label}
-                    </option>
-                  ))
+                  (() => {
+                    const nextInfo = getNextShiftInfo(shifts, shiftFrom);
+                    if (!nextInfo?.shift) return <option value="">No valid next shift</option>;
+                    return (
+                      <option value={nextInfo.shift.name}>
+                        {nextInfo.nextDay ? `${nextInfo.shift.label} (Next Day)` : nextInfo.shift.label}
+                      </option>
+                    );
+                  })()
                 )}
               </select>
             </div>

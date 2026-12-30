@@ -5,6 +5,7 @@ import { StatCard } from "../../../components/common/StatCard";
 import { Button } from "../../../components/common/Button";
 import { useApp } from "../../../context/AppContext";
 import { executiveService } from "../../../services/executiveService";
+import { NO_DATA_LABEL, safeString } from "../../../utils/metricFormat";
 
 export function ManufacturingCost() {
   const { addToast } = useApp();
@@ -12,14 +13,14 @@ export function ManufacturingCost() {
   const [batchOptions, setBatchOptions] = useState([]);
 
   const [current, setCurrent] = useState({
-    material: "$0.00",
-    packaging: "$0.00",
-    labour: "$0.00",
-    machineTime: "$0.00",
-    overhead: "$0.00",
-    total: "$0.00",
-    standard: "$0.00",
-    variance: "$0.00"
+    material: null,
+    packaging: null,
+    labour: null,
+    machineTime: null,
+    overhead: null,
+    total: null,
+    standard: null,
+    variance: null
   });
   const [breakdown, setBreakdown] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -85,9 +86,9 @@ export function ManufacturingCost() {
       </div>
 
       <div className="grid-3">
-        <StatCard title="Total Batch Cost (Actual)" value={current.total} description="Sum of raw cost inputs" icon={DollarSign} color="#38BDF8" />
-        <StatCard title="Standard Cost Target" value={current.standard} description="Target standard reference" icon={DollarSign} color="#10B981" />
-        <StatCard title="Cost Variance" value={current.variance} description="Standard vs Actual gap" icon={DollarSign} color={current.variance.startsWith("+") ? "#EF4444" : "#10B981"} />
+        <StatCard title="Total Batch Cost (Actual)" value={current.total ?? NO_DATA_LABEL} description="Sum of raw cost inputs" icon={DollarSign} color="#38BDF8" />
+        <StatCard title="Standard Cost Target" value={current.standard ?? NO_DATA_LABEL} description="Target standard reference" icon={DollarSign} color="#10B981" />
+        <StatCard title="Cost Variance" value={current.variance ?? NO_DATA_LABEL} description="Standard vs Actual gap" icon={DollarSign} color={safeString(current.variance).startsWith("+") ? "#EF4444" : "#10B981"} />
       </div>
 
       <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
@@ -117,7 +118,7 @@ export function ManufacturingCost() {
                 <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{item.label}</span>
                 <p style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px", margin: "2px 0 0 0" }}>{item.desc}</p>
               </div>
-              <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{item.value}</span>
+              <span style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", fontFamily: "var(--font-mono)" }}>{item.value ?? NO_DATA_LABEL}</span>
             </div>
           ))}
         </div>
