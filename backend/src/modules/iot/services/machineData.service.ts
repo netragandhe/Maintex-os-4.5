@@ -1,7 +1,7 @@
-import { db } from "../../../config/database.js";
+import { db, pool } from "../../../config/database.js";
 import { machineTelemetry, iotGateways, notifications, assets } from "../../../db/schema/index.js";
 import { eq, desc, or, and } from "drizzle-orm";
-import { ForbiddenError } from "../../../shared/errors/AppError.js";
+import { ConflictError, ForbiddenError } from "../../../shared/errors/AppError.js";
 import { TelemetryNormalizer, NormalizedMachineEvent } from "../normalizers/telemetryNormalizer.js";
 import { OpcUaAdapter } from "../adapters/opcua.adapter.js";
 import { MqttAdapter } from "../adapters/mqtt.adapter.js";
@@ -121,47 +121,89 @@ export class MachineDataService {
     const cacheKey = tenantId ? `${tenantId}:${event.assetCode}` : event.assetCode;
     this.latestTelemetryByAsset.set(cacheKey, event);
 
-    // 3. Persist into PostgreSQL machine_telemetry table only if enabled and disk space is available
+    // 3. Persist into PostgreSQL machine_telemetry table (R49/R50: await + event_id duplicate rejection)
     const shouldPersist = process.env.IOT_DB_INGEST_ENABLED !== "false" && !this.dbIngestPaused;
     if (shouldPersist) {
-      db.insert(machineTelemetry)
-        .values({
-          tenantId: tenantId || null,
-          assetId: event.assetId,
-          assetCode: event.assetCode,
-          plantId: event.plantId,
-          timestamp: new Date(event.timestamp),
-          status: event.status,
-          productionCount: event.productionCount,
-          speed: String(event.speed),
-          cycleTime: String(event.cycleTime),
-          downtime: event.downtime,
-          vibration: String(event.vibration),
-          temperature: String(event.temperature),
-          pressure: String(event.pressure),
-          rpm: event.rpm || 0,
-          powerKw: event.powerKw ? String(event.powerKw) : "0.00",
-          flowRate: event.flowRate ? String(event.flowRate) : "0.00",
-          faultCode: event.faultCode,
-          alarm: event.alarm,
-          source: event.source,
-          rawPayload: event.rawPayload,
-        })
-        .catch((err: any) => {
+      if (tenantId && event.eventId) {
+        const dupRes = await pool.query(
+          `SELECT 1 FROM public.machine_telemetry WHERE tenant_id = $1::uuid AND event_id = $2 LIMIT 1`,
+          [tenantId, event.eventId]
+        );
+        if (dupRes.rows.length > 0) {
+          throw new ConflictError(`Duplicate telemetry event_id '${event.eventId}' rejected (R49/R50).`);
+        }
+      }
+
+      const insertPromise = pool.query(
+        `INSERT INTO public.machine_telemetry (
+           tenant_id, asset_id, asset_code, plant_id, timestamp, status,
+           production_count, speed, cycle_time, downtime, vibration, temperature, pressure,
+           rpm, power_kw, flow_rate, fault_code, alarm, source, raw_payload,
+           event_id, sequence_number, unit
+         ) VALUES (
+           $1::uuid, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11, $12, $13,
+           $14, $15, $16, $17, $18, $19, $20::jsonb,
+           $21, $22, $23
+         )`,
+        [
+          tenantId || null,
+          event.assetId,
+          event.assetCode,
+          event.plantId || "",
+          new Date(event.timestamp),
+          event.status,
+          event.productionCount,
+          String(event.speed),
+          String(event.cycleTime),
+          event.downtime,
+          String(event.vibration),
+          String(event.temperature),
+          String(event.pressure),
+          event.rpm || 0,
+          event.powerKw ? String(event.powerKw) : "0.00",
+          event.flowRate ? String(event.flowRate) : "0.00",
+          event.faultCode || null,
+          event.alarm || null,
+          event.source,
+          JSON.stringify(event.rawPayload || {}),
+          event.eventId || null,
+          event.sequenceNumber ?? null,
+          event.unit || null,
+        ]
+      );
+
+      if (tenantId) {
+        try {
+          await insertPromise;
+        } catch (err: any) {
+          if (err?.code === "23505" && String(err?.constraint || "").includes("event_id")) {
+            throw new ConflictError(`Duplicate telemetry event_id '${event.eventId}' rejected (R49/R50).`);
+          }
+          const isDiskFull = err.message?.includes("No space left on device") || err.code === "53100";
+          if (isDiskFull) {
+            this.dbIngestPaused = true;
+            setTimeout(() => { this.dbIngestPaused = false; }, 30000);
+          } else {
+            console.warn("[MachineDataService DB Ingest Warning]:", err.message);
+          }
+        }
+      } else {
+        insertPromise.catch((err: any) => {
           const isDiskFull = err.message?.includes("No space left on device") || err.code === "53100";
           if (isDiskFull) {
             this.dbIngestPaused = true;
             const now = Date.now();
             if (now - this.lastDiskWarnTime > 60000) {
               this.lastDiskWarnTime = now;
-              console.warn("[MachineDataService]: Disk full (No space left on device). Paused DB writes to protect server. Live SSE telemetry remains active.");
+              console.warn("[MachineDataService]: Disk full. Paused DB writes.");
             }
-            // Auto-check after 30 seconds
             setTimeout(() => { this.dbIngestPaused = false; }, 30000);
           } else {
             console.warn("[MachineDataService DB Ingest Warning]:", err.message);
           }
         });
+      }
     }
 
     // 4. Broadcast to active SSE real-time subscribers
@@ -170,21 +212,42 @@ export class MachineDataService {
     return event;
   }
 
+  private decorateStaleness(event: NormalizedMachineEvent, staleThresholdSeconds = 60) {
+    const ts = new Date(event.timestamp).getTime();
+    const ageSeconds = Number.isFinite(ts) ? Math.max(0, Math.round((Date.now() - ts) / 1000)) : 0;
+    return {
+      ...event,
+      staleAgeSeconds: ageSeconds,
+      isStale: ageSeconds > staleThresholdSeconds,
+    };
+  }
+
   getLatestTelemetry(assetCode?: string, tenantId?: string) {
     if (assetCode) {
       const key = tenantId ? `${tenantId}:${assetCode}` : assetCode;
       if (this.latestTelemetryByAsset.has(key)) {
-        return this.latestTelemetryByAsset.get(key);
+        return this.decorateStaleness(this.latestTelemetryByAsset.get(key)!);
       }
       if (!tenantId && this.latestTelemetryByAsset.has(assetCode)) {
-        return this.latestTelemetryByAsset.get(assetCode);
+        return this.decorateStaleness(this.latestTelemetryByAsset.get(assetCode)!);
       }
+      return null;
     }
     const all = Array.from(this.latestTelemetryByAsset.values());
-    if (tenantId) {
-      return all.filter((e: any) => e.tenantId === tenantId);
+    const filtered = tenantId ? all.filter((e: any) => e.tenantId === tenantId) : all;
+    return filtered.map((e) => this.decorateStaleness(e));
+  }
+
+  async getCatchupEvents(tenantId: string, afterSequence: number, assetCode?: string, limit = 100) {
+    const params: any[] = [tenantId, afterSequence, limit];
+    let sqlStr = `SELECT * FROM public.machine_telemetry WHERE tenant_id = $1::uuid AND sequence_number > $2`;
+    if (assetCode) {
+      sqlStr += ` AND asset_code = $4`;
+      params.push(assetCode);
     }
-    return all;
+    sqlStr += ` ORDER BY sequence_number ASC, timestamp ASC LIMIT $3`;
+    const { rows } = await pool.query(sqlStr, params);
+    return rows;
   }
 
   async getHistory(assetCode: string, limit = 50, tenantId?: string) {
@@ -209,8 +272,8 @@ export class MachineDataService {
     }
   }
 
-  // --- Real-time SSE Live Streaming (strictly tenant & plant scoped) ---
-  addSseSubscriber(reply: FastifyReply, tenantId: string, plantId: string | null = null) {
+  // --- Real-time SSE Live Streaming (strictly tenant & plant scoped, supports Last-Event-ID catch-up) ---
+  addSseSubscriber(reply: FastifyReply, tenantId: string, plantId: string | null = null, lastEventId?: string) {
     if (!tenantId) {
       throw new ForbiddenError("Organization context is required to subscribe to telemetry events.");
     }
@@ -218,14 +281,28 @@ export class MachineDataService {
     this.sseSubscribers.add(sub);
 
     // Send immediate snapshot containing ONLY authorized tenant (and plant, if scoped) telemetry
-    const snapshot = Array.from(this.latestTelemetryByAsset.values()).filter((e: any) => {
-      if (e?.tenantId !== tenantId) return false;
-      if (plantId && e?.plantId && /^[0-9a-f-]{36}$/i.test(plantId) && /^[0-9a-f-]{36}$/i.test(String(e.plantId))) {
-        return String(e.plantId) === plantId;
-      }
-      return true;
-    });
+    const snapshot = Array.from(this.latestTelemetryByAsset.values())
+      .filter((e: any) => {
+        if (e?.tenantId !== tenantId) return false;
+        if (plantId && e?.plantId && /^[0-9a-f-]{36}$/i.test(plantId) && /^[0-9a-f-]{36}$/i.test(String(e.plantId))) {
+          return String(e.plantId) === plantId;
+        }
+        return true;
+      })
+      .map((e) => this.decorateStaleness(e));
     reply.raw.write(`data: ${JSON.stringify({ type: "SNAPSHOT", data: snapshot })}\n\n`);
+
+    // R49/R50: Replay missed sequenced events on reconnect via Last-Event-ID
+    if (lastEventId && /^\d+$/.test(String(lastEventId).trim())) {
+      const afterSeq = Number(lastEventId);
+      this.getCatchupEvents(tenantId, afterSeq)
+        .then((missed) => {
+          for (const row of missed) {
+            reply.raw.write(`id: ${row.sequence_number}\ndata: ${JSON.stringify({ type: "CATCHUP", data: row })}\n\n`);
+          }
+        })
+        .catch(() => {});
+    }
 
     reply.raw.on("close", () => {
       this.sseSubscribers.delete(sub);

@@ -5,6 +5,8 @@ import jwtPlugin from "./plugins/jwt.js";
 import swaggerPlugin from "./plugins/swagger.js";
 import rateLimitPlugin from "./plugins/rateLimit.js";
 import { errorHandler } from "./plugins/errorHandler.js";
+import { pool } from "./config/database.js";
+import { recordRequestMetric, getObservabilityMetrics } from "./shared/utils/observability.js";
 
 // Domain Routes
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -62,17 +64,52 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(rateLimitPlugin);
   await app.register(swaggerPlugin);
 
-  // 2. Global Error Handler
+  // 2. Global Error Handler & Observability Hooks (R53)
   app.setErrorHandler(errorHandler);
 
-  // 3. Health Check
-  app.get("/health", async () => {
-    return {
-      status: "ok",
+  app.addHook("onRequest", async (request) => {
+    (request as any).__reqStartHr = process.hrtime.bigint();
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    const start = (request as any).__reqStartHr as bigint | undefined;
+    if (start) {
+      const durMs = Number(process.hrtime.bigint() - start) / 1e6;
+      recordRequestMetric(durMs, reply.statusCode);
+    }
+  });
+
+  // 3. Health Check with live DB connectivity & latency check (R53)
+  app.get("/health", async (_req, reply) => {
+    const t0 = Date.now();
+    let dbConnected = false;
+    let dbLatencyMs: number | null = null;
+    let dbError: string | null = null;
+    try {
+      await pool.query("SELECT 1");
+      dbConnected = true;
+      dbLatencyMs = Math.max(0, Date.now() - t0);
+    } catch (err: any) {
+      dbError = err?.message || "Database unreachable";
+    }
+    const metrics = getObservabilityMetrics();
+    const payload = {
+      status: dbConnected ? "ok" : "degraded",
       service: "MaintenX OS Backend",
       version: "1.0.0",
+      uptimeSeconds: metrics.uptimeSeconds,
+      database: {
+        connected: dbConnected,
+        latencyMs: dbLatencyMs,
+        ...(dbError ? { error: dbError } : {}),
+      },
+      observability: {
+        totalRequests: metrics.totalRequests,
+        serverErrorCount: metrics.serverErrorCount,
+        p95LatencyMs: metrics.latencyMs.p95,
+      },
       timestamp: new Date().toISOString(),
     };
+    return reply.status(dbConnected ? 200 : 503).send(payload);
   });
 
   // 4. API Domain Routes (Supporting both /api/v1 and /api prefixes)

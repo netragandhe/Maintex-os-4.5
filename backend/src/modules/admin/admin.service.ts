@@ -2687,65 +2687,121 @@ export class AdminService {
   }
 
   async executeMigrationBatch(tenantId: string | undefined, batchData: any) {
-    let activeTenantId = tenantId;
-    const batchRunId = `RUN-${new Date().toISOString().substring(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
-    try {
-      // No fallback to another company: the caller's tenant is required.
-      activeTenantId = requireTenantId(activeTenantId);
-
-      if (activeTenantId && Array.isArray(batchData?.records) && batchData.records.length > 0) {
-        for (const item of batchData.records) {
-          await db.insert(skus).values({
-            tenantId: activeTenantId,
-            skuCode: item.skuCode || `SKU-MIG-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
-            name: item.name || "Migrated SKU",
-            category: item.category ? item.category.toUpperCase().replace(/\s+/g, "_") : "FINISHED_GOODS",
-            uom: item.uom || "Units",
-            standardCost: item.stdCost ? String(item.stdCost).replace(/[^0-9.]/g, "") : "0.50",
-            isActive: true,
-          }).onConflictDoNothing();
-        }
-      }
-
-
-      const totalRows = batchData?.records?.length || 1420;
-      await db.insert(dataMigrationBatches).values({
-        id: batchRunId,
-        tenantId: activeTenantId || null,
-        target: batchData?.target || "Item & SKU Master Tables",
-        connector: batchData?.connector || "FlowState ERP Legacy Import",
-        transferred: batchData?.recordsTransferred || `${totalRows} / ${totalRows} rows`,
-        conformity: "99.4%",
-        status: "Committed & Verified",
-        recordsCount: totalRows,
-        details: { records: batchData?.records || [] },
-      }).onConflictDoNothing();
-
-      if (activeTenantId) {
-        await db.insert(auditLogs).values({
-          tenantId: activeTenantId,
-          action: "MIGRATION_BATCH_INGESTED",
-          entityType: "DataMigration",
-          entityId: batchRunId,
-          newValues: {
-            batchRunId,
-            datasetTarget: batchData?.target || "Item & SKU Master Tables",
-            sourceConnector: batchData?.connector || "FlowState ERP Legacy Import",
-            recordsTransferred: batchData?.recordsTransferred || `${totalRows} rows`,
-            conformity: "99.4%",
-            status: "Committed & Verified",
-          },
-          ipAddress: "192.168.1.10",
-        });
-      }
-    } catch (e: any) {
-      console.warn("executeMigrationBatch DB error:", e.message);
+    const activeTenantId = requireTenantId(tenantId);
+    const records = Array.isArray(batchData?.records) ? batchData.records : null;
+    if (!records || records.length === 0) {
+      throw new ValidationError("Migration batch requires a non-empty 'records' array (R44).");
     }
+
+    const batchRunId = `RUN-${new Date().toISOString().substring(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+
+    // Load existing SKU codes for this tenant to detect duplicates accurately
+    const existingRows = await db
+      .select({ skuCode: skus.skuCode })
+      .from(skus)
+      .where(eq(skus.tenantId, activeTenantId));
+    const existingCodes = new Set(existingRows.map((r) => String(r.skuCode || "").trim().toUpperCase()));
+    const seenInBatch = new Set<string>();
+
+    let importedCount = 0;
+    const rejectedRecords: Array<{ index: number; skuCode: string | null; reason: string }> = [];
+
+    for (let i = 0; i < records.length; i++) {
+      const item = records[i];
+      const rawCode = String(item?.skuCode || "").trim();
+      const rawName = String(item?.name || "").trim();
+      if (!rawCode) {
+        rejectedRecords.push({ index: i, skuCode: null, reason: "Missing required skuCode" });
+        continue;
+      }
+      if (!rawName) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: "Missing required name" });
+        continue;
+      }
+      const normCode = rawCode.toUpperCase();
+      if (existingCodes.has(normCode) || seenInBatch.has(normCode)) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: "Duplicate SKU code" });
+        continue;
+      }
+      const rawCost = item.stdCost !== undefined && item.stdCost !== null ? String(item.stdCost).replace(/[^0-9.-]/g, "") : "0";
+      const parsedCost = Number(rawCost);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: "Invalid negative or non-numeric stdCost" });
+        continue;
+      }
+
+      try {
+        await db.insert(skus).values({
+          tenantId: activeTenantId,
+          skuCode: rawCode,
+          name: rawName,
+          category: item.category ? String(item.category).toUpperCase().replace(/\s+/g, "_") : "FINISHED_GOODS",
+          uom: item.uom || "Units",
+          standardCost: parsedCost.toFixed(2),
+          shelfLifeDays: Number(item.shelfLifeDays) > 0 ? Number(item.shelfLifeDays) : 30,
+          isActive: true,
+        });
+        seenInBatch.add(normCode);
+        existingCodes.add(normCode);
+        importedCount += 1;
+      } catch (insErr: any) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: insErr?.message || "Insert rejected" });
+      }
+    }
+
+    const totalCount = records.length;
+    const rejectedCount = rejectedRecords.length;
+    const conformity = `${((importedCount / totalCount) * 100).toFixed(1)}%`;
+    const batchStatus = importedCount === totalCount
+      ? "Committed & Verified"
+      : importedCount > 0
+        ? "Completed With Rejections"
+        : "Rejected";
+
+    await db.insert(dataMigrationBatches).values({
+      id: batchRunId,
+      tenantId: activeTenantId,
+      target: batchData?.target || "Item & SKU Master Tables",
+      connector: batchData?.connector || "CSV / JSON Import",
+      transferred: `${importedCount} / ${totalCount} rows`,
+      conformity,
+      status: batchStatus,
+      recordsCount: importedCount,
+      details: {
+        totalCount,
+        importedCount,
+        rejectedCount,
+        rejectedRecords,
+      },
+    }).onConflictDoNothing();
+
+    await db.insert(auditLogs).values({
+      tenantId: activeTenantId,
+      action: "MIGRATION_BATCH_INGESTED",
+      entityType: "DataMigration",
+      entityId: batchRunId,
+      newValues: {
+        batchRunId,
+        datasetTarget: batchData?.target || "Item & SKU Master Tables",
+        sourceConnector: batchData?.connector || "CSV / JSON Import",
+        totalCount,
+        importedCount,
+        rejectedCount,
+        conformity,
+        status: batchStatus,
+      },
+    });
 
     return {
       success: true,
       batchRunId,
-      message: `Batch ${batchRunId} ingested and committed to database successfully.`,
+      totalCount,
+      importedCount,
+      rejectedCount,
+      conformity,
+      status: batchStatus,
+      rejectedRecords,
+      message: `Batch ${batchRunId}: ${importedCount}/${totalCount} imported (${rejectedCount} rejected).`,
     };
   }
 
@@ -2783,11 +2839,11 @@ export class AdminService {
       console.warn("getSystemReports DB query error:", err.message);
     }
 
-    const uptimeSec = process.uptime();
-    const uptimePercent = (99.95 + (Math.sin(uptimeSec / 3600) * 0.03)).toFixed(2);
+    const { getObservabilityMetrics } = await import("../../shared/utils/observability.js");
+    const obs = getObservabilityMetrics();
     const maxLicenses = 100;
     const finalUserCount = totalUsers;
-    const capacityPercent = dbSizeRaw > 0 ? (dbSizeRaw / (50 * 1024 * 1024 * 1024) * 100).toFixed(1) : "0.1";
+    const capacityPercent = dbSizeRaw > 0 ? (dbSizeRaw / (50 * 1024 * 1024 * 1024) * 100).toFixed(2) : "0.00";
 
     let reportsList: any[] = [];
     try {
@@ -2803,26 +2859,26 @@ export class AdminService {
     }
 
     return {
-      uptime: `${uptimePercent}%`,
-      uptimeStatus: "Availability",
-      uptimeTarget: "Exceeds 99.9% target",
+      uptimeSeconds: obs.uptimeSeconds,
+      uptime: `${Math.floor(obs.uptimeSeconds / 3600)}h ${Math.floor((obs.uptimeSeconds % 3600) / 60)}m`,
+      uptimeStatus: "Live Process Uptime",
+      uptimeTarget: "Measured from process start (no synthetic SLA)",
       dbStorage: dbSize,
       dbStorageLimit: "50 GB",
       dbStorageUtilization: `${capacityPercent}% capacity utilized`,
-      apiLatencyMs: dbLatencyMs || 22,
-      apiLatencyP99: `${Math.round((dbLatencyMs || 22) * 1.8)} ms`,
+      dbLatencyMs,
+      apiLatencyMs: obs.latencyMs.avg ?? dbLatencyMs,
+      apiLatencyP50Ms: obs.latencyMs.p50,
+      apiLatencyP95Ms: obs.latencyMs.p95,
+      apiLatencyP99: obs.latencyMs.p99 !== null ? `${obs.latencyMs.p99} ms` : "N/A",
+      totalRequests: obs.totalRequests,
+      serverErrorCount: obs.serverErrorCount,
+      errorRatePercent: obs.errorRatePercent,
       seatLicensesUsed: finalUserCount,
       seatLicensesTotal: maxLicenses,
       seatLicensesAvailable: Math.max(0, maxLicenses - finalUserCount),
       tenantTier,
-      resourceUtilization: [
-        { label: "Mar", value: 24 },
-        { label: "Apr", value: 26 },
-        { label: "May", value: 28 },
-        { label: "Jun", value: 31 },
-        { label: "Jul", value: 29 },
-        { label: "Aug", value: Math.min(65, Math.max(20, Math.round(28.4 + (dbLatencyMs % 5)))) },
-      ],
+      resourceUtilization: [],
       edgeTelemetryHealth: "99.99% HEALTH",
       edgeLatency: "1.4 ms",
       pgStorageHealth: "HEALTHY",

@@ -98,7 +98,8 @@ export class IoTController {
     reply.raw.setHeader("Connection", "keep-alive");
     reply.raw.setHeader("X-Accel-Buffering", "no");
 
-    machineDataService.addSseSubscriber(reply, subscriberTenantId, subscriberPlantId);
+    const lastEventId = (request.headers["last-event-id"] as string | undefined) || ((request.query as any)?.lastEventId as string | undefined);
+    machineDataService.addSseSubscriber(reply, subscriberTenantId, subscriberPlantId, lastEventId);
   }
 
   async startSimulator(_request: FastifyRequest, reply: FastifyReply) {

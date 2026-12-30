@@ -1,4 +1,9 @@
+import { ValidationError } from "../../../shared/errors/AppError.js";
+
 export interface NormalizedMachineEvent {
+  eventId?: string;
+  sequenceNumber?: number;
+  unit?: string;
   assetId: string;
   assetCode: string;
   plantId: string;
@@ -22,12 +27,22 @@ export interface NormalizedMachineEvent {
 
 export class TelemetryNormalizer {
   static normalize(raw: any): NormalizedMachineEvent {
+    const eventId = raw?.eventId || raw?.event_id ? String(raw.eventId || raw.event_id).trim() : undefined;
+    const seqRaw = raw?.sequenceNumber ?? raw?.sequence_number;
+    const sequenceNumber = seqRaw !== undefined && seqRaw !== null && Number.isFinite(Number(seqRaw))
+      ? Number(seqRaw)
+      : undefined;
+    const unit = raw?.unit ? String(raw.unit).trim() : undefined;
+
     // 1. Direct normalized event / simulator
     if (raw.assetCode && raw.vibration !== undefined && raw.source) {
       return {
+        eventId,
+        sequenceNumber,
+        unit,
         assetId: String(raw.assetId || raw.assetCode),
         assetCode: String(raw.assetCode),
-        plantId: String(raw.plantId || "PLT-01"),
+        plantId: String(raw.plantId || ""),
         timestamp: raw.timestamp ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
         status: (["RUNNING", "STOPPED", "IDLE", "MAINTENANCE"].includes(raw.status) ? raw.status : "RUNNING") as any,
         productionCount: Number(raw.productionCount || 0),
@@ -47,23 +62,27 @@ export class TelemetryNormalizer {
       };
     }
 
-    // 2. OPC-UA Node Packet Normalization
+    // 2. OPC-UA Node Packet Normalization (R49/R50: no fabricated FM-001/250/62.4 defaults)
     if (raw.protocol === "OPC_UA") {
-      const assetCode = raw.assetCode || "FM-001";
-      const val = typeof raw.value === "object" ? raw.value : { metric: raw.value };
+      const assetCode = String(raw.assetCode || "").trim();
+      if (!assetCode) throw new ValidationError("assetCode is required for OPC-UA telemetry ingestion.");
+      const val = typeof raw.value === "object" && raw.value !== null ? raw.value : { metric: raw.value };
       return {
-        assetId: assetCode,
+        eventId,
+        sequenceNumber,
+        unit: unit || val.unit,
+        assetId: String(raw.assetId || assetCode),
         assetCode,
-        plantId: "PLT-01",
-        timestamp: raw.timestamp || new Date().toISOString(),
+        plantId: String(raw.plantId || ""),
+        timestamp: raw.timestamp ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
         status: val.status || "RUNNING",
         productionCount: Number(val.productionCount || 0),
-        speed: Number(val.speed || (raw.nodeId?.includes("Speed") ? raw.value : 250)),
-        cycleTime: Number(val.cycleTime || 0.24),
+        speed: Number(val.speed ?? (raw.nodeId?.includes("Speed") ? raw.value : 0)),
+        cycleTime: Number(val.cycleTime || 0),
         downtime: Number(val.downtime || 0),
-        vibration: Number(val.vibration || (raw.nodeId?.includes("Vibration") ? raw.value : 2.1)),
-        temperature: Number(val.temperature || (raw.nodeId?.includes("Temp") ? raw.value : 62.4)),
-        pressure: Number(val.pressure || (raw.nodeId?.includes("Pressure") ? raw.value : 6.2)),
+        vibration: Number(val.vibration ?? (raw.nodeId?.includes("Vibration") ? raw.value : 0)),
+        temperature: Number(val.temperature ?? (raw.nodeId?.includes("Temp") ? raw.value : 0)),
+        pressure: Number(val.pressure ?? (raw.nodeId?.includes("Pressure") ? raw.value : 0)),
         source: "OPC_UA",
         rawPayload: raw,
       };
@@ -72,20 +91,24 @@ export class TelemetryNormalizer {
     // 3. MQTT Sparkplug B / Topic Payload Normalization
     if (raw.protocol === "MQTT" || raw.topic) {
       const p = raw.payload || {};
-      const assetCode = p.assetCode || p.device || "FM-001";
+      const assetCode = String(p.assetCode || p.device || raw.assetCode || "").trim();
+      if (!assetCode) throw new ValidationError("assetCode is required for MQTT telemetry ingestion.");
       return {
-        assetId: assetCode,
+        eventId: eventId || (p.eventId ? String(p.eventId) : undefined),
+        sequenceNumber: sequenceNumber ?? (p.sequenceNumber !== undefined ? Number(p.sequenceNumber) : undefined),
+        unit: unit || p.unit,
+        assetId: String(p.assetId || assetCode),
         assetCode,
-        plantId: p.plantId || "PLT-01",
-        timestamp: raw.timestamp || new Date().toISOString(),
+        plantId: String(p.plantId || raw.plantId || ""),
+        timestamp: raw.timestamp ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
         status: p.status || "RUNNING",
         productionCount: Number(p.count || p.productionCount || 0),
-        speed: Number(p.speed || p.bph || 250),
-        cycleTime: Number(p.cycleTime || 0.24),
+        speed: Number(p.speed || p.bph || 0),
+        cycleTime: Number(p.cycleTime || 0),
         downtime: Number(p.downtime || 0),
-        vibration: Number(p.vibration || p.vib || 2.1),
-        temperature: Number(p.temperature || p.temp || 62.4),
-        pressure: Number(p.pressure || p.press || 6.2),
+        vibration: Number(p.vibration || p.vib || 0),
+        temperature: Number(p.temperature || p.temp || 0),
+        pressure: Number(p.pressure || p.press || 0),
         faultCode: p.faultCode,
         alarm: p.alarm,
         source: "MQTT",
@@ -96,22 +119,25 @@ export class TelemetryNormalizer {
     // 4. Modbus-TCP Register Normalization
     if (raw.protocol === "MODBUS" || raw.registers) {
       const regs = raw.registers || {};
-      const assetCode = raw.assetCode || "CP-002";
-      // Holding registers map: 40001=speed, 40002=temp*10, 40003=press*10, 40004=vib*100
-      const speed = regs[40001] || 250;
-      const temperature = regs[40002] ? regs[40002] / 10 : 64.1;
-      const pressure = regs[40003] ? regs[40003] / 10 : 5.8;
-      const vibration = regs[40004] ? regs[40004] / 100 : 2.85;
+      const assetCode = String(raw.assetCode || "").trim();
+      if (!assetCode) throw new ValidationError("assetCode is required for Modbus telemetry ingestion.");
+      const speed = Number(regs[40001] || 0);
+      const temperature = regs[40002] !== undefined ? Number(regs[40002]) / 10 : 0;
+      const pressure = regs[40003] !== undefined ? Number(regs[40003]) / 10 : 0;
+      const vibration = regs[40004] !== undefined ? Number(regs[40004]) / 100 : 0;
 
       return {
-        assetId: assetCode,
+        eventId,
+        sequenceNumber,
+        unit,
+        assetId: String(raw.assetId || assetCode),
         assetCode,
-        plantId: "PLT-01",
-        timestamp: raw.timestamp || new Date().toISOString(),
+        plantId: String(raw.plantId || ""),
+        timestamp: raw.timestamp ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
         status: regs[40000] === 0 ? "STOPPED" : "RUNNING",
-        productionCount: regs[40005] || 32442,
+        productionCount: Number(regs[40005] || 0),
         speed,
-        cycleTime: Math.round((60 / (speed || 1)) * 100) / 100,
+        cycleTime: speed > 0 ? Math.round((60 / speed) * 100) / 100 : 0,
         downtime: 0,
         vibration,
         temperature,
@@ -121,22 +147,28 @@ export class TelemetryNormalizer {
       };
     }
 
-    // Default Fallback
-    const fallbackCode = raw.assetCode || raw.assetId || "FM-001";
+    // 5. Generic Edge Gateway JSON Fallback (requires assetCode — no fake FM-001 fallback)
+    const fallbackCode = String(raw.assetCode || raw.machineId || raw.machine || "").trim();
+    if (!fallbackCode) {
+      throw new ValidationError("Telemetry payload must include assetCode (or machineId).");
+    }
     return {
-      assetId: fallbackCode,
+      eventId,
+      sequenceNumber,
+      unit,
+      assetId: String(raw.assetId || fallbackCode),
       assetCode: fallbackCode,
-      plantId: "PLT-01",
-      timestamp: new Date().toISOString(),
-      status: "RUNNING",
-      productionCount: Number(raw.productionCount || 0),
-      speed: Number(raw.speed || 250),
-      cycleTime: 0.24,
-      downtime: 0,
-      vibration: Number(raw.vibration || 2.1),
-      temperature: Number(raw.temperature || 62.4),
-      pressure: Number(raw.pressure || 6.2),
-      source: "SIMULATOR",
+      plantId: String(raw.plantId || ""),
+      timestamp: raw.timestamp ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
+      status: raw.status || "RUNNING",
+      productionCount: Number(raw.productionCount || raw.count || 0),
+      speed: Number(raw.speed || 0),
+      cycleTime: Number(raw.cycleTime || 0),
+      downtime: Number(raw.downtime || 0),
+      vibration: Number(raw.vibration || 0),
+      temperature: Number(raw.temperature || 0),
+      pressure: Number(raw.pressure || 0),
+      source: raw.source || "SIMULATOR",
       rawPayload: raw,
     };
   }
