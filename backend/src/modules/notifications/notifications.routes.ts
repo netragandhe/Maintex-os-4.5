@@ -10,7 +10,17 @@ import { formatSuccess } from "../../shared/utils/responseFormatter.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
 
-function roleAliasesForNotifications(role?: string): string[] {
+/**
+ * Department names used as targetRole that are not role codes themselves,
+ * mapped to the roles that must receive those alerts.
+ */
+const DEPARTMENT_TARGET_ROLES: Record<string, readonly string[]> = {
+  CI: ["CI_ENGINEER"],
+  PRODUCTION: ["SUPERVISOR", "LINE_LEAD", "LINELEAD", "PLANT_MANAGER"],
+};
+
+/** targetRole values (upper case) that a user with this role may see. */
+export function roleAliasesForNotifications(role?: string): string[] {
   const r = String(role || "").trim().toUpperCase();
   if (!r) return ["ALL"];
   const aliases = new Set<string>(["ALL", r]);
@@ -23,6 +33,9 @@ function roleAliasesForNotifications(role?: string): string[] {
   } else if (r === "PLANT_MANAGER") {
     aliases.add("PLANT_MANAGER");
     aliases.add("PLANTMANAGER");
+  }
+  for (const [department, departmentRoles] of Object.entries(DEPARTMENT_TARGET_ROLES)) {
+    if (departmentRoles.includes(r)) aliases.add(department);
   }
   return Array.from(aliases);
 }
@@ -164,11 +177,12 @@ export class NotificationsController {
   }
 
   async markAsRead(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const tenantId = requireTenantId(request.user.tenantId);
     const scope = buildNotificationScope(request.user as any);
     const updated = await db
       .update(notifications)
       .set({ isRead: true })
-      .where(and(eq(notifications.id, request.params.id), scope))
+      .where(and(eq(notifications.tenantId, tenantId), eq(notifications.id, request.params.id), scope))
       .returning();
     if (updated.length === 0) {
       return reply.status(404).send({ success: false, message: "Notification not found" });
@@ -177,16 +191,18 @@ export class NotificationsController {
   }
 
   async markAllAsRead(request: FastifyRequest, reply: FastifyReply) {
+    const tenantId = requireTenantId(request.user.tenantId);
     const scope = buildNotificationScope(request.user as any);
-    try { await db.update(notifications).set({ isRead: true }).where(scope); } catch { /* ignore */ }
+    try { await db.update(notifications).set({ isRead: true }).where(and(eq(notifications.tenantId, tenantId), scope)); } catch { /* ignore */ }
     return reply.send(formatSuccess({ markedAllRead: true }));
   }
 
   async deleteNotification(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const tenantId = requireTenantId(request.user.tenantId);
     const scope = buildNotificationScope(request.user as any);
     const deleted = await db
       .delete(notifications)
-      .where(and(eq(notifications.id, request.params.id), scope))
+      .where(and(eq(notifications.tenantId, tenantId), eq(notifications.id, request.params.id), scope))
       .returning();
     if (deleted.length === 0) {
       return reply.status(404).send({ success: false, message: "Notification not found" });
@@ -195,8 +211,9 @@ export class NotificationsController {
   }
 
   async clearAll(request: FastifyRequest, reply: FastifyReply) {
+    const tenantId = requireTenantId(request.user.tenantId);
     const scope = buildNotificationScope(request.user as any);
-    try { await db.delete(notifications).where(scope); } catch { /* ignore */ }
+    try { await db.delete(notifications).where(and(eq(notifications.tenantId, tenantId), scope)); } catch { /* ignore */ }
     return reply.send(formatSuccess({ clearedAll: true }));
   }
 }

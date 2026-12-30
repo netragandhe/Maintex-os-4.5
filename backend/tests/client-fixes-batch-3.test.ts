@@ -9,36 +9,36 @@ import { qualityService } from "../src/modules/quality/quality.service.js";
 import { maintenanceService } from "../src/modules/maintenance/maintenance.service.js";
 import { ciService } from "../src/modules/ci/ci.service.js";
 import { adminService } from "../src/modules/admin/admin.service.js";
-import { buildSampleTraceabilityTree } from "../src/shared/engines/genealogyEngine.js";
 
-const TENANT_A = "00000000-0000-4000-8000-00000000c300";
-const TENANT_B = "00000000-0000-4000-8000-00000000c400";
-const TENANT_EMPTY = "00000000-0000-4000-8000-00000000c500";
-const PLANT_A = "00000000-0000-4000-8000-00000000c301";
-const PLANT_B = "00000000-0000-4000-8000-00000000c401";
-const PLANT_EMPTY = "00000000-0000-4000-8000-00000000c501";
-const USER_ADMIN_A = "00000000-0000-4000-8000-00000000c302";
-const USER_OP_A = "00000000-0000-4000-8000-00000000c303";
-const USER_MAINT_A = "00000000-0000-4000-8000-00000000c304";
-const USER_MAINT2_A = "00000000-0000-4000-8000-00000000c305";
-const USER_QA_A = "00000000-0000-4000-8000-00000000c306";
-const USER_CI_A = "00000000-0000-4000-8000-00000000c307";
-const ROLE_ADMIN = "00000000-0000-4000-8000-00000000c311";
-const ROLE_OP = "00000000-0000-4000-8000-00000000c312";
-const ROLE_MAINT = "00000000-0000-4000-8000-00000000c313";
-const ROLE_QA = "00000000-0000-4000-8000-00000000c314";
-const ROLE_CI = "00000000-0000-4000-8000-00000000c315";
-const LINE_A = "00000000-0000-4000-8000-00000000c321";
-const ASSET_A = "00000000-0000-4000-8000-00000000c322";
-const SKU_FG_A = "00000000-0000-4000-8000-00000000c331";
-const SKU_FG_B = "00000000-0000-4000-8000-00000000c431";
-const PO_A = "00000000-0000-4000-8000-00000000c341";
-const PO_B = "00000000-0000-4000-8000-00000000c441";
-const WH_A = "00000000-0000-4000-8000-00000000c351";
-const LOT_OK_A = "00000000-0000-4000-8000-00000000c352";
-const LOT_HELD_A = "00000000-0000-4000-8000-00000000c353";
-const LOT_EXP_A = "00000000-0000-4000-8000-00000000c354";
-const SPEC_A = "00000000-0000-4000-8000-00000000c361";
+// IDs 3bxx / 3cxx / 3dxx belong to this file only.
+const TENANT_A = "00000000-0000-4000-8000-000000003b00";
+const TENANT_B = "00000000-0000-4000-8000-000000003c00";
+const TENANT_EMPTY = "00000000-0000-4000-8000-000000003d00";
+const PLANT_A = "00000000-0000-4000-8000-000000003b01";
+const PLANT_B = "00000000-0000-4000-8000-000000003c01";
+const PLANT_EMPTY = "00000000-0000-4000-8000-000000003d01";
+const USER_ADMIN_A = "00000000-0000-4000-8000-000000003b02";
+const USER_OP_A = "00000000-0000-4000-8000-000000003b03";
+const USER_MAINT_A = "00000000-0000-4000-8000-000000003b04";
+const USER_MAINT2_A = "00000000-0000-4000-8000-000000003b05";
+const USER_QA_A = "00000000-0000-4000-8000-000000003b06";
+const USER_CI_A = "00000000-0000-4000-8000-000000003b07";
+const ROLE_ADMIN = "00000000-0000-4000-8000-000000003b11";
+const ROLE_OP = "00000000-0000-4000-8000-000000003b12";
+const ROLE_MAINT = "00000000-0000-4000-8000-000000003b13";
+const ROLE_QA = "00000000-0000-4000-8000-000000003b14";
+const ROLE_CI = "00000000-0000-4000-8000-000000003b15";
+const LINE_A = "00000000-0000-4000-8000-000000003b21";
+const ASSET_A = "00000000-0000-4000-8000-000000003b22";
+const SKU_FG_A = "00000000-0000-4000-8000-000000003b31";
+const SKU_FG_B = "00000000-0000-4000-8000-000000003c31";
+const PO_A = "00000000-0000-4000-8000-000000003b41";
+const PO_B = "00000000-0000-4000-8000-000000003c41";
+const WH_A = "00000000-0000-4000-8000-000000003b51";
+const LOT_OK_A = "00000000-0000-4000-8000-000000003b52";
+const LOT_HELD_A = "00000000-0000-4000-8000-000000003b53";
+const LOT_EXP_A = "00000000-0000-4000-8000-000000003b54";
+const SPEC_A = "00000000-0000-4000-8000-000000003b61";
 
 describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Audit Actor)", () => {
   let app: any;
@@ -46,12 +46,17 @@ describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Aud
   let maintTokenA: string;
 
   beforeAll(async () => {
+    const dbName = String((await pool.query(`SELECT current_database() AS db_name`)).rows[0]?.db_name || "");
+    if (!dbName.endsWith("_test")) {
+      throw new Error(`Refusing to run batch 3 write tests against non-test database "${dbName}"`);
+    }
+
     await pool.query(
       `INSERT INTO public.tenants (id, name, slug, plan, status)
        VALUES
-         ($1::uuid, 'Batch3 Tenant A', 'batch3-tenant-a', 'ENTERPRISE', 'ACTIVE'),
-         ($2::uuid, 'Batch3 Tenant B', 'batch3-tenant-b', 'ENTERPRISE', 'ACTIVE'),
-         ($3::uuid, 'Batch3 Tenant Empty', 'batch3-tenant-empty', 'ENTERPRISE', 'ACTIVE')
+         ($1::uuid, 'Batch3 Tenant A', 'b3-3b00-a', 'ENTERPRISE', 'ACTIVE'),
+         ($2::uuid, 'Batch3 Tenant B', 'b3-3c00-b', 'ENTERPRISE', 'ACTIVE'),
+         ($3::uuid, 'Batch3 Tenant Empty', 'b3-3d00-empty', 'ENTERPRISE', 'ACTIVE')
        ON CONFLICT (id) DO NOTHING`,
       [TENANT_A, TENANT_B, TENANT_EMPTY]
     );
@@ -85,13 +90,13 @@ describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Aud
     await pool.query(
       `INSERT INTO public.users (id, tenant_id, plant_id, email, password_hash, first_name, last_name, status, digital_signature_pin_hash)
        VALUES
-         ($1::uuid, $7::uuid, $8::uuid, 'b3-admin@a.local', $9, 'Alice', 'Admin', 'ACTIVE', $10),
-         ($2::uuid, $7::uuid, $8::uuid, 'b3-op@a.local', $9, 'Bob', 'Operator', 'ACTIVE', $10),
-         ($3::uuid, $7::uuid, $8::uuid, 'b3-maint@a.local', $9, 'Mike', 'Tech', 'ACTIVE', $10),
-         ($4::uuid, $7::uuid, $8::uuid, 'b3-maint2@a.local', $9, 'Sara', 'LeadTech', 'ACTIVE', $10),
-         ($5::uuid, $7::uuid, $8::uuid, 'b3-qa@a.local', $9, 'Quinn', 'Analyst', 'ACTIVE', $10),
-         ($6::uuid, $7::uuid, $8::uuid, 'b3-ci@a.local', $9, 'Carl', 'Engineer', 'ACTIVE', $10)
-       ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE', digital_signature_pin_hash = EXCLUDED.digital_signature_pin_hash`,
+         ($1::uuid, $7::uuid, $8::uuid, 'b3-3b00-admin@a.local', $9, 'Alice', 'Admin', 'ACTIVE', $10),
+         ($2::uuid, $7::uuid, $8::uuid, 'b3-3b00-op@a.local', $9, 'Bob', 'Operator', 'ACTIVE', $10),
+         ($3::uuid, $7::uuid, $8::uuid, 'b3-3b00-maint@a.local', $9, 'Mike', 'Tech', 'ACTIVE', $10),
+         ($4::uuid, $7::uuid, $8::uuid, 'b3-3b00-maint2@a.local', $9, 'Sara', 'LeadTech', 'ACTIVE', $10),
+         ($5::uuid, $7::uuid, $8::uuid, 'b3-3b00-qa@a.local', $9, 'Quinn', 'Analyst', 'ACTIVE', $10),
+         ($6::uuid, $7::uuid, $8::uuid, 'b3-3b00-ci@a.local', $9, 'Carl', 'Engineer', 'ACTIVE', $10)
+       ON CONFLICT (id) DO UPDATE SET status = 'ACTIVE', email = EXCLUDED.email, digital_signature_pin_hash = EXCLUDED.digital_signature_pin_hash`,
       [USER_ADMIN_A, USER_OP_A, USER_MAINT_A, USER_MAINT2_A, USER_QA_A, USER_CI_A, TENANT_A, PLANT_A, passHash, pinHash]
     );
 
@@ -165,45 +170,59 @@ describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Aud
     );
 
     app = await buildApp();
-    opTokenA = app.jwt.sign({ userId: USER_OP_A, tenantId: TENANT_A, plantId: PLANT_A, role: "operator", email: "b3-op@a.local" });
-    maintTokenA = app.jwt.sign({ userId: USER_MAINT_A, tenantId: TENANT_A, plantId: PLANT_A, role: "maintenance", email: "b3-maint@a.local" });
+    opTokenA = app.jwt.sign({ userId: USER_OP_A, tenantId: TENANT_A, plantId: PLANT_A, role: "operator", email: "b3-3b00-op@a.local" });
+    maintTokenA = app.jwt.sign({ userId: USER_MAINT_A, tenantId: TENANT_A, plantId: PLANT_A, role: "maintenance", email: "b3-3b00-maint@a.local" });
   });
 
   afterAll(async () => {
     const tids = `'${TENANT_A}'::uuid, '${TENANT_B}'::uuid, '${TENANT_EMPTY}'::uuid`;
-    await pool.query(`DELETE FROM public.ci_rca_evidence WHERE rca_id IN (SELECT id FROM public.ci_rca_investigations WHERE tenant_id IN (${tids}))`).catch(() => {});
-    await pool.query(`DELETE FROM public.ci_capa_actions WHERE rca_id IN (SELECT id FROM public.ci_rca_investigations WHERE tenant_id IN (${tids}))`).catch(() => {});
-    await pool.query(`DELETE FROM public.ci_rca_investigations WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.ci_losses WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.ci_projects WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.spare_consumption WHERE work_order_id IN (SELECT id FROM public.work_orders WHERE tenant_id IN (${tids}))`).catch(() => {});
-    await pool.query(`DELETE FROM public.spare_parts WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.calibrations WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.pm_schedules WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.notifications WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.digital_signatures WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.qa_audit_trail WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.deviations WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.quality_holds WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.ccp_checks WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.quality_specs WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.pm_exceptions WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.work_orders WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.downtime_logs WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.batches WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.production_orders WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.inventory_lots WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.warehouses WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.skus WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.assets WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.production_lines WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.audit_logs WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.user_roles WHERE "userId" IN ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid)`, [USER_ADMIN_A, USER_OP_A, USER_MAINT_A, USER_MAINT2_A, USER_QA_A, USER_CI_A]).catch(() => {});
-    await pool.query(`DELETE FROM public.users WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.roles WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.plants WHERE tenant_id IN (${tids})`).catch(() => {});
-    await pool.query(`DELETE FROM public.tenants WHERE id IN (${tids})`).catch(() => {});
+    const errors: string[] = [];
+    const cleanup = async (statement: string) => {
+      try {
+        await pool.query(statement);
+      } catch (err) {
+        errors.push(`${(err as Error).message} -> ${statement}`);
+      }
+    };
+
+    await cleanup(`DELETE FROM public.ci_rca_evidence WHERE rca_id IN (SELECT id FROM public.ci_rca_investigations WHERE tenant_id IN (${tids}))`);
+    await cleanup(`DELETE FROM public.ci_capa_actions WHERE rca_id IN (SELECT id FROM public.ci_rca_investigations WHERE tenant_id IN (${tids}))`);
+    await cleanup(`DELETE FROM public.ci_rca_investigations WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.ci_losses WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.ci_projects WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.spare_consumption WHERE work_order_id IN (SELECT id FROM public.work_orders WHERE tenant_id IN (${tids}))`);
+    await cleanup(`DELETE FROM public.spare_parts WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.calibrations WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.pm_schedules WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.notifications WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.qa_notifications WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.digital_signatures WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.qa_audit_trail WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.deviations WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.quality_holds WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.ccp_checks WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.quality_specs WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.pm_exceptions WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.work_orders WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.downtime_logs WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.batches WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.production_orders WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.inventory_lots WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.warehouses WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.skus WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.assets WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.production_lines WHERE tenant_id IN (${tids})`);
+    await cleanup(`DELETE FROM public.user_roles WHERE "userId" IN (SELECT id FROM public.users WHERE tenant_id IN (${tids}))`);
+    await cleanup(`DELETE FROM public.roles WHERE tenant_id IN (${tids})`);
+    // audit_logs is append-only (trg_audit_logs_immutable), so its rows stay, and so do the tenants, plants
+    // and users they point to. The next run reuses those rows: their IDs belong to this file only.
+    await cleanup(`DELETE FROM public.users WHERE tenant_id IN (${tids}) AND tenant_id NOT IN (SELECT tenant_id FROM public.audit_logs WHERE tenant_id IS NOT NULL)`);
+    await cleanup(`DELETE FROM public.plants WHERE tenant_id IN (${tids}) AND tenant_id NOT IN (SELECT tenant_id FROM public.audit_logs WHERE tenant_id IS NOT NULL)`);
+    await cleanup(`DELETE FROM public.tenants WHERE id IN (${tids}) AND id NOT IN (SELECT tenant_id FROM public.audit_logs WHERE tenant_id IS NOT NULL)`);
     if (app) await app.close();
+    if (errors.length > 0) {
+      throw new Error(`Batch 3 cleanup failed:\n${errors.join("\n")}`);
+    }
   });
 
   it("F08: Planner dashboard reports mrpEvaluation.evaluated=false with reason when MRP has not evaluated", async () => {
@@ -213,8 +232,10 @@ describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Aud
     expect(summary.mrpEvaluation.reason).toBe("NO_DEMAND");
   });
 
-  it("F09: Traceability rejects orphan/foreign batches, searches created batch by number, and disables sample tree", async () => {
-    expect(() => buildSampleTraceabilityTree("ANY-LOT")).toThrow(/disabled/i);
+  it("F09: Traceability rejects orphan/foreign batches, searches created batch by number, and never returns sample data", async () => {
+    const unknown: any = await warehouseService.getTraceability(TENANT_A, "NO-SUCH-LOT-B3");
+    expect(unknown.notFound).toBe(true);
+    expect(unknown.activeLot).toBeNull();
 
     await expect(
       warehouseService.createTraceabilityBatch(TENANT_A, { batchNumber: "ORPHAN-01", targetVolume: 10 })
@@ -468,7 +489,7 @@ describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Aud
     const logs = await adminService.getAuditLogs(TENANT_A);
     const known = logs.find((l: any) => l.action === "UPDATED" && l.entityId === "B3-FG-01");
     expect(known.user).toBe("Alice Admin");
-    expect(known.userEmail).toBe("b3-admin@a.local");
+    expect(known.userEmail).toBe("b3-3b00-admin@a.local");
     expect(known.userRole).toBe("Company Admin");
 
     const unknown = logs.find((l: any) => l.action === "DELETED" && l.entityId === "B3-FG-01");
