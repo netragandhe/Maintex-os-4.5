@@ -1,19 +1,48 @@
 import { FastifyInstance } from "fastify";
 import { ciController } from "./ci.controller.js";
 import { authenticate } from "../../middleware/authenticate.js";
-import { requireModule } from "../../middleware/requireModule.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
+import { requireModule } from "../../middleware/requireModule.js";
+
+const ciReadGuard = authorizeRoles([
+  "ci_engineer", "quality", "qa_manager", "qa_lead", "maintenance", "maintenance_supervisor",
+  "supervisor", "line_lead", "plant_manager", "executive", "planner",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
+const ciStandardsReadGuard = authorizeRoles([
+  "ci_engineer", "quality", "qa_manager", "qa_lead", "maintenance", "maintenance_supervisor",
+  "supervisor", "line_lead", "operator", "warehouse", "plant_manager", "executive", "planner",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
+const ciWriteGuard = authorizeRoles([
+  "ci_engineer", "quality", "qa_manager", "qa_lead", "maintenance", "maintenance_supervisor",
+  "supervisor", "plant_manager",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
+const ciApproveAndDeleteGuard = authorizeRoles([
+  "ci_engineer", "quality", "qa_manager", "qa_lead", "plant_manager", "executive",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
 
 export async function ciRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("improve"));
-  const ciReadGuard = authorizeRoles([
-    "ci_engineer", "plant_manager", "executive", "quality", "maintenance", "supervisor", "line_lead", "planner", "warehouse",
-    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
-  ]);
-  const ciWriteGuard = authorizeRoles(["ci_engineer", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"]);
   fastify.addHook("preHandler", async (request, reply) => {
-    if (request.method === "GET") return ciReadGuard(request, reply);
+    const url = (request.routeOptions?.url || request.url || "").split("?")[0];
+    if (request.method === "GET") {
+      if (url.endsWith("/standards") || url.endsWith("/solutions")) {
+        return ciStandardsReadGuard(request, reply);
+      }
+      return ciReadGuard(request, reply);
+    }
+    if (
+      request.method === "DELETE" ||
+      url.endsWith("/verify-lock") ||
+      url.endsWith("/unlock") ||
+      url.endsWith("/verify")
+    ) {
+      return ciApproveAndDeleteGuard(request, reply);
+    }
     return ciWriteGuard(request, reply);
   });
 

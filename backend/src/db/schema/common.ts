@@ -39,10 +39,16 @@ export const documents = pgTable("documents", {
   title: varchar("title", { length: 255 }).notNull(),
   category: varchar("category", { length: 100 }).default("SOP").notNull(),
   version: varchar("version", { length: 50 }).default("v1.0").notNull(),
+  revisionNumber: integer("revision_number").default(1).notNull(),
   fileUrl: text("file_url"),
-  status: varchar("status", { length: 50 }).default("APPROVED").notNull(),
+  status: varchar("status", { length: 50 }).default("DRAFT").notNull(),
   authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
   approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+  supersededBy: uuid("superseded_by"),
+  publishedBy: uuid("published_by").references(() => users.id, { onDelete: "set null" }),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  changeReason: text("change_reason"),
+  contentSnapshot: text("content_snapshot"),
   effectiveDate: timestamp("effective_date").defaultNow().notNull(),
 });
 

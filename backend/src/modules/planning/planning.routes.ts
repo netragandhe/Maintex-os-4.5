@@ -9,6 +9,10 @@ const planningRoles = authorizeRoles([
   "planner", "plant_manager", "supervisor", "line_lead",
   "admin", "company_admin", "system_admin", "super_admin", "master_admin",
 ]);
+const planningDeleteAndApproveRoles = authorizeRoles([
+  "planner", "plant_manager",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
 const planningReadRoles = authorizeRoles([
   "planner", "plant_manager", "supervisor", "line_lead", "operator",
   "warehouse", "maintenance", "quality", "ci_engineer", "executive",
@@ -38,6 +42,13 @@ export async function planningRoutes(fastify: FastifyInstance) {
     if (request.method === "GET") {
       if (PLANNING_COMMERCIAL_PATH.test(url)) return planningCommercialReadRoles(request, reply);
       return planningReadRoles(request, reply);
+    }
+    if (
+      request.method === "DELETE" ||
+      url.endsWith("/approve") ||
+      url.endsWith("/aps/publish")
+    ) {
+      return planningDeleteAndApproveRoles(request, reply);
     }
     return planningRoles(request, reply);
   });

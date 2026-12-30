@@ -259,6 +259,7 @@ export const changeoverRules = pgTable("changeover_rules", {
 
 export const operations = pgTable("operations", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   operationCode: varchar("operation_code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   sequence: integer("sequence").default(10),
@@ -272,6 +273,7 @@ export const operations = pgTable("operations", {
 
 export const lineTargets = pgTable("line_targets", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   targetId: varchar("target_id", { length: 50 }),
   plantId: varchar("plant_id", { length: 50 }).default("PLT-01"),
   lineId: varchar("line_id", { length: 50 }).notNull(),
@@ -290,6 +292,7 @@ export const lineTargets = pgTable("line_targets", {
 });
 export const packaging = pgTable("packaging", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   packCode: varchar("pack_code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }),
   skuId: varchar("sku_id", { length: 100 }),
@@ -310,6 +313,7 @@ export const packaging = pgTable("packaging", {
 
 export const sanitationClasses = pgTable("sanitation_classes", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   classId: varchar("class_id", { length: 50 }),
   sanitationId: varchar("sanitation_id", { length: 50 }),
   code: varchar("code", { length: 50 }),
@@ -332,6 +336,7 @@ export const sanitationClasses = pgTable("sanitation_classes", {
 
 export const allergenRules = pgTable("allergen_rules", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   ruleCode: varchar("rule_code", { length: 50 }),
   allergenType: varchar("allergen_type", { length: 100 }),
   cleaningProtocol: varchar("cleaning_protocol", { length: 255 }),
@@ -343,8 +348,8 @@ export const allergenRules = pgTable("allergen_rules", {
 
 export const uoms = pgTable("uoms", {
   // NULL = shared system unit (read-only for companies).
-  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   code: varchar("code", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   category: varchar("category", { length: 100 }).default("Packaging"),
@@ -375,6 +380,7 @@ export const labourAllocations = pgTable("labour_allocations", {
 
 export const labourStandards = pgTable("labour_standards", {
   id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
   standardId: varchar("standard_id", { length: 50 }),
   lineId: varchar("line_id", { length: 50 }),
   lineName: varchar("line_name", { length: 255 }),
@@ -389,7 +395,7 @@ export const labourStandards = pgTable("labour_standards", {
 export const employeeSkills = pgTable("employee_skills", {
   id: uuid("id").defaultRandom().primaryKey(),
   tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),
-  employeeId: varchar("employee_id", { length: 50 }).notNull().unique(),
+  employeeId: varchar("employee_id", { length: 50 }).notNull(),
   name: varchar("name", { length: 255 }).notNull(),
   email: varchar("email", { length: 255 }),
   department: varchar("department", { length: 150 }).default("Production Operations").notNull(),

@@ -13,6 +13,14 @@ export interface OEEOutput {
   overallOEEPercent: number;
 }
 
+export interface SafeOEEOutput {
+  availabilityPercent: number | null;
+  performancePercent: number | null;
+  qualityPercent: number | null;
+  overallOEEPercent: number | null;
+  hasSufficientData: boolean;
+}
+
 export function calculateOEE(input: OEEInput): OEEOutput {
   const { plannedProductionMinutes, downtimeMinutes, idealCycleTimeSeconds, totalUnitsProduced, goodUnitsProduced } = input;
 
@@ -32,5 +40,37 @@ export function calculateOEE(input: OEEInput): OEEOutput {
     performancePercent: Number((performance * 100).toFixed(1)),
     qualityPercent: Number((quality * 100).toFixed(1)),
     overallOEEPercent: Number((overallOEE * 100).toFixed(1)),
+  };
+}
+
+/**
+ * R41: Safe OEE calculation distinguishing missing inputs (null) from measured 0%.
+ */
+export function calculateSafeOEE(input: Partial<OEEInput>): SafeOEEOutput {
+  const planned = Number(input.plannedProductionMinutes ?? 0);
+  const down = Math.max(0, Number(input.downtimeMinutes ?? 0));
+  const idealSec = Number(input.idealCycleTimeSeconds ?? 0);
+  const total = Number(input.totalUnitsProduced ?? 0);
+  const good = Math.max(0, Number(input.goodUnitsProduced ?? 0));
+
+  const availability = planned > 0 ? Math.max(0, Math.min(1, (planned - Math.min(down, planned)) / planned)) : null;
+  const operatingSeconds = Math.max(0, planned - down) * 60;
+  const performance =
+    availability !== null && operatingSeconds > 0 && idealSec > 0 && total >= 0
+      ? Math.min(1, (total * idealSec) / operatingSeconds)
+      : null;
+  const quality = total > 0 ? Math.min(1, good / total) : null;
+
+  const overall =
+    availability !== null && performance !== null && quality !== null
+      ? availability * performance * quality
+      : null;
+
+  return {
+    availabilityPercent: availability === null ? null : Number((availability * 100).toFixed(1)),
+    performancePercent: performance === null ? null : Number((performance * 100).toFixed(1)),
+    qualityPercent: quality === null ? null : Number((quality * 100).toFixed(1)),
+    overallOEEPercent: overall === null ? null : Number((overall * 100).toFixed(1)),
+    hasSufficientData: overall !== null,
   };
 }

@@ -1,5 +1,8 @@
 import { FastifyInstance } from "fastify";
 import { qualityController } from "./quality.controller.js";
+import { qualityService } from "./quality.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
+import { requireTenantId } from "../../shared/utils/tenantContext.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { requireModule } from "../../middleware/requireModule.js";
@@ -10,17 +13,39 @@ export async function qualityRoutes(fastify: FastifyInstance) {
   fastify.addHook("preHandler", authenticate);
   fastify.addHook("preHandler", requireModule("verify"));
   const qualityWriteRoles = authorizeRoles([
-    "quality", "supervisor", "line_lead", "operator", "plant_manager",
+    "quality", "qa_manager", "qa_lead", "supervisor", "line_lead", "operator", "plant_manager",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ]);
   const qualityReadRoles = authorizeRoles([
-    "quality", "supervisor", "line_lead", "operator", "plant_manager",
+    "quality", "qa_manager", "qa_lead", "supervisor", "line_lead", "operator", "plant_manager",
     "planner", "warehouse", "maintenance", "ci_engineer", "executive",
     "admin", "company_admin", "system_admin", "super_admin", "master_admin",
   ]);
+  const qualityDeleteRoles = authorizeRoles([
+    "quality", "qa_manager", "qa_lead", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const qualityExportRoles = authorizeRoles([
+    "quality", "qa_manager", "qa_lead", "supervisor", "plant_manager", "executive",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
+  const sanitationAuthRoles = authorizeRoles([
+    "quality", "qa_manager", "qa_lead", "supervisor", "plant_manager",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ]);
   fastify.addHook("preHandler", async (request, reply) => {
+    const url = (request.routeOptions?.url || request.url || "").split("?")[0];
     if (request.method === "GET") {
       return qualityReadRoles(request, reply);
+    }
+    if (request.method === "DELETE") {
+      return qualityDeleteRoles(request, reply);
+    }
+    if (url.endsWith("/export") || url.endsWith("/reports/generate")) {
+      return qualityExportRoles(request, reply);
+    }
+    if (/\/sanitation\/(preop|readiness|verification|cleaning)/.test(url)) {
+      return sanitationAuthRoles(request, reply);
     }
     return qualityWriteRoles(request, reply);
   });
@@ -56,6 +81,10 @@ export async function qualityRoutes(fastify: FastifyInstance) {
   fastify.get("/release/queue", { schema: { tags: ["Quality & QMS"], summary: "List Batches Pending QA Release" } }, qualityController.getQaReleaseQueue.bind(qualityController));
   fastify.get("/release/metrics", { schema: { tags: ["Quality & QMS"], summary: "Get QA Release Queue KPI Metrics from DB" } }, qualityController.getQaReleaseMetrics.bind(qualityController));
   fastify.get("/release/review/:batchId", { schema: { tags: ["Quality & QMS"], summary: "Get Batch Quality Release Review Dossier" } }, qualityController.getBatchReleaseDossier.bind(qualityController));
+  fastify.get("/release/approvals/:batchId", { schema: { tags: ["Quality & QMS"], summary: "Get Dual-Signature QA Release Approval History (R31)" } }, async (req: any, reply) => {
+    const data = await qualityService.getBatchReleaseApprovals(requireTenantId(req.user?.tenantId), req.params.batchId);
+    return reply.send(formatSuccess(data));
+  });
   fastify.get("/queue", { schema: { tags: ["Quality & QMS"], summary: "List Batches Pending QA Release" } }, qualityController.getQaReleaseQueue.bind(qualityController));
   fastify.post("/release/authorize", { preHandler: [requirePolicyAction("BATCH_QA_RELEASE")], schema: { tags: ["Quality & QMS"], summary: "21 CFR Part 11 QA Digital Batch Release Authorization" } }, qualityController.authorizeBatchRelease.bind(qualityController));
   fastify.post("/release/export", { schema: { tags: ["Quality & QMS"], summary: "Export QA Release Queue Report" } }, qualityController.exportReleaseQueue.bind(qualityController));

@@ -1,8 +1,18 @@
 import { FastifyInstance } from "fastify";
 import { iotController } from "./iot.controller.js";
 import { authenticate } from "../../middleware/authenticate.js";
+import { authorizeRoles } from "../../middleware/authorize.js";
 import { authenticateGateway } from "../../middleware/authenticateGateway.js";
 import { isOriginAllowed } from "../../plugins/cors.js";
+
+const iotGatewayReadGuard = authorizeRoles([
+  "maintenance", "maintenance_supervisor", "plant_manager", "ci_engineer", "executive",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
+const iotSimulatorGuard = authorizeRoles([
+  "maintenance", "maintenance_supervisor", "plant_manager",
+  "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+]);
 
 export async function iotRoutes(fastify: FastifyInstance) {
   // 1. High-frequency Edge Telemetry Ingestion (Per-Gateway API Key required)
@@ -94,6 +104,7 @@ export async function iotRoutes(fastify: FastifyInstance) {
     authReadScope.get(
       "/gateways",
       {
+        preHandler: [iotGatewayReadGuard],
         schema: {
           tags: ["Industrial IoT & Telemetry"],
           summary: "List Configured Industrial Edge Gateways and Brokers",
@@ -103,9 +114,10 @@ export async function iotRoutes(fastify: FastifyInstance) {
     );
   });
 
-  // 6. Simulator Control Endpoints (Authenticated)
+  // 6. Simulator Control Endpoints (Authenticated + Role-Scoped)
   fastify.register(async (authScope) => {
     authScope.addHook("preHandler", authenticate);
+    authScope.addHook("preHandler", iotSimulatorGuard);
 
     authScope.post(
       "/simulator/start",

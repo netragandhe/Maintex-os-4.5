@@ -250,7 +250,13 @@ export class ProductionController {
 
   async executePackagingWorkflow(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const tenantId = requireTenantId((request as any).user?.tenantId);
-    const data = await productionService.executePackagingWorkflow(tenantId, request.params.id);
+    const data = await productionService.executePackagingWorkflow(
+      tenantId,
+      request.params.id,
+      request.body,
+      (request as any).user?.userId,
+      (request as any).user?.plantId
+    );
     return reply.send(formatSuccess(data, data.message));
   }
 
