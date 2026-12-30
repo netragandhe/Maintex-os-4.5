@@ -638,7 +638,7 @@ export class CIService {
 
   async updateInvestigation(id: string, data: Partial<RCAInvestigationEntity>, userContext?: UserContext): Promise<RCAInvestigationEntity> {
     await assertCiOwned("rca", id, userContext?.tenantId);
-    const current = await this.getInvestigation(id);
+    const current = await this.getInvestigation(id, userContext?.tenantId);
     if (!current) throw new Error(`RCA Investigation ${id} not found`);
 
     const updated = {
@@ -692,14 +692,27 @@ export class CIService {
 
   async advanceInvestigationPhase(id: string, nextPhase: string, userContext?: UserContext): Promise<RCAInvestigationEntity> {
     await assertCiOwned("rca", id, userContext?.tenantId);
+    const tenantId = userContext?.tenantId ? requireTenantId(userContext.tenantId) : null;
     let newStatus: string | undefined;
     if (nextPhase === "Occurrence Cause" || nextPhase === "Escape Cause") {
       newStatus = "Root Cause Validated";
     } else if (nextPhase === "Closed") {
+      const evRes = await pool.query(
+        `SELECT 1 FROM ci_rca_evidence WHERE rca_id = $1 LIMIT 1`,
+        [id]
+      );
+      if (evRes.rows.length === 0) {
+        throw new ValidationError("Cannot close RCA investigation without supporting evidence.");
+      }
+      const capaRes = await pool.query(
+        `SELECT status, effectiveness_result FROM ci_capa_actions WHERE rca_id = $1`,
+        [id]
+      );
+      if (capaRes.rows.length === 0 || !capaRes.rows.some((c: any) => c.effectiveness_result === "Effective")) {
+        throw new ValidationError("Cannot close RCA investigation without an effectiveness check (Effective CAPA).");
+      }
       newStatus = "Closed";
     }
-
-    const tenantId = userContext?.tenantId ? requireTenantId(userContext.tenantId) : null;
     const res = newStatus
       ? await pool.query(
           `UPDATE ci_rca_investigations SET current_phase = $1, status = $2, updated_at = NOW() WHERE id = $3 AND tenant_id = $4::uuid RETURNING *`,

@@ -381,7 +381,10 @@ export class DashboardsController {
 
   // ─── Operator Dashboard & HMI Console ──────────────────────────────────────
   async getOperatorDashboard(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.getOperatorDashboard(request.user.tenantId);
+    const data = await dashboardsService.getOperatorDashboard(
+      request.user.tenantId,
+      (request.query as any)?.plantId || (request.user as any)?.plantId
+    );
     return reply.send(formatSuccess(data));
   }
 

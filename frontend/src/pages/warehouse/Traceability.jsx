@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
+import { useRole } from "../../context/RoleContext";
 import { 
   Search, 
   Layers, 
@@ -144,6 +145,9 @@ export function Traceability() {
 
   const [availableLots, setAvailableLots] = useState([]);
 
+  const { currentRole } = useRole() || {};
+  const userPlantId = currentRole?.user?.plantId || currentRole?.user?.plant_id || "";
+
   // Load tenant production orders, available lots & initial traceability cleanly without race conditions
   useEffect(() => {
     let isCancelled = false;
@@ -162,7 +166,14 @@ export function Traceability() {
         if (ordersRes.status === "fulfilled") {
           const rawOrders = ordersRes.value?.data?.data || ordersRes.value?.data || ordersRes.value || [];
           if (!isCancelled) {
-            setProductionOrders(Array.isArray(rawOrders) ? rawOrders : []);
+            const eligible = (Array.isArray(rawOrders) ? rawOrders : []).filter((po) => {
+              const st = String(po.status || "").toUpperCase();
+              if (st === "CANCELLED" || st === "CLOSED") return false;
+              const poPlant = po.plantId || po.plant_id || "";
+              if (userPlantId && poPlant && String(poPlant) !== String(userPlantId)) return false;
+              return true;
+            });
+            setProductionOrders(eligible);
           }
         }
         const params = new URLSearchParams(location.search);
@@ -701,6 +712,10 @@ export function Traceability() {
           >
             <Plus size={14} /> + Create Batch
           </button>
+        </div>
+
+        <div style={{ padding: "10px 24px", backgroundColor: "#FAF8F5", borderBottom: "1px solid #E8DDCF", fontSize: "12px", color: "#57483B" }}>
+          <strong>When a batch enters traceability:</strong> A batch enters traceability as soon as it is created from a Production Order (or registered here linked to an order). Raw material lots link backward via consumption/genealogy, and finished goods/shipments link forward upon packaging and dispatch.
         </div>
 
         {batchesList.length === 0 ? (
@@ -1359,6 +1374,11 @@ export function Traceability() {
                   </option>
                 ))}
               </select>
+              {productionOrders.length === 0 && (
+                <div style={{ marginTop: "6px", padding: "8px 10px", borderRadius: "6px", backgroundColor: "#FEF3C7", color: "#92400E", fontSize: "12px" }}>
+                  No eligible production orders found for your plant. Create and release a Production Order in <strong>Production &gt; Production Orders</strong> before registering a traceability batch.
+                </div>
+              )}
             </div>
 
             <div>
@@ -1607,6 +1627,11 @@ export function Traceability() {
                   </option>
                 ))}
               </select>
+              {productionOrders.length === 0 && (
+                <div style={{ marginTop: "6px", padding: "8px 10px", borderRadius: "6px", backgroundColor: "#FEF3C7", color: "#92400E", fontSize: "12px" }}>
+                  No eligible production orders found for your plant. Create and release a Production Order in <strong>Production &gt; Production Orders</strong> before registering a traceability batch.
+                </div>
+              )}
             </div>
 
             <div>

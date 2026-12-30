@@ -199,6 +199,12 @@ export function ReleaseQueue() {
         >
           <h3 style={{ fontSize: "15px", fontWeight: 700, color: "#2B1D11", margin: 0 }}>
             Batches Ready for QA Disposition ({filteredQueue.length})
+            {searchQuery.trim() && (
+              <span style={{ marginLeft: "10px", fontSize: "11.5px", fontWeight: 600, padding: "2px 8px", borderRadius: "999px", backgroundColor: "#FEF3C7", color: "#92400E" }}>
+                Filter: &ldquo;{searchQuery.trim()}&rdquo;{" "}
+                <button type="button" onClick={() => setSearchQuery("")} style={{ border: "none", background: "none", color: "#92400E", fontWeight: 800, cursor: "pointer", padding: 0, marginLeft: "4px" }}>×</button>
+              </span>
+            )}
           </h3>
 
           <div

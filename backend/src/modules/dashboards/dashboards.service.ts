@@ -460,8 +460,8 @@ export class DashboardsService {
          LEFT JOIN public.skus s ON s.id = po.sku_id
          LEFT JOIN public.production_lines pl ON pl.id = po.line_id
         WHERE po.tenant_id = $1 AND ($2::text IS NULL OR po.plant_id::text = $2::text)
-          AND UPPER(po.status) NOT IN ('COMPLETED', 'CANCELLED', 'CLOSED')
-        ORDER BY CASE WHEN UPPER(po.status) IN ('RUNNING', 'IN_PROGRESS') THEN 0 ELSE 1 END, po.updated_at DESC NULLS LAST
+          AND UPPER(po.status) IN ('RUNNING', 'IN_PROGRESS')
+        ORDER BY po.updated_at DESC NULLS LAST
         LIMIT 1`,
       [tid, scope]
     ))[0] || null;
@@ -2137,11 +2137,13 @@ export class DashboardsService {
       );
       const hourlyLedger = hbRes.rows.map((r: any) => ({ ...r, delta: Number(r.delta) > 0 ? `+${r.delta}` : `${r.delta}` }));
       const sum = (rows: any[], k: string) => rows.reduce((s: number, r: any) => s + Number(r[k] || 0), 0);
-      const totalTarget = sum(hbRes.rows, "target");
-      const totalActual = sum(hbRes.rows, "actual");
-      const netVariance = totalActual - totalTarget;
       const processingLogs = hbRes.rows.filter((r: any) => (r.stage || "").toUpperCase() === "PROCESSING");
       const packagingLogs = hbRes.rows.filter((r: any) => (r.stage || "").toUpperCase() !== "PROCESSING");
+      // Finished goods total must not double-count processing (WIP) + packaging (FG).
+      const finishedOutputLogs = packagingLogs.length > 0 ? packagingLogs : processingLogs;
+      const totalTarget = sum(finishedOutputLogs, "target");
+      const totalActual = sum(finishedOutputLogs, "actual");
+      const netVariance = totalActual - totalTarget;
       const stageSummary = (rows: any[]) => {
         const target = sum(rows, "target"), actual = sum(rows, "actual");
         return {
@@ -2301,8 +2303,8 @@ export class DashboardsService {
              SELECT order_number, status, produced_quantity, target_quantity
                FROM production_orders
               WHERE line_id = pl.id AND tenant_id = $1
-                AND UPPER(status) NOT IN ('COMPLETED', 'CANCELLED', 'CLOSED', 'RELEASED_TO_WAREHOUSE')
-              ORDER BY CASE WHEN UPPER(status) IN ('RUNNING','IN_PROGRESS') THEN 1 ELSE 2 END, updated_at DESC
+                AND UPPER(status) IN ('RUNNING', 'IN_PROGRESS')
+              ORDER BY updated_at DESC
               LIMIT 1
            ) po ON true
           WHERE pl.tenant_id = $1 AND ($2::text IS NULL OR pl.plant_id::text = $2::text)
@@ -3384,11 +3386,12 @@ export class DashboardsService {
   }
 
   // ─── Operator Dashboard & HMI Console ──────────────────────────────────────
-  async getOperatorDashboard(tenantId: string) {
+  async getOperatorDashboard(tenantId: string, plantId?: string | null) {
     const validTenant = requireTenantId(tenantId);
+    const scope = await dashboardPlantScope(validTenant, plantId);
 
     try {
-      // 1. Query active/running production order from public.production_orders joined with public.skus and public.production_lines
+      // 1. Query running production order from public.production_orders (tenant & plant scoped, running status only)
       const poRes = await db.execute(sql`
         SELECT po.id, po.order_number, po.target_quantity, po.produced_quantity, po.scrap_quantity, po.status, po.notes,
                po.line_id, po.uom as po_uom, s.sku_code as product_code, s.name as product_name, s.uom as sku_uom,
@@ -3397,13 +3400,9 @@ export class DashboardsService {
         LEFT JOIN skus s ON po.sku_id = s.id
         LEFT JOIN production_lines pl ON po.line_id = pl.id
         WHERE po.tenant_id = ${validTenant}
-          AND UPPER(po.status) NOT IN ('COMPLETED', 'CANCELLED')
-        ORDER BY CASE
-          WHEN UPPER(po.status) = 'RUNNING' THEN 1
-          WHEN UPPER(po.status) LIKE 'PAUSE%' THEN 2
-          WHEN UPPER(po.status) IN ('RELEASED', 'RELEASED_TO_WAREHOUSE', 'SCHEDULED', 'PLANNED', 'PENDING') THEN 3
-          ELSE 4
-        END, po.updated_at DESC
+          AND (${scope}::text IS NULL OR po.plant_id::text = ${scope}::text)
+          AND UPPER(po.status) IN ('RUNNING', 'IN_PROGRESS')
+        ORDER BY po.updated_at DESC NULLS LAST
         LIMIT 1
       `);
 
@@ -5062,7 +5061,7 @@ export class DashboardsService {
     };
   }
 
-  async parseBarcode(tenantId: string, payload: { code: string; type?: string }) {
+  async parseBarcode(tenantId: string, payload: { code: string; type?: string; demo?: boolean }) {
     const validTenant = requireTenantId(tenantId);
     const code = String(payload.code || "").trim();
     if (!code) {
@@ -5072,7 +5071,7 @@ export class DashboardsService {
     try {
       // 1. Search in public.inventory_lots
       const lotRes = await db.execute(sql`
-        SELECT l.id, l.lot_number, l.lot_type, l.supplier_name, l.status, l.current_quantity, l.uom, s.sku_code, s.name as sku_name
+        SELECT l.id, l.lot_number, l.lot_type, l.supplier_name, l.status, l.current_quantity, l.uom, l.expiry_date, s.sku_code, s.name as sku_name
         FROM public.inventory_lots l
         LEFT JOIN public.skus s ON l.sku_id = s.id
         WHERE l.tenant_id = ${validTenant} AND (l.lot_number ILIKE ${code} OR l.id::text = ${code})
@@ -5082,28 +5081,32 @@ export class DashboardsService {
 
       if (lotRows.length > 0) {
         const row = lotRows[0];
+        const statusUpper = String(row.status || "").toUpperCase();
+        const isHeld = ["HOLD", "ON_HOLD", "ACTIVE_HOLD", "QUARANTINE", "QUARANTINED", "BLOCKED", "REJECTED", "DESTROYED"].includes(statusUpper);
+        const expiryDateStr = row.expiry_date ? new Date(row.expiry_date).toISOString().slice(0, 10) : null;
+        const isExpired = Boolean(row.expiry_date && new Date(row.expiry_date).getTime() < Date.now());
+        const usable = !isHeld && !isExpired;
+        const scanOutcome = isHeld ? "HELD" : isExpired ? "EXPIRED" : "VALID";
+        const statusMessage = isHeld
+          ? `Lot ${row.lot_number} is on QA hold (${row.status}) and cannot be used.`
+          : isExpired
+            ? `Lot ${row.lot_number} expired on ${expiryDateStr} and cannot be used.`
+            : `Lot ${row.lot_number} is valid and QA cleared.`;
         const isPallet = row.lot_type === "FINISHED_GOOD" || code.startsWith("PAL");
-        if (isPallet) {
-          return {
-            type: "Finished Goods Pallet",
-            id: row.lot_number,
-            item: `${row.sku_code || 'SKU'} — ${row.sku_name || 'Finished Good'}`,
-            producedDate: new Date().toISOString().replace('T', ' ').slice(0, 16),
-            quantity: `${row.current_quantity || 1200} ${row.uom || 'Cases'}`,
-            qaStatus: row.status || "RELEASED",
-            storageBin: "BIN-Z2-R14"
-          };
-        } else {
-          return {
-            type: "Raw Material Lot",
-            id: row.lot_number,
-            item: `${row.sku_code || 'RM'} — ${row.sku_name || 'Ingredient Lot'}`,
-            supplier: row.supplier_name || "Canadian Prime Meats Ltd.",
-            expiryDate: "2026-12-15",
-            qaStatus: row.status || "RELEASED",
-            allergenFree: "Yes"
-          };
-        }
+        return {
+          found: true,
+          demo: false,
+          usable,
+          scanOutcome,
+          statusMessage,
+          type: isPallet ? "Finished Goods Pallet" : "Raw Material Lot",
+          id: row.lot_number,
+          item: `${row.sku_code || "SKU"} — ${row.sku_name || "Inventory Lot"}`,
+          supplier: row.supplier_name || null,
+          expiryDate: expiryDateStr,
+          quantity: row.current_quantity !== null && row.current_quantity !== undefined ? `${row.current_quantity} ${row.uom || ""}`.trim() : null,
+          qaStatus: isExpired ? "EXPIRED" : (row.status || "UNKNOWN"),
+        };
       }
 
       // 2. Search in public.assets
@@ -5118,52 +5121,46 @@ export class DashboardsService {
       if (assetRows.length > 0) {
         const row = assetRows[0];
         return {
+          found: true,
+          demo: false,
+          usable: String(row.status || "").toUpperCase() === "OPERATIONAL",
+          scanOutcome: "VALID",
+          statusMessage: `Asset ${row.asset_code} (${row.status || "UNKNOWN"}).`,
           type: "Maintenance Asset QR",
           id: row.asset_code,
           item: row.name,
-          lastPMDate: "2026-08-25",
-          nextPMDueDate: "2026-09-25",
-          safetyTagStatus: row.status === "OPERATIONAL" ? "SIGNED OFF" : "INSPECTION DUE",
-          assetHealth: "94%"
+          safetyTagStatus: row.status === "OPERATIONAL" ? "OPERATIONAL" : (row.status || "INSPECTION DUE"),
         };
       }
     } catch (err: any) {
       console.warn("[parseBarcode] DB error:", err.message);
     }
 
-    const type = payload.type || (code.startsWith("PAL") ? "pallet" : code.startsWith("FM") ? "asset" : "lot");
-
-    if (type === "lot" || code.startsWith("LOT")) {
+    if (payload.demo === true) {
       return {
-        type: "Raw Material Lot",
+        found: false,
+        demo: true,
+        usable: false,
+        scanOutcome: "DEMO",
+        statusMessage: "Demo scan simulation — does not reference real stock and cannot be attached.",
+        type: payload.type === "pallet" ? "Demo Pallet (Simulated)" : payload.type === "asset" ? "Demo Asset (Simulated)" : "Demo Lot (Simulated)",
         id: code,
-        item: `Material Lot (${code})`,
-        supplier: "Verified Shop-Floor Supplier",
-        expiryDate: "2026-12-15",
-        qaStatus: "RELEASED",
-        allergenFree: "Yes"
-      };
-    } else if (type === "pallet" || code.startsWith("PAL")) {
-      return {
-        type: "Finished Goods Pallet",
-        id: code,
-        item: `Finished Goods Pallet (${code})`,
-        producedDate: new Date().toISOString().replace('T', ' ').slice(0, 16),
-        quantity: "1,200 Cases",
-        qaStatus: "RELEASED",
-        storageBin: "BIN-Z2-R14"
-      };
-    } else {
-      return {
-        type: "Maintenance Asset QR",
-        id: code,
-        item: `Machine Station Asset (${code})`,
-        lastPMDate: "2026-08-25",
-        nextPMDueDate: "2026-09-25",
-        safetyTagStatus: "SIGNED OFF",
-        assetHealth: "94%"
+        item: `Demo simulation (${code}) — not connected to stock`,
+        qaStatus: "DEMO",
       };
     }
+
+    return {
+      found: false,
+      demo: false,
+      usable: false,
+      scanOutcome: "UNKNOWN",
+      statusMessage: `Code "${code}" was not found in your organization's inventory lots or assets.`,
+      type: "Unknown Code",
+      id: code,
+      item: "Unrecognized barcode / lot code",
+      qaStatus: "UNKNOWN",
+    };
   }
 
   async attachLotToBatch(tenantId: string, payload: { lotId: string; batchId: string }, userId?: string) {
@@ -5172,15 +5169,30 @@ export class DashboardsService {
     const batchRef = String(payload?.batchId || "").trim();
     if (!lotRef || !batchRef) throw new ValidationError("Lot and batch are both required to bind a lot to a batch.");
     if (!userId || !isValidUuid(userId)) throw new ValidationError("Authenticated user is required to sign the lot binding.");
-    const lotRes: any = await db.execute(sql`SELECT id, lot_number, plant_id, status FROM public.inventory_lots WHERE tenant_id = ${validTenant} AND (id::text = ${lotRef} OR lot_number = ${lotRef}) LIMIT 1`);
+    const lotRes: any = await db.execute(sql`SELECT id, lot_number, plant_id, status, expiry_date FROM public.inventory_lots WHERE tenant_id = ${validTenant} AND (id::text = ${lotRef} OR lot_number = ${lotRef}) LIMIT 1`);
     const lot = (lotRes.rows || lotRes)[0];
     if (!lot) throw new NotFoundError("Lot", `Lot "${lotRef}" was not found for this company.`);
+    if (lot.expiry_date && new Date(lot.expiry_date).getTime() < Date.now()) {
+      throw new BusinessRuleError(`Lot ${lot.lot_number} is expired (${new Date(lot.expiry_date).toISOString().slice(0, 10)}) and cannot be used.`);
+    }
     if (!["RELEASED", "AVAILABLE", "ACTIVE", "APPROVED"].includes(String(lot.status || "").toUpperCase())) {
       throw new BusinessRuleError(`Lot ${lot.lot_number} is ${lot.status}; only QA-released lots can be bound to a batch.`);
     }
     const batchRes: any = await db.execute(sql`SELECT id, batch_number, plant_id FROM public.batches WHERE tenant_id = ${validTenant} AND (id::text = ${batchRef} OR batch_number = ${batchRef}) LIMIT 1`);
     const batch = (batchRes.rows || batchRes)[0];
     if (!batch) throw new NotFoundError("Batch", `Batch "${batchRef}" was not found for this company.`);
+
+    const dupRes: any = await db.execute(sql`
+      SELECT 1 FROM public.digital_signatures
+      WHERE tenant_id = ${validTenant}
+        AND entity_type = 'LOT_BATCH_BINDING'
+        AND entity_id = ${lot.lot_number}
+        AND comments ILIKE ${'%batch ' + batch.batch_number}
+      LIMIT 1
+    `);
+    if (((dupRes.rows || dupRes) as any[]).length > 0) {
+      throw new ConflictError(`Duplicate scan: Lot ${lot.lot_number} is already attached to batch ${batch.batch_number}.`);
+    }
 
     await db.execute(sql`
       INSERT INTO public.digital_signatures (tenant_id, plant_id, user_id, entity_type, entity_id, meaning, comments, signed_at)
@@ -5634,6 +5646,7 @@ export class DashboardsService {
         FROM public.notifications
         WHERE tenant_id = ${tenantId}::uuid
           AND (user_id IS NULL ${validUser ? sql`OR user_id = ${validUser}::uuid` : sql``})
+          AND (target_role IS NULL OR UPPER(target_role) IN ('OPERATOR', 'ALL'))
         ORDER BY created_at DESC
         LIMIT 50
       `);

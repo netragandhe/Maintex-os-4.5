@@ -163,7 +163,7 @@ export function SafetyStock() {
                     activeList.length) *
                   100
                 ).toFixed(1)}%`
-              : "0.0%"
+              : "No data"
           }
           unit="Materials in Stock"
           icon={CheckCircle2}

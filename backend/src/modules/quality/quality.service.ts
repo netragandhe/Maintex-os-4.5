@@ -480,6 +480,7 @@ export class QualityService {
          FROM public.quality_specs qs
          LEFT JOIN public.skus s ON s.id = qs.sku_id
          WHERE qs.tenant_id = $1
+           AND UPPER(COALESCE(qs.status, 'APPROVED')) IN ('APPROVED', 'ACTIVE')
            AND (
              COALESCE(qs.is_ccp, false) = true
              OR COALESCE(qs.criticality, '') ILIKE '%CCP%'
@@ -993,12 +994,28 @@ export class QualityService {
     );
     const total = Number(ccp.total) || 0;
     const fail = Number(ccp.fail) || 0;
+    const recordedRes = await pool.query(
+      `SELECT ccp_code, ccp_name, critical_limit, actual_value, uom, status, operator, checked_at
+         FROM public.ccp_checks
+        WHERE tenant_id = $1
+          AND (batch_id = $2 OR ($3::uuid IS NOT NULL AND line_id = $3::uuid AND ccp_code = 'PRE-OP-CLEARANCE'))
+        ORDER BY checked_at DESC NULLS LAST`,
+      [tenantId, batchId, lineId]
+    );
+    const recordedChecks = recordedRes.rows.map((r: any) => ({
+      parameter: r.ccp_name || r.ccp_code || "CCP Check",
+      specification: r.critical_limit || "—",
+      observedValue: r.actual_value !== null && r.actual_value !== undefined ? `${r.actual_value}${r.uom ? " " + r.uom : ""}` : "—",
+      method: r.operator ? `Recorded by ${r.operator}` : "Recorded Check",
+      result: r.status || "—",
+    }));
     return {
       ccpTemp: total === 0 ? "No CCP checks recorded" : fail > 0 ? `${fail} of ${total} CCP checks FAILED` : `${Number(ccp.pass) || 0}/${total} CCP checks PASS`,
       brix: "Not recorded",
       allergen: allergen.status || "Not recorded",
       preOp: preop.status || "Not recorded",
       deviations: Number(holds.open) > 0 ? `${holds.open} open hold(s)` : "None",
+      recordedChecks,
     };
   }
 

@@ -113,18 +113,21 @@ export function BarcodeScan() {
   }, []);
 
   // ─── Parse Barcode -> POST /api/v1/dashboards/operator/barcode-scan/parse
-  const simulateScan = async (code, type) => {
+  const simulateScan = async (code, type, isDemo = false) => {
     setScanning(true);
     try {
-      const res = await dashboardService.parseBarcode({ code, type });
-      const details = res?.data || res || {
-        type: type === "pallet" ? "Finished Goods Pallet" : type === "asset" ? "Maintenance Asset QR" : "Raw Material Lot",
-        id: code,
-        item: type === "pallet" ? "Smoked Maple Bacon 500g" : type === "asset" ? "Multivac Vacuum Sealer L1" : "Pork Belly Trim Lot",
-        qaStatus: "RELEASED"
-      };
+      const res = await dashboardService.parseBarcode({ code, type, demo: isDemo });
+      const details = res?.data || res;
       setScanResult(details);
-      addToast(`Successfully parsed barcode: ${code}`, "success");
+      if (details?.scanOutcome === "UNKNOWN") {
+        addToast(details?.statusMessage || `Code "${code}" not found.`, "warning");
+      } else if (details?.scanOutcome === "HELD" || details?.scanOutcome === "EXPIRED") {
+        addToast(details?.statusMessage || `Lot ${code} is ${details.scanOutcome} and cannot be used.`, "error");
+      } else if (details?.demo) {
+        addToast(`Demo simulation parsed (${code}) — does not change stock.`, "info");
+      } else {
+        addToast(`Verified barcode: ${code}`, "success");
+      }
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || `Failed to parse barcode: ${code}`, "error");
     } finally {
@@ -171,7 +174,7 @@ export function BarcodeScan() {
           </h1>
         </div>
 
-        {scanResult && scanResult.type.includes("Lot") && (
+        {scanResult && scanResult.usable && !scanResult.demo && scanResult.type?.includes("Lot") && (
           <Button variant="success" icon={Link} onClick={() => setIsAttachModalOpen(true)}>
             Verify Lot & Attach to Batch
           </Button>
@@ -290,10 +293,10 @@ export function BarcodeScan() {
           </div>
           <div>
             <h3 style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
-              Simulate Quick Scan Actions
+              Demo Quick Scan (Simulated — never changes stock)
             </h3>
             <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-              Test barcode parser against shop-floor asset tags and ingredients
+              Demo preview only; use Manual Code Entry or Live Camera for real inventory lots
             </span>
           </div>
         </div>
@@ -302,18 +305,18 @@ export function BarcodeScan() {
           <Button
             variant="secondary"
             icon={Scan}
-            onClick={() => simulateScan("PAL-2026-990", "pallet")}
+            onClick={() => simulateScan("PAL-2026-990", "pallet", true)}
             style={{ justifyContent: "center", padding: "10px 14px", fontWeight: 700 }}
           >
-            Scan Finished Pallet Tag
+            Demo: Finished Pallet Tag
           </Button>
           <Button
             variant="secondary"
             icon={Scan}
-            onClick={() => simulateScan("FM-001", "asset")}
+            onClick={() => simulateScan("FM-001", "asset", true)}
             style={{ justifyContent: "center", padding: "10px 14px", fontWeight: 700 }}
           >
-            Scan Machine Asset Tag
+            Demo: Machine Asset Tag
           </Button>
         </div>
       </Card>
@@ -358,12 +361,26 @@ export function BarcodeScan() {
               <ShieldCheck size={18} color="#059669" /> Parser Decoded Information
             </h3>
 
-            {scanResult.type.includes("Lot") && (
+            {scanResult.usable && !scanResult.demo && scanResult.type?.includes("Lot") && (
               <Button variant="success" size="sm" icon={Link} onClick={() => setIsAttachModalOpen(true)}>
                 Verify & Attach to Batch
               </Button>
             )}
           </div>
+
+          {scanResult.statusMessage && (
+            <div style={{
+              marginBottom: "12px",
+              padding: "8px 12px",
+              borderRadius: "8px",
+              fontSize: "12.5px",
+              fontWeight: 700,
+              backgroundColor: scanResult.usable ? "#ECFDF5" : (scanResult.scanOutcome === "HELD" || scanResult.scanOutcome === "EXPIRED" ? "#FEF2F2" : "#FFFBEB"),
+              color: scanResult.usable ? "#065F46" : (scanResult.scanOutcome === "HELD" || scanResult.scanOutcome === "EXPIRED" ? "#991B1B" : "#92400E")
+            }}>
+              {scanResult.statusMessage}
+            </div>
+          )}
 
           <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "13px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "6px" , flexWrap: "wrap", gap: "10px" }}>
@@ -393,7 +410,9 @@ export function BarcodeScan() {
             {scanResult.qaStatus && (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" , flexWrap: "wrap", gap: "10px" }}>
                 <span style={{ color: "var(--text-muted)" }}>QA Release Status:</span>
-                <Badge variant="emerald">{scanResult.qaStatus}</Badge>
+                <Badge variant={scanResult.usable ? "emerald" : (scanResult.scanOutcome === "HELD" || scanResult.scanOutcome === "EXPIRED" ? "rose" : "amber")}>
+                  {scanResult.qaStatus}
+                </Badge>
               </div>
             )}
           </div>

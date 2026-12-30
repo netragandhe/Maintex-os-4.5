@@ -339,10 +339,15 @@ export function AuditLogsPage() {
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                         <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
-                          {log.user}
+                          {log.user || "Unknown user"}
                         </div>
+                        {log.userEmail && (
+                          <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                            {log.userEmail}
+                          </div>
+                        )}
                         <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                          {log.userRole || "Administrator"}
+                          {log.userRole || "—"}
                         </div>
                       </td>
 

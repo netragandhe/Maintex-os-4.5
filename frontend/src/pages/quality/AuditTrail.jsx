@@ -164,6 +164,12 @@ export function AuditTrail() {
             <span style={{ fontSize: "12px", background: "rgba(200, 149, 71, 0.15)", color: "#8B6914", padding: "3px 8px", borderRadius: "12px", fontWeight: 700 }}>
               {filteredEvents.length} Events
             </span>
+            {(filterType !== "ALL" || searchQuery.trim()) && (
+              <span style={{ fontSize: "11.5px", fontWeight: 700, padding: "3px 10px", borderRadius: "12px", background: "#FEF3C7", color: "#92400E" }}>
+                Active: {filterType}{searchQuery.trim() ? ` • "${searchQuery.trim()}"` : ""}{" "}
+                <button type="button" onClick={() => { setFilterType("ALL"); setSearchQuery(""); }} style={{ border: "none", background: "none", color: "#92400E", fontWeight: 800, cursor: "pointer", padding: 0, marginLeft: "4px" }}>Clear</button>
+              </span>
+            )}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>

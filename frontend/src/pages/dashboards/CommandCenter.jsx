@@ -47,6 +47,8 @@ import { useInventory } from "../../context/InventoryContext";
 import { useException } from "../../context/ExceptionContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { useApp } from "../../context/AppContext";
+import { useRole } from "../../context/RoleContext";
+import { isPathAllowedForRole } from "../../context/navAccess";
 import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import dashboardService from "../../services/dashboardService";
 import { ciService } from "../../services/ciService";
@@ -64,6 +66,7 @@ function SectionHeading({ id, eyebrow, title, description }) {
 
 export function CommandCenter() {
   const navigate = useNavigate();
+  const { currentRole } = useRole() || {};
   const { addToast, setIsQuickActionOpen, selectedPlant } = useApp();
   const currentPlantName = useCurrentPlantName();
   const { skus = [], boms = [], lines = [], assets = [], employees = [], qualitySpecs = [] } = useMasterData();
@@ -403,7 +406,7 @@ export function CommandCenter() {
           <StatCard title="Total output" value={pillarsData.productionOutput.value} unit={pillarsData.productionOutput.unit} trend={{ value: pillarsData.productionOutput.trend, isPositive: true, text: "" }} icon={Factory} colorVariant="cyan" onClick={() => navigate("/production/orders")} />
           <StatCard title="Machine efficiency (OEE)" value={pillarsData.oeeScore.value} unit={pillarsData.oeeScore.unit} trend={{ value: pillarsData.oeeScore.trend, isPositive: true, text: "" }} icon={Gauge} colorVariant="emerald" onClick={() => navigate("/performance/oee")} />
           <StatCard title="Quality pass rate" value={pillarsData.qualityYield.value} unit={pillarsData.qualityYield.unit} trend={{ value: pillarsData.qualityYield.trend, isPositive: pillarsData.qualityYield.status !== "warning", text: "" }} icon={ShieldCheck} colorVariant={pillarsData.qualityYield.status === "warning" ? "amber" : "emerald"} onClick={() => navigate("/quality")} />
-          <StatCard title="Maintenance health" value={pillarsData.maintenanceMtbf.value} unit={pillarsData.maintenanceMtbf.unit} trend={{ value: pillarsData.maintenanceMtbf.trend, isPositive: true, text: "" }} icon={Wrench} colorVariant="amber" onClick={() => navigate("/maintenance/asset-health")} />
+          <StatCard title="Maintenance health" value={pillarsData.maintenanceMtbf.value} unit={pillarsData.maintenanceMtbf.unit} trend={{ value: pillarsData.maintenanceMtbf.trend, isPositive: true, text: "" }} icon={Wrench} colorVariant="amber" onClick={() => navigate(isPathAllowedForRole(currentRole?.id, "/maintenance/asset-health", currentRole?.defaultRoute) ? "/maintenance/asset-health" : "/maintenance/breakdowns")} />
           <StatCard title="Inventory lots" value={pillarsData.materialStockHealth.value} unit={pillarsData.materialStockHealth.unit} trend={{ value: pillarsData.materialStockHealth.trend, isPositive: true, text: "" }} icon={Package} colorVariant="blue" onClick={() => navigate("/inventory")} />
         </div>
       </section>

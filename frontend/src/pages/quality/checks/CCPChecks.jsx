@@ -48,8 +48,9 @@ export function CCPChecks() {
   const tableRef = useRef(null);
   const scrollToTable = () => tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
-  const selectedSpec = ccpSpecs.find((s) => String(s.id) === String(selectedSpecId)) || null;
   const selectedBatch = batches.find((b) => String(b.id) === String(selectedBatchId)) || null;
+  const eligibleSpecs = ccpSpecs.filter((s) => !s.skuId || !selectedBatch?.skuId || String(s.skuId) === String(selectedBatch.skuId));
+  const selectedSpec = eligibleSpecs.find((s) => String(s.id) === String(selectedSpecId)) || eligibleSpecs[0] || null;
 
   const formatSpecLimits = (spec) => {
     if (!spec) return "—";
@@ -628,11 +629,11 @@ export function CCPChecks() {
                   <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #D8CBBA", backgroundColor: "#FAF8F5", fontSize: "12px", color: "#6B5B4E" }}>
                     Loading CCP specifications...
                   </div>
-                ) : ccpSpecs.length === 0 ? (
+                ) : eligibleSpecs.length === 0 ? (
                   <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #F59E0B", backgroundColor: "#FFFBEB", fontSize: "12px", color: "#92400E" }}>
-                    <div style={{ fontWeight: 800 }}>No CCP specifications configured for your organization.</div>
+                    <div style={{ fontWeight: 800 }}>No approved specification</div>
                     <div style={{ marginTop: "4px" }}>
-                      Configure CCP parameter limits (<code>is_ccp = true</code>) in{" "}
+                      No approved specification found for the selected product and line. Configure CCP parameter limits (<code>is_ccp = true</code>) in{" "}
                       <strong>Master Data → Quality Specifications</strong> or <strong>Quality → Specifications</strong>.
                     </div>
                     <button
@@ -660,7 +661,7 @@ export function CCPChecks() {
                         outline: "none"
                       }}
                     >
-                      {ccpSpecs.map((spec) => (
+                      {eligibleSpecs.map((spec) => (
                         <option key={spec.id} value={spec.id}>
                           {spec.specId ? `${spec.specId}: ` : ""}{spec.parameterName || spec.parameter} ({formatSpecLimits(spec)}){spec.skuName ? ` — ${spec.skuName}` : ""}
                         </option>

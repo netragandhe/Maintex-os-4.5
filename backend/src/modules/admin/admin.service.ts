@@ -2429,16 +2429,35 @@ export class AdminService {
     try {
       const dbLogs = await db.select().from(auditLogs).where(eq(auditLogs.tenantId, tenantId as string)).orderBy(sql`${auditLogs.createdAt} DESC`).limit(100);
       const userList = await db.select().from(users).where(eq(users.tenantId, tenantId as string));
+      const userRoleRows = await db
+        .select({
+          userId: userRoles.userId,
+          roleName: roles.name,
+          roleCode: roles.code,
+        })
+        .from(userRoles)
+        .innerJoin(roles, eq(userRoles.roleId, roles.id))
+        .where(eq(roles.tenantId, tenantId as string))
+        .catch(() => [] as any[]);
+
+      const roleByUserId = new Map<string, string>();
+      for (const ur of userRoleRows) {
+        if (!roleByUserId.has(ur.userId)) {
+          roleByUserId.set(ur.userId, ur.roleName || ur.roleCode || "—");
+        }
+      }
 
       logs = dbLogs.map((item, idx) => {
         const u = userList.find((usr) => usr.id === item.userId);
-        const userName = u ? `${u.firstName} ${u.lastName}` : null;
+        const fullName = u ? `${u.firstName || ""} ${u.lastName || ""}`.trim() : "";
+        const userName = u ? (fullName || u.email || "Unknown user") : "Unknown user";
         return {
           auditId: `AUD-${item.id.substring(0, 4).toUpperCase() || (3600 + idx)}`,
           id: item.id,
           timestamp: formatAuditDateTime(item.createdAt),
           user: userName,
-          userRole: (u as any)?.role || "—",
+          userEmail: u?.email || null,
+          userRole: u ? (roleByUserId.get(u.id) || (u as any)?.role || "—") : "—",
           entityType: item.entityType || "General",
           entityId: item.entityId || "—",
           action: item.action || "Updated",
@@ -2455,6 +2474,7 @@ export class AdminService {
       const q = query.toLowerCase().trim();
       return logs.filter((l) =>
         l.user?.toLowerCase().includes(q) ||
+        l.userEmail?.toLowerCase().includes(q) ||
         l.entityId?.toLowerCase().includes(q) ||
         l.entityType?.toLowerCase().includes(q) ||
         l.action?.toLowerCase().includes(q) ||

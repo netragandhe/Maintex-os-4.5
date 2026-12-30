@@ -2688,7 +2688,7 @@ export class MaintenanceService {
   async getReliabilityMetrics(tenantId: string, plantId?: string) {
     if (!isValidUuid(tenantId)) {
       return {
-        plantOverall: { mttrHours: "0.0", mtbfHours: "720.0", downtimeHours: "0.0", availability: "100.0%", oee: "95.0%" },
+        plantOverall: { mttrHours: null, mtbfHours: null, downtimeHours: null, availability: null, overallAvailability: null, oee: null },
         byStage: [],
         repeatFailures: [],
       };
@@ -2941,23 +2941,23 @@ export class MaintenanceService {
       });
 
     const plantOverall = {
-      mtbfHours: plantTotalBreakdowns > 0 ? plantRel.mtbfHours : (assetRows.length > 0 ? Number(assetRows[0]?.mtbfHours || 720) : 0),
-      mttrHours: plantRel.mttrHours,
-      overallAvailability: assetRows.length > 0 ? plantRel.availabilityPercent : 0,
-      pmComplianceRate: pmCompliancePercent,
-      repeatFailureRate: plantTotalBreakdowns > 0 ? Number(((totalRepeatBreakdowns / plantTotalBreakdowns) * 100).toFixed(1)) : 0,
-      unplannedDowntimeHoursMonth: Number(plantTotalRepairHours.toFixed(1)),
-      totalMaintenanceCostMonth: Number(totalMaintenanceCostMonth.toFixed(2)),
+      mtbfHours: plantTotalBreakdowns > 0 ? plantRel.mtbfHours : null,
+      mttrHours: plantTotalBreakdowns > 0 ? plantRel.mttrHours : null,
+      overallAvailability: assetRows.length > 0 && plantTotalBreakdowns > 0 ? plantRel.availabilityPercent : null,
+      pmComplianceRate: allPMs.length > 0 || pmWOs.length > 0 ? pmCompliancePercent : null,
+      repeatFailureRate: plantTotalBreakdowns > 0 ? Number(((totalRepeatBreakdowns / plantTotalBreakdowns) * 100).toFixed(1)) : null,
+      unplannedDowntimeHoursMonth: plantTotalBreakdowns > 0 ? Number(plantTotalRepairHours.toFixed(1)) : null,
+      totalMaintenanceCostMonth: allConsumptions.length > 0 ? Number(totalMaintenanceCostMonth.toFixed(2)) : null,
     };
 
     // Mathematical Weibull & Hazard Rate modeling derived from live metrics
-    const hazardRate = plantOverall.mtbfHours > 0
+    const hazardRate = plantOverall.mtbfHours && plantOverall.mtbfHours > 0
       ? Number((1 / plantOverall.mtbfHours).toFixed(4))
       : 0;
     const weibullBeta = totalRepeatBreakdowns > 0
       ? Number((1.0 + (totalRepeatBreakdowns / (plantTotalBreakdowns || 1)) * 0.75).toFixed(2))
       : (plantTotalBreakdowns > 1 ? 1.15 : 1.00);
-    const weibullEta = Number((plantOverall.mtbfHours * 1.06).toFixed(1));
+    const weibullEta = Number(((plantOverall.mtbfHours || 0) * 1.06).toFixed(1));
 
     const weibull = {
       beta: weibullBeta,

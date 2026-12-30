@@ -3792,6 +3792,21 @@ export class PlanningService {
     const shortageUoms = Array.from(new Set(shortageItems.map((m: any) => m.uom).filter(Boolean)));
     const shortageUom = shortageUoms.length === 1 ? shortageUoms[0] : (shortageUoms.length > 1 ? "Mixed" : "Units");
 
+    let hasApprovedRecipe = false;
+    try {
+      const recipeRes = await pool.query(
+        `SELECT 1 FROM public.boms b
+         JOIN public.bom_items bi ON bi.bom_id = b.id
+         WHERE b.tenant_id = $1::uuid
+           AND UPPER(COALESCE(b.status, 'APPROVED')) IN ('APPROVED', 'ACTIVE')
+         LIMIT 1`,
+        [tenantId]
+      );
+      hasApprovedRecipe = recipeRes.rows.length > 0;
+    } catch {
+      hasApprovedRecipe = false;
+    }
+
     // 4. Production Capacity Utilization (Actual scheduled production from APS + Production Orders)
     let capacityData: any = {};
     try {
@@ -3919,13 +3934,44 @@ export class PlanningService {
     const shipUoms = Array.from(new Set(pendingShipments.map((s) => s.uom).filter(Boolean)));
     const pendingShipmentsUom = shipUoms.length === 1 ? shipUoms[0] : (shipUoms.length > 1 ? "Mixed" : "Units");
 
+    const hasActiveDemand = openOrders.length > 0 || fcs.length > 0 || activeProductionOrdersCount > 0;
+    const mrpEvaluation =
+      mrpData.length > 0
+        ? {
+            evaluated: true,
+            reason: null,
+            reasonLabel: shortagesCount > 0 ? "Shortages detected" : "All materials in stock",
+            evaluatedItemsCount: mrpData.length,
+          }
+        : !hasActiveDemand
+        ? {
+            evaluated: false,
+            reason: "NO_DEMAND",
+            reasonLabel: "No demand (no open orders, forecasts, or active production orders)",
+            evaluatedItemsCount: 0,
+          }
+        : !hasApprovedRecipe
+        ? {
+            evaluated: false,
+            reason: "NO_APPROVED_RECIPE",
+            reasonLabel: "No approved recipe / BOM",
+            evaluatedItemsCount: 0,
+          }
+        : {
+            evaluated: false,
+            reason: "NO_RUN",
+            reasonLabel: "MRP not run for current demand",
+            evaluatedItemsCount: 0,
+          };
+
     const effectiveHorizon = horizon || "14d";
     return {
       horizon: effectiveHorizon,
+      mrpEvaluation,
       countMeta: {
         demand: { stage: "OPEN_AND_TOTAL", period: effectiveHorizon, totalCount: orders.length, openCount: openOrders.length },
         forecasts: { stage: "ALL", period: effectiveHorizon, count: fcs.length },
-        mrpShortages: { stage: "NET_SHORTAGE_POSITIVE", period: effectiveHorizon, count: shortagesCount },
+        mrpShortages: { stage: "NET_SHORTAGE_POSITIVE", period: effectiveHorizon, count: shortagesCount, evaluated: mrpEvaluation.evaluated, reason: mrpEvaluation.reason },
         productionOrders: { stage: "ALL_AND_ACTIVE", period: "ALL_TIME", totalCount: productionOrdersCount, activeCount: activeProductionOrdersCount },
         shipments: { stage: "PENDING_DISPATCH", period: "ALL_TIME", count: pendingShipmentsCount },
       },
@@ -3941,6 +3987,7 @@ export class PlanningService {
         forecastUom,
 
         shortagesCount,
+        mrpEvaluation,
         totalShortageQty: Math.round(totalShortageQty),
         shortageUom,
 

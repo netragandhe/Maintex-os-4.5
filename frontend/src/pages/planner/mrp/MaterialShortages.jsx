@@ -256,6 +256,12 @@ export function MaterialShortages() {
               </Card>
             );
           })
+        ) : sourceData.length === 0 ? (
+          <Card style={{ padding: "36px", textAlign: "center", color: "var(--text-muted)" }}>
+            <AlertTriangle size={32} color="#D97706" style={{ margin: "0 auto 10px" }} />
+            <div style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>Not evaluated</div>
+            <p style={{ fontSize: "12px", marginTop: "4px" }}>No MRP requirements evaluated yet. Add demand and an approved recipe, then run MRP calculation.</p>
+          </Card>
         ) : (
           <Card style={{ padding: "36px", textAlign: "center", color: "var(--text-muted)" }}>
             <CheckCircle2 size={32} color="#059669" style={{ margin: "0 auto 10px" }} />

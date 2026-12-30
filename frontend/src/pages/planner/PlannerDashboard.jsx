@@ -205,13 +205,23 @@ export function PlannerDashboard() {
         </div>
 
         <div onClick={() => navigate("/planner/mrp/shortages")} style={{ cursor: "pointer" }}>
-          <StatCard
-            title="MATERIAL SHORTAGES"
-            value={`${shortagesCount} Low Items`}
-            description={`${shortagesCount > 0 ? "Purchase order needed" : "All materials in stock"}${formatMetaLabel(countMeta?.mrpShortages) ? ` (${formatMetaLabel(countMeta.mrpShortages)})` : ""}`}
-            icon={AlertTriangle}
-            colorVariant={shortagesCount > 0 ? "rose" : "emerald"}
-          />
+          {(() => {
+            const mrpEval = apiData?.mrpEvaluation || metrics?.mrpEvaluation || null;
+            const notEvaluated = mrpEval && mrpEval.evaluated === false;
+            return (
+              <StatCard
+                title="MATERIAL SHORTAGES"
+                value={notEvaluated ? "Not evaluated" : `${shortagesCount} Low Items`}
+                description={
+                  notEvaluated
+                    ? (mrpEval.reasonLabel || "Not evaluated")
+                    : `${shortagesCount > 0 ? "Purchase order needed" : "All materials in stock"}${formatMetaLabel(countMeta?.mrpShortages) ? ` (${formatMetaLabel(countMeta.mrpShortages)})` : ""}`
+                }
+                icon={AlertTriangle}
+                colorVariant={notEvaluated ? "amber" : (shortagesCount > 0 ? "rose" : "emerald")}
+              />
+            );
+          })()}
         </div>
 
         <div onClick={() => navigate("/planner/aps/capacity")} style={{ cursor: "pointer" }}>
