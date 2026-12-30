@@ -233,6 +233,24 @@ export const productionService = {
   async getShiftPerformance(plantId) {
     return apiClient.get(`/production/shift-performance${plantId ? `?plantId=${plantId}` : ""}`);
   },
+
+  // MP-2 WP-D: Packaging Setup & Execution (R27) & Batch Mass Balance (R29)
+  async verifyPackagingSetup(data) {
+    return apiClient.post("/production/packaging/verify-setup", data);
+  },
+
+  async executePackagingRun(data) {
+    return apiClient.post("/production/packaging/execute", data);
+  },
+
+  async listPackagingRuns(productionOrderId) {
+    const query = productionOrderId ? `?productionOrderId=${encodeURIComponent(productionOrderId)}` : "";
+    return apiClient.get(`/production/packaging/runs${query}`);
+  },
+
+  async getBatchMassBalance(batchId) {
+    return apiClient.get(`/production/batches/${encodeURIComponent(batchId)}/mass-balance`);
+  },
 };
 
 export default productionService;

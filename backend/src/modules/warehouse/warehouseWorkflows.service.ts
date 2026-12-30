@@ -46,6 +46,11 @@ export class WarehouseWorkflowsService {
       if (reqStatus === "PO_CREATED" || reqStatus === "CONVERTED") {
         throw new ConflictError(`Requisition ${req.req_number || req.id} has already been converted to a Purchase Order.`);
       }
+      if (reqStatus !== "APPROVED") {
+        throw new BusinessRuleError(
+          `Requisition ${req.req_number || req.id} must be APPROVED before converting to a Purchase Order (current status: ${reqStatus || "PENDING_APPROVAL"}).`
+        );
+      }
 
       const dupPoRes = await client.query(
         `SELECT po_number FROM public.purchase_orders WHERE tenant_id = $1::uuid AND purchase_requisition_id = $2::uuid LIMIT 1`,
@@ -59,13 +64,23 @@ export class WarehouseWorkflowsService {
 
       const qty = Number(input.orderedQty ?? req.quantity ?? 0);
       if (!(qty > 0)) throw new ValidationError("PO ordered quantity must be greater than zero.");
-      const unitPrice = Number(input.unitPrice ?? req.unit_price ?? 0);
-      const totalAmountUSD = Number((qty * (Number.isFinite(unitPrice) ? unitPrice : 0)).toFixed(2));
+
+      const rawPrice = input.unitPrice ?? req.unit_price;
+      const unitPrice = Number(rawPrice);
+      if (rawPrice === undefined || rawPrice === null || rawPrice === "" || !Number.isFinite(unitPrice) || unitPrice <= 0) {
+        throw new ValidationError("A valid unitPrice greater than zero is required to convert a requisition to a Purchase Order.");
+      }
+
+      const supplierName = String(input.supplierName ?? req.suggested_vendor ?? req.vendor_name ?? "").trim();
+      if (!supplierName || supplierName.toLowerCase() === "approved supplier") {
+        throw new ValidationError("A real supplierName is required to convert a requisition to a Purchase Order.");
+      }
+
+      const totalAmountUSD = Number((qty * unitPrice).toFixed(2));
       const poNumber = String(
         input.poNumber || `PO-REQ-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`
       ).trim();
       const poId = `po-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`;
-      const supplierName = String(input.supplierName || req.suggested_vendor || "Approved Supplier").trim();
       const buyer = actor?.email || actor?.userId || "Procurement";
 
       const lines = [
@@ -78,7 +93,7 @@ export class WarehouseWorkflowsService {
           receivedQty: 0,
           outstandingQty: qty,
           unit: req.uom || "Units",
-          unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+          unitPrice,
           lineTotal: totalAmountUSD,
         },
       ];

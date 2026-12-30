@@ -145,6 +145,11 @@ export function BatchesPage() {
   const [showConfirmComplete, setShowConfirmComplete] = useState(false);
   const [completionNotes, setCompletionNotes] = useState("");
 
+  // R29 — Mass Balance State
+  const [massBalanceData, setMassBalanceData] = useState(null);
+  const [loadingMassBalance, setLoadingMassBalance] = useState(false);
+  const [massBalanceError, setMassBalanceError] = useState("");
+
   useEffect(() => {
     if (selectedBatchDetails?.id) {
       setLoadingSteps(true);
@@ -201,6 +206,19 @@ export function BatchesPage() {
           setBatchProcessingTimes(null);
         })
         .finally(() => setLoadingProcessingTimes(false));
+
+      setLoadingMassBalance(true);
+      setMassBalanceError("");
+      productionService
+        .getBatchMassBalance(selectedBatchDetails.id)
+        .then((res) => {
+          setMassBalanceData(res?.data || res);
+        })
+        .catch((err) => {
+          setMassBalanceData(null);
+          setMassBalanceError(err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to load mass balance.");
+        })
+        .finally(() => setLoadingMassBalance(false));
 
       setLoadingYield(true);
       productionService
@@ -2550,7 +2568,49 @@ export function BatchesPage() {
                   </form>
                 )}
 
-                {/* History Table */}
+      {/* R29 — Mass Balance Reconciliation */}
+      <div style={{ padding: "12px", borderRadius: "8px", border: "1px solid #E2E8F0", backgroundColor: "#F8FAFC", marginBottom: "12px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
+          <strong style={{ fontSize: "13px", color: "#0F172A" }}>Mass Balance Reconciliation (R29)</strong>
+          {massBalanceData && (
+            <Badge variant={massBalanceData.reconciled ? "emerald" : "danger"}>
+              {massBalanceData.reconciled ? "RECONCILED" : "VARIANCE / CHECK"}
+            </Badge>
+          )}
+        </div>
+        {loadingMassBalance ? (
+          <div style={{ fontSize: "12px", color: "#64748B" }}>Loading mass balance...</div>
+        ) : massBalanceError ? (
+          <div role="alert" style={{ fontSize: "12px", color: "#DC2626" }}>{massBalanceError}</div>
+        ) : !massBalanceData ? (
+          <div style={{ fontSize: "12px", color: "#64748B" }}>No data</div>
+        ) : (
+          <>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: "8px", fontSize: "12px" }}>
+              {[
+                ["Input", massBalanceData.totalInput],
+                ["Good Output", massBalanceData.goodOutput],
+                ["Waste / Scrap", massBalanceData.totalWaste],
+                ["Process Loss", massBalanceData.processLoss],
+                ["Remaining WIP", massBalanceData.remainingWip],
+                ["Variance", massBalanceData.balanceVariance],
+              ].map(([label, val]) => (
+                <div key={label} style={{ backgroundColor: "#FFFFFF", padding: "8px", borderRadius: "6px", border: "1px solid #E2E8F0" }}>
+                  <div style={{ fontSize: "10px", color: "#64748B", textTransform: "uppercase", fontWeight: 700 }}>{label}</div>
+                  <div style={{ fontWeight: 800, color: "#0F172A", marginTop: "2px" }}>
+                    {val === null || val === undefined ? "No data" : `${val} ${massBalanceData.uom || ""}`}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {massBalanceData.unitIssue && (
+              <div style={{ marginTop: "8px", fontSize: "11px", color: "#B45309" }}>{massBalanceData.unitIssue}</div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* History Table */}
                 {loadingScrapLoss ? (
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", padding: "8px 0" }}>Loading scrap / loss records...</div>
                 ) : batchScrapLossData?.records && batchScrapLossData.records.length > 0 ? (

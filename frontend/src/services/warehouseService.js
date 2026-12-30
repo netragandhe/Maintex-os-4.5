@@ -544,6 +544,35 @@ export const warehouseService = {
 
   async toggleShipmentTracking(id, newStatus) {
     return apiClient.post(`/warehouse/shipping/tracking/${id}/toggle`, { status: newStatus });
+  },
+
+  // MP-2 WP-C & WP-D Workflows (R12, R14, R15, R22, R26)
+  async convertRequisitionToPo(reqId, data) {
+    return apiClient.post(`/warehouse/purchase-orders/from-requisition/${reqId}`, data);
+  },
+
+  async supplierReturnLot(data) {
+    return apiClient.post("/warehouse/receiving/supplier-return", data);
+  },
+
+  async executeBarcodeTransfer(data) {
+    return apiClient.post("/warehouse/barcode/transfer", data);
+  },
+
+  async returnUnusedRawMaterial(data) {
+    return apiClient.post("/warehouse/processing/return-raw-material", data);
+  },
+
+  async reconcileLotConsumption(lotNumber) {
+    return apiClient.get(`/warehouse/processing/reconcile/${encodeURIComponent(lotNumber)}`);
+  },
+
+  async splitLot(data) {
+    return apiClient.post("/warehouse/lots/split", data);
+  },
+
+  async combineLots(data) {
+    return apiClient.post("/warehouse/lots/combine", data);
   }
 };
 

@@ -199,6 +199,16 @@ export const planningService = {
     return unwrapList(response);
   },
 
+  async approvePurchaseRequisition(id) {
+    const response = await apiClient.post(`/mrp/requisitions/${id}/approve`, {});
+    return unwrapItem(response);
+  },
+
+  async rejectPurchaseRequisition(id, reason) {
+    const response = await apiClient.post(`/mrp/requisitions/${id}/reject`, { reason });
+    return unwrapItem(response);
+  },
+
   async expediteShortage(data) {
     const response = await apiClient.post('/mrp/expedite', data);
     return unwrapItem(response);
