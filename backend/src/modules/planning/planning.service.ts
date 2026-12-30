@@ -3703,60 +3703,197 @@ export class PlanningService {
     if (!order) throw new NotFoundError(`Production order ${data.productionOrderId} not found.`);
 
     const sku = await this.resolveSkuId(validTenant, data.skuId || data.skuCode);
-    const reqQty = Math.max(0, Number(data.requiredQty ?? data.requiredQuantity ?? data.quantity ?? 0));
-    if (!(reqQty > 0)) throw new ValidationError("Required quantity must be greater than zero.");
+    const reqQty = Number(data.requiredQty ?? data.requiredQuantity ?? data.quantity ?? 0);
+    if (!Number.isFinite(reqQty) || reqQty <= 0) {
+      throw new ValidationError("Required quantity must be greater than zero.");
+    }
+    const requestedRes = Number(data.reservedQty ?? data.reservedQuantity ?? reqQty);
+    if (!Number.isFinite(requestedRes) || requestedRes <= 0) {
+      throw new ValidationError("Reservation quantity must be greater than zero.");
+    }
+    const targetReserveQty = Math.min(requestedRes, reqQty);
+    const allowPartial = Boolean(data.allowPartial);
+    const requestedLotId = isValidUuid(data.lotId) ? String(data.lotId) : null;
+    const idempotencyKey = String(data.idempotencyKey || data.idempotency_key || "").trim() || null;
 
-    // Reserve only what really exists: released stock of this SKU minus what is already reserved/staged.
-    const [stock] = await db
-      .select({ qty: sql<string>`coalesce(sum(${inventoryLots.currentQuantity}), 0)` })
-      .from(inventoryLots)
-      .where(and(eq(inventoryLots.tenantId, validTenant), eq(inventoryLots.skuId, sku.id), eq(inventoryLots.status, "RELEASED")));
-    const [held] = await db
-      .select({ qty: sql<string>`coalesce(sum(${rawMaterialReservations.remainingReservationQuantity}), 0)` })
-      .from(rawMaterialReservations)
-      .where(and(
-        eq(rawMaterialReservations.tenantId, validTenant),
-        eq(rawMaterialReservations.skuId, sku.id),
-        inArray(rawMaterialReservations.status, ["RESERVED", "PARTIALLY_RESERVED", "STAGED"]),
-      ));
-    const available = Math.max(0, Number(stock?.qty || 0) - Number(held?.qty || 0));
-    const requestedRes = Math.max(0, Number(data.reservedQty ?? data.reservedQuantity ?? reqQty));
-    const resQty = Math.min(requestedRes, reqQty, available);
-    const status = resQty >= reqQty ? "RESERVED" : resQty > 0 ? "PARTIALLY_RESERVED" : "NOT_RESERVED";
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
 
-    const [created] = await db
-      .insert(rawMaterialReservations)
-      .values({
-        tenantId: validTenant,
-        plantId: resolvedPlant,
-        processingOrderId: order.id,
-        skuId: sku.id,
-        lotId: isValidUuid(data.lotId) ? data.lotId : null,
-        materialName: data.materialName || sku.name,
-        skuCode: sku.skuCode,
-        requiredQuantity: reqQty.toFixed(4),
-        allocatedQuantity: resQty.toFixed(4),
-        reservedQuantity: resQty.toFixed(4),
-        remainingReservationQuantity: resQty.toFixed(4),
-        uom: data.uom || sku.uom || "KG",
-        status,
-      })
-      .returning();
+      // Idempotency check inside transaction — prevents duplicate reservation on retries
+      if (idempotencyKey) {
+        const existingIdem = await client.query(
+          `SELECT * FROM public.raw_material_reservations
+            WHERE tenant_id = $1::uuid AND idempotency_key = $2
+            LIMIT 1`,
+          [validTenant, idempotencyKey]
+        );
+        if (existingIdem.rows[0]) {
+          const row = existingIdem.rows[0];
+          await client.query("COMMIT");
+          return {
+            id: row.id,
+            reservationId: row.id,
+            productionOrderId: row.processing_order_id,
+            skuId: row.sku_id,
+            lotId: row.lot_id,
+            skuCode: row.sku_code,
+            materialName: row.material_name,
+            requiredQty: Number(row.required_quantity),
+            reservedQty: Number(row.reserved_quantity),
+            uom: row.uom,
+            status: row.status,
+            staged: String(row.status || "").toUpperCase() === "STAGED",
+            idempotentReplay: true,
+            createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+          };
+        }
+      }
 
-    return {
-      id: created.id,
-      reservationId: created.id,
-      productionOrderId: created.processingOrderId,
-      skuId: created.skuId,
-      skuCode: created.skuCode,
-      materialName: created.materialName,
-      requiredQty: Number(created.requiredQuantity),
-      reservedQty: Number(created.reservedQuantity),
-      uom: created.uom,
-      status: created.status,
-      staged: false,
-      createdAt: created.createdAt instanceof Date ? created.createdAt.toISOString() : created.createdAt,
-    };
+      // Lock eligible RELEASED, non-expired, non-held inventory_lots in deterministic FEFO order (FOR UPDATE).
+      // This eliminates TOCTOU race conditions between concurrent reservation requests.
+      const lotParams: any[] = [validTenant, sku.id];
+      let lotWhereExtra = "";
+      if (requestedLotId) {
+        lotParams.push(requestedLotId);
+        lotWhereExtra = `AND il.id = $3::uuid`;
+      }
+
+      const lockedLotsRes = await client.query(
+        `SELECT il.id, il.lot_number, il.current_quantity, il.reserved_quantity, il.expiry_date, il.status
+           FROM public.inventory_lots il
+          WHERE il.tenant_id = $1::uuid
+            AND il.sku_id = $2::uuid
+            AND UPPER(COALESCE(il.status, '')) = 'RELEASED'
+            AND il.current_quantity > 0
+            AND (il.expiry_date IS NULL OR il.expiry_date > NOW())
+            AND NOT EXISTS (
+              SELECT 1 FROM public.quality_holds qh
+               WHERE qh.tenant_id = il.tenant_id
+                 AND UPPER(COALESCE(qh.status, '')) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+                 AND (qh.lot_number = il.lot_number OR qh.batch = il.lot_number)
+            )
+            ${lotWhereExtra}
+          ORDER BY il.expiry_date ASC NULLS LAST, il.created_at ASC, il.id ASC
+          FOR UPDATE`,
+        lotParams
+      );
+
+      const lockedLots = lockedLotsRes.rows;
+      let totalAvailable = 0;
+      for (const lot of lockedLots) {
+        const avail = Math.max(0, Number(lot.current_quantity || 0) - Number(lot.reserved_quantity || 0));
+        totalAvailable += avail;
+      }
+
+      if (totalAvailable <= 1e-9 || (!allowPartial && totalAvailable + 1e-9 < targetReserveQty)) {
+        await client.query("ROLLBACK");
+        throw new ConflictError(
+          `Insufficient unreserved stock available for SKU '${sku.skuCode}': requested ${targetReserveQty}, available ${Number(totalAvailable.toFixed(4))}.`
+        );
+      }
+
+      const allocatableTotal = Math.min(targetReserveQty, totalAvailable);
+      let remainingToAllocate = allocatableTotal;
+      let primaryLotId: string | null = requestedLotId;
+
+      // Atomically reserve stock on locked lot row(s) in FEFO order
+      for (const lot of lockedLots) {
+        if (remainingToAllocate <= 1e-9) break;
+        const lotFree = Math.max(0, Number(lot.current_quantity || 0) - Number(lot.reserved_quantity || 0));
+        if (lotFree <= 1e-9) continue;
+
+        const take = Math.min(remainingToAllocate, lotFree);
+        await client.query(
+          `UPDATE public.inventory_lots
+              SET reserved_quantity = reserved_quantity + $1::numeric,
+                  updated_at = NOW()
+            WHERE id = $2::uuid AND tenant_id = $3::uuid`,
+          [take.toFixed(4), lot.id, validTenant]
+        );
+        if (!primaryLotId) primaryLotId = lot.id;
+        remainingToAllocate = Math.max(0, remainingToAllocate - take);
+      }
+
+      const reservedQtyFinal = Number((allocatableTotal - remainingToAllocate).toFixed(4));
+      const status = reservedQtyFinal + 1e-9 >= reqQty ? "RESERVED" : "PARTIALLY_RESERVED";
+
+      const insertedRes = await client.query(
+        `INSERT INTO public.raw_material_reservations (
+           tenant_id, plant_id, processing_order_id, sku_id, lot_id,
+           material_name, sku_code, required_quantity, allocated_quantity,
+           reserved_quantity, remaining_reservation_quantity, uom, status, idempotency_key
+         )
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::numeric, $9::numeric, $9::numeric, $9::numeric, $10, $11, $12)
+         RETURNING *`,
+        [
+          validTenant,
+          resolvedPlant,
+          order.id,
+          sku.id,
+          primaryLotId,
+          data.materialName || sku.name,
+          sku.skuCode,
+          reqQty.toFixed(4),
+          reservedQtyFinal.toFixed(4),
+          data.uom || sku.uom || "KG",
+          status,
+          idempotencyKey,
+        ]
+      );
+
+      await client.query("COMMIT");
+      const created = insertedRes.rows[0];
+      return {
+        id: created.id,
+        reservationId: created.id,
+        productionOrderId: created.processing_order_id,
+        skuId: created.sku_id,
+        lotId: created.lot_id,
+        skuCode: created.sku_code,
+        materialName: created.material_name,
+        requiredQty: Number(created.required_quantity),
+        reservedQty: Number(created.reserved_quantity),
+        uom: created.uom,
+        status: created.status,
+        staged: false,
+        createdAt: created.created_at instanceof Date ? created.created_at.toISOString() : created.created_at,
+      };
+    } catch (err: any) {
+      await client.query("ROLLBACK").catch(() => null);
+      // Handle unique idempotency race gracefully if two identical keys arrived simultaneously
+      if (err?.code === "23505" && idempotencyKey) {
+        const replay = await pool.query(
+          `SELECT * FROM public.raw_material_reservations WHERE tenant_id = $1::uuid AND idempotency_key = $2 LIMIT 1`,
+          [validTenant, idempotencyKey]
+        );
+        if (replay.rows[0]) {
+          const row = replay.rows[0];
+          return {
+            id: row.id,
+            reservationId: row.id,
+            productionOrderId: row.processing_order_id,
+            skuId: row.sku_id,
+            lotId: row.lot_id,
+            skuCode: row.sku_code,
+            materialName: row.material_name,
+            requiredQty: Number(row.required_quantity),
+            reservedQty: Number(row.reserved_quantity),
+            uom: row.uom,
+            status: row.status,
+            staged: String(row.status || "").toUpperCase() === "STAGED",
+            idempotentReplay: true,
+            createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+          };
+        }
+      }
+      if (err?.code === "23514") {
+        throw new ConflictError("Concurrent stock update prevented over-reservation (database constraint enforced).");
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async stageMaterialReservation(tenantId: string, reservationId: string) {
