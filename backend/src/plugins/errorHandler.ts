@@ -70,13 +70,24 @@ export function errorHandler(error: FastifyError | Error, request: FastifyReques
     );
   }
 
-  // 6. Fallback Internal Server Error (Hide internal details in production)
-  const isProd = process.env.NODE_ENV === "production";
+  // 6. PostgreSQL Error Normalization (prevent leaking SQL/schema/constraint internals)
+  const pgCode = String((error as any)?.code || (error as any)?.cause?.code || "");
+  if (pgCode === "22P02") {
+    return reply.status(400).send(formatError("Invalid identifier or parameter format.", "INVALID_INPUT"));
+  }
+  if (pgCode === "23505") {
+    return reply.status(409).send(formatError("A record with the same unique identifier already exists.", "CONFLICT"));
+  }
+  if (pgCode === "23503") {
+    return reply.status(400).send(formatError("Referenced record does not exist or cannot be removed while in use.", "REFERENCE_ERROR"));
+  }
+  if (pgCode === "23514") {
+    return reply.status(409).send(formatError("Operation violates a data integrity constraint.", "CONSTRAINT_VIOLATION"));
+  }
+
+  // 7. Fallback Internal Server Error (Never leak SQL/stack traces to clients)
   return reply.status(500).send(
-    formatError(
-      isProd ? "An internal server error occurred" : error.message,
-      "INTERNAL_SERVER_ERROR"
-    )
+    formatError("An internal server error occurred", "INTERNAL_SERVER_ERROR")
   );
 }
 

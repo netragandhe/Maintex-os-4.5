@@ -1394,11 +1394,22 @@ export class WarehouseService {
 
     let matchedSku: any = null;
     if (targetLine.skuId && isValidUuid(targetLine.skuId)) {
-      const [s] = await db.select().from(skus).where(eq(skus.id, targetLine.skuId)).limit(1);
+      const [s] = await db
+        .select()
+        .from(skus)
+        .where(and(eq(skus.id, targetLine.skuId), eq(skus.tenantId, effectiveTenantId)))
+        .limit(1);
       matchedSku = s;
     }
     if (!matchedSku && input.skuId && isValidUuid(input.skuId)) {
-      const [s] = await db.select().from(skus).where(eq(skus.id, input.skuId)).limit(1);
+      const [s] = await db
+        .select()
+        .from(skus)
+        .where(and(eq(skus.id, input.skuId), eq(skus.tenantId, effectiveTenantId)))
+        .limit(1);
+      if (!s) {
+        throw new ForbiddenError("Selected SKU does not belong to your organization.");
+      }
       matchedSku = s;
     }
     if (!matchedSku && candidateSkuCode) {
@@ -1470,7 +1481,7 @@ export class WarehouseService {
     const [existingLot] = await db
       .select({ id: inventoryLots.id })
       .from(inventoryLots)
-      .where(eq(inventoryLots.lotNumber, lotNumber))
+      .where(and(eq(inventoryLots.tenantId, effectiveTenantId), eq(inventoryLots.lotNumber, lotNumber)))
       .limit(1);
     if (existingLot) {
       throw new ConflictError(`Lot Number "${lotNumber}" already exists. Duplicate receiving submission blocked.`);
@@ -1480,9 +1491,10 @@ export class WarehouseService {
       input.grnNumber || `GRN-${poNumber.replace(/[^A-Z0-9-]/gi, "")}-${Date.now().toString().slice(-6)}-${randomUUID().slice(0, 4).toUpperCase()}`
     ).trim();
 
-    const rawQa = String(input.qaStatus || "Pending Inspection").trim();
-    const isReleased = ["released", "qa released"].includes(rawQa.toLowerCase());
-    const lotStatus = isReleased ? "RELEASED" : "QUARANTINED";
+    // R14 / P0-06: Inbound PO receipts ALWAYS land in QUARANTINED (Pending Inspection).
+    // Callers cannot self-release incoming supplier stock via qaStatus="Released"; QA must inspect via /wms/inspect-accept.
+    const rawQa = "Pending Inspection";
+    const lotStatus = "QUARANTINED";
     const isPackaging = (matchedSku.category || "").toUpperCase().includes("PACK");
     const lotType = isPackaging ? "PACKAGING" : "RAW_MATERIAL";
     const unit = targetLine.unit || matchedSku.uom || "Units";

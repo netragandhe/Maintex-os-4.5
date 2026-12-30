@@ -1034,20 +1034,15 @@ export class AdminService {
     let mappedDbLogs: any[] = [];
     try {
       const isTenantUuid = typeof tenantId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId);
-      const dbLogs = isTenantUuid
-        ? await db
-            .select()
-            .from(auditLogs)
-            .where(eq(auditLogs.tenantId, tenantId))
-            .orderBy(sql`${auditLogs.createdAt} DESC`)
-            .limit(100)
-        : await db
-            .select()
-            .from(auditLogs)
-            .orderBy(sql`${auditLogs.createdAt} DESC`)
-            .limit(100);
+      if (!isTenantUuid) return [];
+      const dbLogs = await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.tenantId, tenantId))
+        .orderBy(sql`${auditLogs.createdAt} DESC`)
+        .limit(100);
 
-      const userList = await db.select().from(users);
+      const userList = await db.select().from(users).where(eq(users.tenantId, tenantId));
 
       mappedDbLogs = dbLogs.map((log, index) => {
         const user = userList.find((u) => u.id === log.userId);
@@ -1142,34 +1137,9 @@ export class AdminService {
     };
   }
 
-  async updateActivityLog(tenantId: string | undefined, logId: string, data: { action?: string; category?: string }) {
-    try {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(logId);
-      let targetId = logId;
-      if (!isUuid) {
-        const indexMatch = logId.match(/ACT-(\d+)/i);
-        if (indexMatch) {
-          const indexNum = parseInt(indexMatch[1], 10) - 801;
-          const logs = await db.select().from(auditLogs).orderBy(sql`${auditLogs.createdAt} DESC`).limit(150);
-          if (logs[indexNum]) targetId = logs[indexNum].id;
-        }
-      }
-      if (!isUuidString(tenantId)) throw new ValidationError("Authenticated organization is required.");
-      const updateValues: any = {};
-      if (data.action) updateValues.action = data.action;
-      if (data.category) updateValues.entityType = data.category;
-      const [updated] = await db
-        .update(auditLogs)
-        .set(updateValues)
-        .where(and(eq(auditLogs.id, targetId), eq(auditLogs.tenantId, tenantId)))
-        .returning();
-      if (!updated) throw new NotFoundError(`Audit log ${logId} not found.`);
-      return { success: true, updated };
-    } catch (err: any) {
-      if (err instanceof ValidationError || err instanceof NotFoundError) throw err;
-      console.warn("updateActivityLog error:", err.message);
-      return { success: false, message: err.message };
-    }
+  async updateActivityLog(_tenantId: string | undefined, _logId: string, _data: { action?: string; category?: string }) {
+    // Rule D8 / R05: Audit logs are immutable and must never be altered.
+    throw new ForbiddenError("Audit logs are immutable and cannot be modified.");
   }
 
   async deleteActivityLog(_tenantId: string | undefined, _logId: string) {
@@ -2498,28 +2468,9 @@ export class AdminService {
     }
   }
 
-  async updateAuditLog(tenantId: string | undefined, id: string, data: any) {
-    try {
-      const updatePayload: any = {};
-      if (data.action) updatePayload.action = data.action.toUpperCase();
-      if (data.entityType) updatePayload.entityType = data.entityType;
-      if (data.entityId) updatePayload.entityId = data.entityId;
-      if (data.oldValue !== undefined) updatePayload.oldValues = data.oldValue;
-      if (data.newValue !== undefined) updatePayload.newValues = data.newValue;
-      if (data.notes !== undefined) updatePayload.userAgent = data.notes;
-
-      if (!isUuidString(tenantId)) throw new ValidationError("Authenticated organization is required.");
-      const updated = await db
-        .update(auditLogs)
-        .set(updatePayload)
-        .where(and(eq(auditLogs.tenantId, tenantId), sql`(${auditLogs.id}::text = ${id} OR ${auditLogs.entityId} = ${id})`))
-        .returning();
-      if (updated.length === 0) throw new NotFoundError(`Audit log ${id} not found.`);
-      return { success: true, id, ...data };
-    } catch (e: any) {
-      console.error("updateAuditLog DB error:", e.message);
-      throw e;
-    }
+  async updateAuditLog(_tenantId: string | undefined, _id: string, _data: any) {
+    // Rule D8 / R05: Audit logs are immutable and must never be altered.
+    throw new ForbiddenError("Audit logs are immutable and cannot be modified.");
   }
 
   async deleteAuditLog(_tenantId: string | undefined, _id: string) {
