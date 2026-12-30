@@ -31,6 +31,8 @@ const WH_A = "00000000-0000-4000-8000-00000000b251";
 const LOT_A = "00000000-0000-4000-8000-00000000b252";
 const LOT_B = "00000000-0000-4000-8000-00000000b292";
 const SHIFT_A = "00000000-0000-4000-8000-00000000b261";
+const SHIFT_B = "00000000-0000-4000-8000-00000000b262";
+const SHIFT_C = "00000000-0000-4000-8000-00000000b263";
 const FC_MEC = "00000000-0000-4000-8000-00000000b271";
 const FC_ELC = "00000000-0000-4000-8000-00000000b272";
 
@@ -137,9 +139,12 @@ describe("Client Fixes Batch 2 (Backend)", () => {
 
     await pool.query(
       `INSERT INTO public.shifts (id, tenant_id, plant_id, code, name, start_time, end_time, is_active)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, 'B2-SHIFT-A', 'Shift A (Day)', '06:00', '14:00', true)
-       ON CONFLICT (id) DO UPDATE SET start_time = '06:00', end_time = '14:00'`,
-      [SHIFT_A, TENANT_A, PLANT_A]
+       VALUES
+         ($1::uuid, $4::uuid, $5::uuid, 'B2-SHIFT-A', 'Shift A (Day)', '06:00', '14:00', true),
+         ($2::uuid, $4::uuid, $5::uuid, 'B2-SHIFT-B', 'Shift B (Afternoon)', '14:00', '22:00', true),
+         ($3::uuid, $4::uuid, $5::uuid, 'B2-SHIFT-C', 'Shift C (Night)', '22:00', '06:00', true)
+       ON CONFLICT (id) DO UPDATE SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time`,
+      [SHIFT_A, SHIFT_B, SHIFT_C, TENANT_A, PLANT_A]
     );
 
     await pool.query(

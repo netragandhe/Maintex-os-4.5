@@ -631,6 +631,9 @@ export class MaintenanceService {
           updatedAt: endTime,
         }).where(and(eq(workOrders.id, wo.id), eq(workOrders.tenantId, tId)));
       }
+      if (wo) {
+        await this.markLinkedExceptionsInReview(tId, wo.id, tx);
+      }
       const assetId = dt?.assetId || wo?.assetId;
       if (assetId) {
         // Asset is operational again only if no other breakdown on it is still open.
@@ -1232,6 +1235,21 @@ export class MaintenanceService {
     return fullWo || wo;
   }
 
+  private async markLinkedExceptionsInReview(
+    tenantId: string,
+    workOrderId: string,
+    executor: Pick<typeof db, "execute"> = db
+  ): Promise<void> {
+    const tId = requireTenantId(tenantId);
+    await executor.execute(sql`
+      UPDATE public.pm_exceptions
+      SET status = 'In Review', updated_at = NOW()
+      WHERE work_order_id = ${workOrderId}::uuid
+        AND tenant_id = ${tId}::uuid
+        AND UPPER(status) = 'ACTIVE'
+    `);
+  }
+
   async updateWorkOrderStatus(tenantId: string, id: string, input: UpdateWorkOrderStatusInput) {
     const wo = await this.findTenantWorkOrder(tenantId, id);
     const next = String(input.status).toUpperCase();
@@ -1252,12 +1270,8 @@ export class MaintenanceService {
       })
       .where(and(eq(workOrders.id, wo.id), eq(workOrders.tenantId, wo.tenantId)))
       .returning();
-    if (next === "COMPLETED") {
-      await db.execute(sql`
-        UPDATE public.pm_exceptions
-        SET status = 'In Review', updated_at = NOW()
-        WHERE work_order_id = ${wo.id}::uuid AND tenant_id = ${wo.tenantId}::uuid AND UPPER(status) = 'ACTIVE'
-      `);
+    if (next === "COMPLETED" || next === "CLOSED") {
+      await this.markLinkedExceptionsInReview(wo.tenantId, wo.id);
     }
     return updated;
   }
@@ -1331,6 +1345,10 @@ export class MaintenanceService {
       })
       .where(and(eq(workOrders.id, targetId), eq(workOrders.tenantId, tId)))
       .returning();
+
+    if (normalizedStatus === "COMPLETED" || normalizedStatus === "CLOSED") {
+      await this.markLinkedExceptionsInReview(tId, targetId);
+    }
 
     const fullUpdated = await db.query.workOrders.findFirst({
       where: eq(workOrders.id, targetId),
@@ -3193,11 +3211,7 @@ export class MaintenanceService {
              description = CASE WHEN ${note}::text = '' THEN description ELSE CONCAT(COALESCE(description, ''), E'\n[Sign-off]: ', ${note}::text) END,
              updated_at = ${now}
        WHERE id = ${wo.id} AND tenant_id = ${wo.tenantId}`);
-    await db.execute(sql`
-      UPDATE public.pm_exceptions
-      SET status = 'In Review', updated_at = NOW()
-      WHERE work_order_id = ${wo.id}::uuid AND tenant_id = ${wo.tenantId}::uuid AND UPPER(status) = 'ACTIVE'
-    `);
+    await this.markLinkedExceptionsInReview(wo.tenantId, wo.id);
     return { ...(await this.findTenantWorkOrder(tenantId, wo.id)), signedOffBy: signerUserId, signedOffAt: now };
   }
 

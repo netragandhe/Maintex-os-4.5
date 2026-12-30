@@ -12,6 +12,7 @@ import { CreateProductionOrderInput, UpdateProductionOrderInput, UpdateBatchStep
 import { NotFoundError, ValidationError, ConflictError, BadRequestError, InsufficientInventoryError, ForbiddenError, BusinessRuleError, UnauthorizedError } from "../../shared/errors/AppError.js";
 import { verifySignature } from "../../shared/services/signature.service.js";
 import { normalizeUom } from "../../shared/utils/unitConverter.js";
+import { validateShiftHandoffTransition } from "../../shared/utils/shiftHandoff.js";
 
 const ORDER_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
   PLANNED: ["RELEASED", "CANCELLED"],
@@ -2180,10 +2181,7 @@ export class ProductionService {
     const shiftTo = String(input?.shiftTo || "").trim();
     const receivedBy = String(input?.receivedBy || "").trim();
     const notes = String(input?.notes || "").trim();
-    if (!shiftFrom || !shiftTo) throw new ValidationError("Outgoing and incoming shifts are required.");
-    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase()) {
-      throw new ValidationError("Incoming shift must be different from the outgoing shift.");
-    }
+    await validateShiftHandoffTransition(tid, scope, shiftFrom, shiftTo);
     if (!receivedBy) throw new ValidationError("The receiving shift lead is required.");
     if (!notes) throw new ValidationError("Shift handoff notes are required.");
 

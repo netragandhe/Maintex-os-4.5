@@ -33,6 +33,7 @@ import { StatCard } from "../../components/common/StatCard";
 import { useProduction } from "../../context/ProductionContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import { useApp } from "../../context/AppContext";
+import { useRole } from "../../context/RoleContext";
 import productionService from "../../services/productionService";
 import masterDataService from "../../services/masterDataService";
 import planningService from "../../services/planningService";
@@ -50,6 +51,7 @@ export function ProductionOrdersPage() {
   } = useProduction();
 
   const { companies = [], companiesLoaded = false, plants = [], skus = [], lines = [], uoms = [], boms = [] } = useMasterData();
+  const { currentRole } = useRole() || {};
   const [liveBoms, setLiveBoms] = useState([]);
   const [liveApsSchedules, setLiveApsSchedules] = useState([]);
   const { addToast } = useApp();

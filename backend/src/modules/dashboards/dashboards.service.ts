@@ -25,6 +25,7 @@ import { logAuditTrail } from "../../middleware/auditContext.js";
 import { exceptionsService } from "../exceptions/exceptions.service.js";
 import { eq, and, or, inArray, ilike, desc, asc, sql } from "drizzle-orm";
 import { sealQaAudit } from "../../shared/utils/auditHash.js";
+import { validateShiftHandoffTransition, loadConfiguredPlantShifts, normalizeShiftKey } from "../../shared/utils/shiftHandoff.js";
 
 function formatRelativeTime(dateInput: any): string {
   if (!dateInput) return "Just now";
@@ -5521,22 +5522,6 @@ export class DashboardsService {
     if (!shiftFrom || !shiftTo) {
       throw new ValidationError("Outgoing and incoming shifts are required.");
     }
-    const normalizeShiftKey = (raw: string): "A" | "B" | "C" | null => {
-      const s = raw.trim().toUpperCase();
-      if (s === "A" || s === "SHIFT A" || s === "SHIFT_A" || s.includes("SHIFT A") || s.includes("MORNING")) return "A";
-      if (s === "B" || s === "SHIFT B" || s === "SHIFT_B" || s.includes("SHIFT B") || s.includes("EVENING") || s.includes("AFTERNOON")) return "B";
-      if (s === "C" || s === "SHIFT C" || s === "SHIFT_C" || s.includes("SHIFT C") || s.includes("NIGHT")) return "C";
-      return null;
-    };
-    const fromKey = normalizeShiftKey(shiftFrom);
-    const toKey = normalizeShiftKey(shiftTo);
-    const validTransitions: Record<string, string> = { A: "B", B: "C", C: "A" };
-    if (shiftFrom.toLowerCase() === shiftTo.toLowerCase() || (fromKey && toKey && fromKey === toKey)) {
-      throw new ValidationError("Incoming shift must be different from the outgoing shift.");
-    }
-    if (fromKey && toKey && validTransitions[fromKey] !== toKey) {
-      throw new ValidationError(`Invalid shift handoff transition from Shift ${fromKey} to Shift ${toKey}. Allowed transitions are A -> B, B -> C, and C -> A (next day).`);
-    }
     if (!receivedBy) {
       throw new ValidationError("Receiving shift operator or lead is required.");
     }
@@ -5555,6 +5540,7 @@ export class DashboardsService {
     const handoffId = `HO-${randomUUID().slice(0, 8).toUpperCase()}`;
     const timestamp = new Date().toISOString().replace("T", " ").substring(0, 16);
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
+    await validateShiftHandoffTransition(validTenant, validPlant, shiftFrom, shiftTo);
 
     let validUser: string | null = authenticatedUserId;
     let handedOverByName = "Operator";
@@ -7481,9 +7467,35 @@ export class DashboardsService {
   async addSupervisorStaffing(tenantId: string, payload: any) {
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, payload?.plantId);
 
-    const timingParts = (payload.shiftTiming || "06:00 - 14:30").split("-").map((t: string) => t.trim());
-    const startTime = timingParts[0] || "06:00";
-    const endTime = timingParts[1] || "14:30";
+    let startTime = String(payload?.startTime || "").trim();
+    let endTime = String(payload?.endTime || "").trim();
+    if ((!startTime || !endTime) && payload?.shiftTiming && String(payload.shiftTiming).includes("-")) {
+      const timingParts = String(payload.shiftTiming).split("-").map((t: string) => t.trim());
+      if (timingParts[0] && timingParts[1]) {
+        startTime = timingParts[0];
+        endTime = timingParts[1];
+      }
+    }
+    if (!startTime || !endTime) {
+      const configuredShifts = await loadConfiguredPlantShifts(validTenant, validPlant);
+      const targetName = String(payload?.shiftName || "").trim();
+      const targetCode = String(payload?.shiftCode || "").trim();
+      const targetKey = normalizeShiftKey(targetName || targetCode);
+      const matched = configuredShifts.find((s) => {
+        if (targetCode && s.code && s.code.trim().toLowerCase() === targetCode.toLowerCase()) return true;
+        if (targetName && s.name && s.name.trim().toLowerCase() === targetName.toLowerCase()) return true;
+        if (targetKey && normalizeShiftKey(`${s.code || ""} ${s.name || ""}`) === targetKey) return true;
+        return false;
+      });
+      if (matched?.start_time && matched?.end_time) {
+        startTime = matched.start_time;
+        endTime = matched.end_time;
+      }
+    }
+    if (!startTime || !endTime) {
+      throw new ValidationError("Shift timing is required (no configured shift times found for this plant).");
+    }
+
     const code = `SHIFT_${Date.now().toString().slice(-4)}`;
     const line = payload.line || "Line 1 — Packaging";
     const supervisor = payload.supervisor || "Supervisor";

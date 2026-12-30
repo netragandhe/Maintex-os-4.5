@@ -1,32 +1,52 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useExceptions } from "../../context/ExceptionContext";
 import { useApp } from "../../context/AppContext";
 import { Card } from "../../components/common/Card";
 import { Button } from "../../components/common/Button";
 import { Badge } from "../../components/common/Badge";
-import { AlertOctagon, Check, Zap, Box } from "lucide-react";
+import { AlertOctagon, Check, RefreshCw } from "lucide-react";
 import { dashboardService } from "../../services/dashboardService";
 
 export function Exceptions() {
   const { exceptions, loadError, refreshExceptions, updateExceptionStatus } = useExceptions();
   const { addToast } = useApp();
   const [list, setList] = useState([]);
+  const [escalationsError, setEscalationsError] = useState(null);
+  const [retrying, setRetrying] = useState(false);
   const [stageFilter, setStageFilter] = useState("ALL"); // ALL | PROCESSING | PACKAGING
 
-  useEffect(() => {
-    dashboardService.getEscalations()
-      .then((data) => {
-        if (data && Array.isArray(data) && data.length > 0) {
-          setList(data);
-        } else {
-          setList(exceptions);
-        }
-      })
-      .catch((err) => {
-        console.warn("[Supervisor Exceptions] API fetch warning:", err.message);
+  const fetchEscalations = useCallback(async () => {
+    try {
+      setEscalationsError(null);
+      const data = await dashboardService.getEscalations();
+      if (data && Array.isArray(data) && data.length > 0) {
+        setList(data);
+      } else {
         setList(exceptions);
-      });
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || "Failed to load escalations";
+      setEscalationsError(msg);
+    }
   }, [exceptions]);
+
+  useEffect(() => {
+    fetchEscalations();
+  }, [fetchEscalations]);
+
+  const combinedError = loadError || escalationsError;
+
+  const handleRetry = async () => {
+    setRetrying(true);
+    try {
+      await Promise.all([
+        typeof refreshExceptions === "function" ? refreshExceptions() : Promise.resolve(),
+        fetchEscalations()
+      ]);
+    } finally {
+      setRetrying(false);
+    }
+  };
 
   const getExceptionStage = (ex) => {
     const explicitStage = (ex.stage || "").toUpperCase();
@@ -141,38 +161,58 @@ export function Exceptions() {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        {filteredList.map((ex) => {
-          const stg = getExceptionStage(ex);
-          return (
-            <Card key={ex.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", borderLeft: ex.status !== "Resolved" ? "4px solid #EF4444" : "4px solid var(--border-subtle)", backgroundColor: "#FFFFFF", padding: "16px" }}>
+        {combinedError ? (
+          <Card style={{ borderLeft: "4px solid #EF4444", backgroundColor: "#FFFFFF", padding: "20px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <AlertOctagon size={16} color="#EF4444" />
-                  <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>{ex.id}</span>
-                  <Badge variant={ex.status === "Resolved" ? "emerald" : "danger"}>{ex.status}</Badge>
-                  <Badge variant={stg === "SAFETY" ? "rose" : stg === "PROCESSING" ? "purple" : "blue"}>
-                    {stg === "SAFETY" ? "🚨 Safety (Plant-Wide)" : stg === "PROCESSING" ? "⚡ Processing Hall" : "📦 Packaging Line"}
-                  </Badge>
-                  {ex.workOrderNumber && (
-                    <Badge variant="cyan">
-                      WO: {ex.workOrderNumber}{ex.workOrderStatus ? ` (${ex.workOrderStatus})` : ""}
-                    </Badge>
-                  )}
-                </div>
-                <div style={{ fontWeight: 700, marginTop: "6px", color: "var(--text-primary)" }}>{ex.title}</div>
-                <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
-                  Details: {ex.details} • Discovered: {ex.discoveredAt || ex.createdAt}
+                <div style={{ fontSize: "15px", fontWeight: 800, color: "#B91C1C" }}>Status unavailable</div>
+                <div style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
+                  {combinedError}
                 </div>
               </div>
+              <Button variant="secondary" size="sm" icon={RefreshCw} onClick={handleRetry} disabled={retrying}>
+                {retrying ? "Retrying..." : "Retry"}
+              </Button>
+            </div>
+          </Card>
+        ) : filteredList.length === 0 ? (
+          <Card style={{ backgroundColor: "#FFFFFF", padding: "24px", textAlign: "center", color: "var(--text-secondary)" }}>
+            No active exceptions
+          </Card>
+        ) : (
+          filteredList.map((ex) => {
+            const stg = getExceptionStage(ex);
+            return (
+              <Card key={ex.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", borderLeft: ex.status !== "Resolved" ? "4px solid #EF4444" : "4px solid var(--border-subtle)", backgroundColor: "#FFFFFF", padding: "16px" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    <AlertOctagon size={16} color="#EF4444" />
+                    <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>{ex.id}</span>
+                    <Badge variant={ex.status === "Resolved" ? "emerald" : "danger"}>{ex.status}</Badge>
+                    <Badge variant={stg === "SAFETY" ? "rose" : stg === "PROCESSING" ? "purple" : "blue"}>
+                      {stg === "SAFETY" ? "🚨 Safety (Plant-Wide)" : stg === "PROCESSING" ? "⚡ Processing Hall" : "📦 Packaging Line"}
+                    </Badge>
+                    {ex.workOrderNumber && (
+                      <Badge variant="cyan">
+                        WO: {ex.workOrderNumber}{ex.workOrderStatus ? ` (${ex.workOrderStatus})` : ""}
+                      </Badge>
+                    )}
+                  </div>
+                  <div style={{ fontWeight: 700, marginTop: "6px", color: "var(--text-primary)" }}>{ex.title}</div>
+                  <div style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
+                    Details: {ex.details} • Discovered: {ex.discoveredAt || ex.createdAt}
+                  </div>
+                </div>
 
-              {ex.status !== "Resolved" && (
-                <Button variant="success" size="sm" icon={Check} onClick={() => handleResolveException(ex.id)}>
-                  Resolve Alarm
-                </Button>
-              )}
-            </Card>
-          );
-        })}
+                {ex.status !== "Resolved" && (
+                  <Button variant="success" size="sm" icon={Check} onClick={() => handleResolveException(ex.id)}>
+                    Resolve Alarm
+                  </Button>
+                )}
+              </Card>
+            );
+          })
+        )}
       </div>
     </div>
   );

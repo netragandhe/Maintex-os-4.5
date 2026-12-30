@@ -39,7 +39,7 @@ This document records the backend API changes implemented in Batch 2 for fronten
     - **New fields**:
       - `activeSkusCount: number`
       - `inactiveSkusCount: number`
-      - `skuCategoryCounts: Record<string, number>` (keys are canonical category labels; totals sum to `skusCount`).
+      - `skuCategoryCounts: Record<string, number>` (keys are canonical category codes such as `"RAW_MATERIAL"`, `"FINISHED_GOODS"`, `"SEMI_FINISHED"`, `"PACKAGING"`, `"CONSUMABLE"`, `"UNCATEGORISED"`; totals sum to `skusCount`).
 
 ---
 
@@ -94,11 +94,12 @@ This document records the backend API changes implemented in Batch 2 for fronten
 
 ## F13 — Shifts, Staffing & Shift Handoff
 
-- **Endpoint**: `POST /api/v1/dashboards/operator/shift-handoff/submit`
+- **Endpoints**: `POST /api/v1/dashboards/operator/shift-handoff/submit` & `POST /api/v1/production/shift-handoffs`
   - **Roles**: `operator`, `line_lead`, `supervisor`, `plant_manager`, `admin`
-  - **Validation**: Enforces `A -> B`, `B -> C`, `C -> A` (next day). Rejects same-shift (`B -> B`) and skipped-shift (`A -> C`) handoffs with `400`.
-- **Endpoint**: `GET /api/v1/dashboards/supervisor/staffing` & `PATCH /api/v1/dashboards/supervisor/staffing/:id`
+  - **Validation**: Enforces `A -> B`, `B -> C`, `C -> A` (next day) using the shared `validateShiftHandoffTransition` helper, matching names against the shifts configured for the plant. Rejects same-shift (`B -> B`), skipped-shift (`A -> C`), and unconfigured custom shift names with `400`.
+- **Endpoints**: `GET /api/v1/dashboards/supervisor/staffing`, `POST /api/v1/dashboards/supervisor/staffing` & `PATCH /api/v1/dashboards/supervisor/staffing/:id`
   - Returns `shiftTiming: string | null` (`null` if no `start_time`/`end_time` configured in `public.shifts`).
+  - `POST` (`addSupervisorStaffing`) uses the provided `shiftTiming`/`startTime`+`endTime` or the matching configured plant shift's times; returns `400` if no configured shift times exist (no `"06:00 - 14:30"` default).
   - `PATCH` preserves existing `start_time`/`end_time` when `shiftTiming` is omitted, and returns `404` if the shift ID is not found for the tenant.
   - **Not done (deferred — requires schema migration)**: `addSupervisorStaffing` still writes to `public.shifts` because no separate `staffing_rosters` table exists.
 
