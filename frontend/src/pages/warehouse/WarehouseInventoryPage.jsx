@@ -21,6 +21,7 @@ import { useInventory } from "../../context/InventoryContext";
 import { useApp } from "../../context/AppContext";
 import { useMasterData } from "../../context/MasterDataContext";
 import warehouseService from "../../services/warehouseService";
+import { SKU_CATEGORY_OPTIONS, getSkuCategoryCode, getSkuCategoryLabel, formatSkuUom } from "../../utils/skuCategory";
 
 export function WarehouseInventoryPage() {
   const { lots = [], setLots, zones = [], addLot, removeLot } = useInventory();
@@ -97,15 +98,17 @@ export function WarehouseInventoryPage() {
   const getTotalQty = (l) => Number(l?.quantity !== undefined ? l.quantity : l?.currentQuantity !== undefined ? l.currentQuantity : 0);
   const getReservedQty = (l) => Number(l?.reservedQuantity !== undefined ? l.reservedQuantity : 0);
   const getAvailableQty = (l) => Math.max(0, getTotalQty(l) - getReservedQty(l));
-  const getUOM = (l) => (typeof l?.unit === "string" ? l.unit : (typeof l?.uom === "string" ? l.uom : "units"));
+  const getUOM = (l) => formatSkuUom(typeof l?.unit === "string" ? l.unit : (typeof l?.uom === "string" ? l.uom : "units"));
   const getExpiry = (l) => l?.expiryDate ? (typeof l.expiryDate === "string" ? l.expiryDate.split("T")[0] : new Date(l.expiryDate).toISOString().split("T")[0]) : "—";
-  const getCategory = (l) => {
-    const raw = String(l?.category || l?.sku?.category || l?.lotType || "").toUpperCase();
-    if (raw.includes("FINISHED")) return "Finished Goods";
-    if (raw.includes("WIP")) return "WIP / In-Process";
-    if (raw.includes("PACK")) return "Packaging";
-    return "Raw Material";
+  const getCategoryCode = (l) => {
+    const rawType = String(l?.lotType || "").toUpperCase();
+    if (l?.sku?.categoryCode || l?.sku?.category || l?.category) {
+      return getSkuCategoryCode({ categoryCode: l?.sku?.categoryCode || l?.categoryCode, category: l?.sku?.category || l?.category });
+    }
+    if (rawType.includes("WIP")) return "SEMI_FINISHED";
+    return getSkuCategoryCode(rawType);
   };
+  const getCategory = (l) => getSkuCategoryLabel(getCategoryCode(l));
 
   const inStockCount = (lots || []).filter((l) => getTotalQty(l) > 0).length;
   const outOfStockCount = (lots || []).filter((l) => getTotalQty(l) <= 0).length;
@@ -125,7 +128,7 @@ export function WarehouseInventoryPage() {
     const loc = String(getLocation(l) || "").toLowerCase();
 
     const matchesSearch = id.includes(q) || name.includes(q) || code.includes(q) || loc.includes(q);
-    const matchesCat = categoryFilter === "ALL" || getCategory(l) === categoryFilter;
+    const matchesCat = categoryFilter === "ALL" || getCategoryCode(l) === categoryFilter;
     const matchesStock =
       stockFilter === "ALL" ||
       (stockFilter === "IN_STOCK" ? getTotalQty(l) > 0 : getTotalQty(l) <= 0);
@@ -370,16 +373,16 @@ export function WarehouseInventoryPage() {
 
             <span style={{ fontSize: "12px", color: "var(--text-muted)", fontWeight: 700 }}>Category:</span>
             <select
+              aria-label="Filter inventory by category"
               className="form-select"
-              style={{ height: "36px", minWidth: "130px", fontSize: "12px", backgroundColor: "#FFFFFF" }}
+              style={{ height: "36px", minWidth: "150px", fontSize: "12px", backgroundColor: "#FFFFFF" }}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
             >
               <option value="ALL">All Categories</option>
-              <option value="Raw Material">Raw Material</option>
-              <option value="WIP / In-Process">WIP / In-Process</option>
-              <option value="Packaging">Packaging</option>
-              <option value="Finished Goods">Finished Goods</option>
+              {SKU_CATEGORY_OPTIONS.map((c) => (
+                <option key={c.code} value={c.code}>{c.label}</option>
+              ))}
             </select>
           </div>
         </div>

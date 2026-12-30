@@ -31,6 +31,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useNavigate } from "react-router-dom";
 import maintenanceService from "../../services/maintenanceService";
+import { NO_DATA_LABEL, formatCurrency, formatHours, formatPercent, isMissingMetric } from "../../utils/metricFormat";
 
 export function ReliabilityAnalytics() {
   const { reliabilityMetrics, repeatFailures = [], refreshReliability } = useCMMS();
@@ -71,12 +72,12 @@ export function ReliabilityAnalytics() {
 
   const activeMetrics = reliabilityData || reliabilityMetrics || {};
   const plantOverall = activeMetrics.plantOverall || {
-    mtbfHours: 0,
-    mttrHours: 0,
-    overallAvailability: 0,
-    repeatFailureRate: 0,
-    unplannedDowntimeHoursMonth: 0,
-    totalMaintenanceCostMonth: 0,
+    mtbfHours: null,
+    mttrHours: null,
+    overallAvailability: null,
+    repeatFailureRate: null,
+    unplannedDowntimeHoursMonth: null,
+    totalMaintenanceCostMonth: null,
   };
 
   const assetRankingList = activeMetrics.assetRanking || [];
@@ -107,8 +108,8 @@ export function ReliabilityAnalytics() {
       header: "MTBF (hrs)",
       accessor: "mtbf",
       render: (val) => (
-        <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: val > 400 ? "#10B981" : val > 250 ? "#F59E0B" : "#EF4444" }}>
-          {val}h
+        <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: isMissingMetric(val) ? "var(--text-muted)" : val > 400 ? "#10B981" : val > 250 ? "#F59E0B" : "#EF4444" }}>
+          {formatHours(val)}
         </span>
       )
     },
@@ -117,7 +118,7 @@ export function ReliabilityAnalytics() {
       accessor: "mttr",
       render: (val) => (
         <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>
-          {val}h
+          {formatHours(val)}
         </span>
       )
     },
@@ -125,8 +126,8 @@ export function ReliabilityAnalytics() {
       header: "Asset Availability",
       accessor: "availability",
       render: (val) => (
-        <span style={{ fontWeight: 700, color: val > 95 ? "#10B981" : val > 90 ? "#38BDF8" : "#EF4444" }}>
-          {val}%
+        <span style={{ fontWeight: 700, color: isMissingMetric(val) ? "var(--text-muted)" : val > 95 ? "#10B981" : val > 90 ? "#38BDF8" : "#EF4444" }}>
+          {formatPercent(val)}
         </span>
       )
     },
@@ -134,8 +135,8 @@ export function ReliabilityAnalytics() {
       header: "Downtime (hrs)",
       accessor: "downtimeHours",
       render: (val) => (
-        <span style={{ fontFamily: "var(--font-mono)", color: val > 15 ? "#EF4444" : "var(--text-primary)" }}>
-          {val}h
+        <span style={{ fontFamily: "var(--font-mono)", color: isMissingMetric(val) ? "var(--text-muted)" : val > 15 ? "#EF4444" : "var(--text-primary)" }}>
+          {formatHours(val)}
         </span>
       )
     },
@@ -269,44 +270,44 @@ export function ReliabilityAnalytics() {
       >
         <StatCard
           title="Plant MTBF"
-          value={`${plantOverall.mtbfHours || 0}h`}
+          value={formatHours(plantOverall.mtbfHours)}
           unit=""
           icon={Activity}
           colorVariant="cyan"
         />
         <StatCard
           title="Plant MTTR"
-          value={`${plantOverall.mttrHours || 0}h`}
+          value={formatHours(plantOverall.mttrHours)}
           unit=""
           icon={Clock}
           colorVariant="amber"
         />
         <StatCard
           title="Asset Availability"
-          value={`${plantOverall.overallAvailability ?? 0}%`}
+          value={formatPercent(plantOverall.overallAvailability)}
           unit=""
           icon={Gauge}
           colorVariant="blue"
         />
         <StatCard
           title="Repeat Breakdown Rate"
-          value={`${plantOverall.repeatFailureRate || 0}%`}
+          value={formatPercent(plantOverall.repeatFailureRate)}
           unit=""
           icon={RotateCcw}
           colorVariant="rose"
         />
         <StatCard
           title="Unplanned Downtime (Mo)"
-          value={`${plantOverall.unplannedDowntimeHoursMonth || 0}h`}
+          value={formatHours(plantOverall.unplannedDowntimeHoursMonth)}
           unit=""
           icon={AlertTriangle}
           colorVariant="amber"
         />
         <StatCard
           title="Maintenance Cost (Mo)"
-          value={`$${(plantOverall.totalMaintenanceCostMonth || 0).toLocaleString()}`}
-          unit="USD"
-          trend={{ value: "Completed Jobs", isPositive: true, text: "actual spend" }}
+          value={formatCurrency(plantOverall.totalMaintenanceCostMonth, 0)}
+          unit={isMissingMetric(plantOverall.totalMaintenanceCostMonth) ? "" : "USD"}
+          trend={{ value: isMissingMetric(plantOverall.totalMaintenanceCostMonth) ? NO_DATA_LABEL : "Completed Jobs", isPositive: true, text: isMissingMetric(plantOverall.totalMaintenanceCostMonth) ? "" : "actual spend" }}
           icon={DollarSign}
           colorVariant="emerald"
         />

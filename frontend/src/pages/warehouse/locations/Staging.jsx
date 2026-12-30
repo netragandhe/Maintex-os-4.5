@@ -28,6 +28,7 @@ import { useApp } from "../../../context/AppContext";
 import { useInventory } from "../../../context/InventoryContext";
 import warehouseService from "../../../services/warehouseService";
 import { CLIENT_BRANDING } from "../../../config/branding";
+import { getSkuCategoryCode, getSkuCategoryLabel, formatSkuUom } from "../../../utils/skuCategory";
 
 export function Staging() {
   const { addToast } = useApp();
@@ -84,10 +85,11 @@ export function Staging() {
       (lot.supplier && lot.supplier.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (lot.poNumber && lot.poNumber.toLowerCase().includes(searchTerm.toLowerCase()));
 
+    const catCode = getSkuCategoryCode(lot);
     const matchesCategory = 
       categoryFilter === "ALL" || 
-      (categoryFilter === "RAW" && lot.category === "Raw Material") ||
-      (categoryFilter === "PKG" && lot.category === "Packaging");
+      (categoryFilter === "RAW" && catCode === "RAW_MATERIAL") ||
+      (categoryFilter === "PKG" && catCode === "PACKAGING");
 
     const qaLower = (lot.qaStatus || "").toLowerCase();
     const matchesQA = 
@@ -403,14 +405,14 @@ export function Staging() {
 
                     <span style={{
                       padding: "3px 8px",
-                      backgroundColor: lot.category === "Raw Material" ? "rgba(16, 185, 129, 0.1)" : "rgba(14, 165, 233, 0.1)",
-                      color: lot.category === "Raw Material" ? "#047857" : "#0369a1",
-                      border: `1px solid ${lot.category === "Raw Material" ? "rgba(16, 185, 129, 0.25)" : "rgba(14, 165, 233, 0.25)"}`,
+                      backgroundColor: getSkuCategoryCode(lot) === "RAW_MATERIAL" ? "rgba(16, 185, 129, 0.1)" : "rgba(14, 165, 233, 0.1)",
+                      color: getSkuCategoryCode(lot) === "RAW_MATERIAL" ? "#047857" : "#0369a1",
+                      border: `1px solid ${getSkuCategoryCode(lot) === "RAW_MATERIAL" ? "rgba(16, 185, 129, 0.25)" : "rgba(14, 165, 233, 0.25)"}`,
                       borderRadius: "4px",
                       fontSize: "11px",
                       fontWeight: 750
                     }}>
-                      {lot.category}
+                      {getSkuCategoryLabel(lot)}
                     </span>
 
                     <span style={{ fontSize: "12px", color: "#6B5B4E", fontFamily: "var(--font-mono, monospace)" }}>
@@ -455,7 +457,7 @@ export function Staging() {
                   {/* Quantity and Pallets Badge */}
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontSize: "19px", fontWeight: 900, color: "#2B1D11" }}>
-                      {typeof lot.quantity === "number" ? lot.quantity.toLocaleString() : lot.quantity} <span style={{ fontSize: "13px", fontWeight: 700, color: "#6B5B4E" }}>{lot.unit}</span>
+                      {typeof lot.quantity === "number" ? lot.quantity.toLocaleString() : lot.quantity} <span style={{ fontSize: "13px", fontWeight: 700, color: "#6B5B4E" }}>{formatSkuUom(lot.unit)}</span>
                     </div>
                     <div style={{ fontSize: "12px", color: "#8C7B6E", fontWeight: 600 }}>
                       {lot.palletsCount || 2} Physical Pallets Staged

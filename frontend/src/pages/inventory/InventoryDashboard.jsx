@@ -21,6 +21,7 @@ import { DataTable } from "../../components/tables/DataTable";
 import { Modal } from "../../components/common/Modal";
 import { useInventory } from "../../context/InventoryContext";
 import { useApp } from "../../context/AppContext";
+import { getSkuCategoryCode, getSkuCategoryLabel, formatSkuUom } from "../../utils/skuCategory";
 
 export function InventoryDashboard() {
   const { lots, zones, addLot, transferLotLocation } = useInventory();
@@ -37,8 +38,8 @@ export function InventoryDashboard() {
   const [recSupplier, setRecSupplier] = useState("Regional Meat Supplier");
 
   const totalLots = lots.length;
-  const rawLots = lots.filter((l) => l.category === "Raw Material").length;
-  const fgLots = lots.filter((l) => l.category === "Finished Goods").length;
+  const rawLots = lots.filter((l) => getSkuCategoryCode(l) === "RAW_MATERIAL").length;
+  const fgLots = lots.filter((l) => getSkuCategoryCode(l) === "FINISHED_GOODS").length;
 
   const handleTransfer = (e) => {
     e.preventDefault();
@@ -89,7 +90,7 @@ export function InventoryDashboard() {
       render: (val, row) => (
         <div>
           <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-primary)" }}>{val}</div>
-          <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{row.materialCode} • {row.category}</div>
+          <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{row.materialCode} • {getSkuCategoryLabel(row)}</div>
         </div>
       )
     },
@@ -98,7 +99,7 @@ export function InventoryDashboard() {
       accessor: "quantity",
       render: (val, row) => (
         <span style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "#FFFFFF" }}>
-          {val.toLocaleString()} {row.unit}
+          {val.toLocaleString()} {formatSkuUom(row.unit)}
         </span>
       )
     },

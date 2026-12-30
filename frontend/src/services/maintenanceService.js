@@ -117,8 +117,13 @@ export const maintenanceService = {
     return apiClient.patch("/maintenance/profile", profileData);
   },
 
-  async getFailureCodes() {
-    return apiClient.get("/maintenance/failure-codes");
+  async getFailureCodes(category) {
+    const query = category ? `?category=${encodeURIComponent(category)}` : "";
+    return apiClient.get(`/maintenance/failure-codes${query}`);
+  },
+
+  async getTechnicians() {
+    return apiClient.get("/maintenance/technicians");
   },
 
   async createFailureCode(data) {
