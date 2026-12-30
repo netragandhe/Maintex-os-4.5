@@ -208,15 +208,24 @@ describe("Release Blockers F01-F04 + Build Safety", () => {
     const w3 = addIsoWeeks(currentIso, -2);
     const w4 = addIsoWeeks(currentIso, -1);
 
-    // Insert 4 completed weeks in demand_history: 100, 120, 80, 100
+    // Insert 4 completed weeks in demand_history for plant A1: 100, 120, 80, 100
     await pool.query(
-      `INSERT INTO public.demand_history (tenant_id, sku_id, product_code, period, actual_shipped_volume)
+      `INSERT INTO public.demand_history (tenant_id, plant_id, sku_id, product_code, period, actual_shipped_volume)
        VALUES
-         ($1::uuid, $2::uuid, 'DM-FG-FCST-01', $3, 100),
-         ($1::uuid, $2::uuid, 'DM-FG-FCST-01', $4, 120),
-         ($1::uuid, $2::uuid, 'DM-FG-FCST-01', $5, 80),
-         ($1::uuid, $2::uuid, 'DM-FG-FCST-01', $6, 100)`,
-      [TENANT_A, SKU_FORECAST, w1.key, w2.key, w3.key, w4.key]
+         ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $3, 100),
+         ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $4, 120),
+         ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $5, 80),
+         ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $6, 100)`,
+      [TENANT_A, SKU_FORECAST, w1.key, w2.key, w3.key, w4.key, PLANT_A1]
+    );
+    // F02 plant scope: the same weeks shipped from ANOTHER plant must not change Plant A1's forecast.
+    await pool.query(
+      `INSERT INTO public.demand_history (tenant_id, plant_id, sku_id, product_code, period, actual_shipped_volume)
+       VALUES ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $3, 50),
+              ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $4, 50),
+              ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $5, 50),
+              ($1::uuid, $7::uuid, $2::uuid, 'DM-FG-FCST-01', $6, 50)`,
+      [TENANT_A, SKU_FORECAST, w1.key, w2.key, w3.key, w4.key, PLANT_A2]
     );
 
     // Also insert a future 2027 order AND an overlapping customer order in w4 (must NOT double-count or count future)

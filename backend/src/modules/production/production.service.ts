@@ -2228,8 +2228,12 @@ export class ProductionService {
         quality: l.quality,
         produced: l.produced,
         scrap: l.scrap,
+        dataIssue: l.dataIssue,
       })),
-      note: total.oee === null ? "OEE needs order start/end times, a rated line speed and recorded output." : null,
+      dataIssue: total.dataIssue,
+      note: total.dataIssue
+        ? total.dataIssue
+        : total.oee === null ? "OEE needs order start/end times, a rated line speed and recorded output." : null,
     };
   }
 
@@ -9716,23 +9720,45 @@ export class ProductionService {
 
     const batchUom = String(batch.uom || "KG").trim();
 
-    // 1. Sum net issued input (CONSUMPTION/ISSUE minus RETURN) for this batch/order in batch UOM
+    // 1. Sum net issued input (CONSUMPTION/ISSUE minus RETURN) in batch UOM.
+    //    Batch-level ledger rows match the batch exactly (no "%batch%" pattern, which also matched
+    //    e.g. B-10 for B-1). Order-level issues (reference "ORDER:lot:..." or processing_order_id) are
+    //    split across the order's batches by target volume, the same allocation the costing uses.
+    const sibRes = batch.production_order_id
+      ? await pool.query(
+          `SELECT COALESCE(SUM(target_volume), 0) AS t FROM public.batches WHERE tenant_id = $1::uuid AND production_order_id = $2::uuid`,
+          [tId, batch.production_order_id]
+        )
+      : { rows: [{ t: 0 }] };
+    const orderTarget = Number(sibRes.rows[0]?.t || 0);
+    const batchShare = orderTarget > 0 ? Math.min(1, Number(batch.target_volume || 0) / orderTarget) : 1;
     const txRes = await pool.query(
-      `SELECT type, quantity, uom
+      `SELECT type, quantity, uom,
+              (reference_id = $2 OR reference_id = $3 OR reference_id LIKE $3 || ':%') AS batch_level
          FROM public.inventory_transactions
         WHERE tenant_id = $1::uuid
-          AND (reference_id = $2 OR reference_id = $3 OR reference_id = $4 OR reference_id LIKE $5)`,
-      [tId, batch.id, batch.batch_number, batch.production_order_id || "", `%${batch.batch_number}%`]
+          AND UPPER(type) IN ('CONSUMPTION', 'ISSUE', 'RETURN')
+          AND (reference_id = $2 OR reference_id = $3 OR reference_id LIKE $3 || ':%'
+               OR ($4 <> '' AND (reference_id = $4 OR reference_id LIKE $4 || ':%'))
+               OR ($5::uuid IS NOT NULL AND (processing_order_id = $5::uuid OR reference_id = $5::text)))`,
+      [tId, batch.id, batch.batch_number, batch.order_number || "", batch.production_order_id || null]
     );
     let ledgerInput = 0;
+    const unconvertedInputUoms = new Set<string>();
     for (const tx of txRes.rows) {
       const t = String(tx.type || "").toUpperCase();
       const conv = convertQuantity(Number(tx.quantity || 0), String(tx.uom || batchUom), batchUom);
-      const q = conv.compatible ? conv.convertedQuantity : Number(tx.quantity || 0);
+      if (!conv.compatible) {
+        // Never add e.g. KG of raw material to CASES of output.
+        unconvertedInputUoms.add(String(tx.uom || "unknown"));
+        continue;
+      }
+      const q = conv.convertedQuantity * (tx.batch_level ? 1 : batchShare);
       if (t === "CONSUMPTION" || t === "ISSUE") ledgerInput += q;
       else if (t === "RETURN") ledgerInput -= q;
     }
 
+    const inputSource = ledgerInput > 0 ? "MATERIAL_LEDGER" : "PLANNED_TARGET";
     const totalInput = Number((ledgerInput > 0 ? ledgerInput : Number(batch.target_volume || 0)).toFixed(4));
     const goodOutput = Number(Number(batch.actual_volume || 0).toFixed(4));
 
@@ -9774,6 +9800,10 @@ export class ProductionService {
       reconciled: !isImpossible && Math.abs(balanceVariance) <= 1e-4,
       isImpossible,
       yieldPercent,
+      inputSource,
+      unitIssue: unconvertedInputUoms.size > 0
+        ? `Material issued in ${[...unconvertedInputUoms].join(", ")} cannot be converted to ${batchUom} without a conversion (e.g. net weight per case); it is not included in the input.`
+        : null,
     };
   }
 

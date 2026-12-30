@@ -9,6 +9,8 @@ export type OeeResult = {
   downtimeMinutes: number;
   produced: number;
   scrap: number;
+  /** Set when the recorded inputs are physically impossible (e.g. output above rated speed). OEE is then null. */
+  dataIssue: string | null;
 };
 
 /**
@@ -60,10 +62,16 @@ export async function computeOeeSince(tenantId: string, plantId: string | null, 
   const r1 = (n: number | null) => (n === null ? null : Number(n.toFixed(1)));
   const finish = (a: Acc): OeeResult => {
     const availability = a.run > 0 ? ((a.run - a.down) / a.run) * 100 : null;
-    const performance = a.idealKnown && a.ideal > 0 ? Math.min(100, ((a.good + a.scrap) / a.ideal) * 100) : null;
+    // R41: performance is NOT capped. Output above the rated speed is impossible data, so it is
+    // flagged for validation and OEE is left empty instead of showing a false 100%.
+    const performance = a.idealKnown && a.ideal > 0 ? ((a.good + a.scrap) / a.ideal) * 100 : null;
     const quality = a.good + a.scrap > 0 ? (a.good / (a.good + a.scrap)) * 100 : null;
-    const oee = availability !== null && performance !== null && quality !== null ? (availability * performance * quality) / 10000 : null;
-    return { availability: r1(availability), performance: r1(performance), quality: r1(quality), oee: r1(oee), runMinutes: Math.round(a.run), downtimeMinutes: Math.round(a.down), produced: a.good, scrap: a.scrap };
+    const overSpeed = performance !== null && Number(performance.toFixed(1)) > 100;
+    const dataIssue = overSpeed
+      ? `Performance ${performance!.toFixed(1)}%: recorded output is above the rated line speed. Check the rated speed, output and run times.`
+      : null;
+    const oee = !overSpeed && availability !== null && performance !== null && quality !== null ? (availability * performance * quality) / 10000 : null;
+    return { availability: r1(availability), performance: r1(performance), quality: r1(quality), oee: r1(oee), runMinutes: Math.round(a.run), downtimeMinutes: Math.round(a.down), produced: a.good, scrap: a.scrap, dataIssue };
   };
   return {
     total: finish(total),

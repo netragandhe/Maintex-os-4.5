@@ -86,7 +86,13 @@ export class PlanningController {
   }
 
   async createDemandHistory(request: FastifyRequest, reply: FastifyReply) {
-    const input = createDemandHistorySchema.parse(request.body);
+    const input: any = createDemandHistorySchema.parse(request.body);
+    // F02: record the plant the demand belongs to (the user's selected plant unless one is given),
+    // so plant-specific forecasts can use it.
+    if (!input.plantId) {
+      const plantId = await resolvePlantId(request.user.tenantId, request.user.plantId);
+      if (plantId && isValidUuid(plantId)) input.plantId = plantId;
+    }
     const data = await planningService.createDemandHistory(request.user.tenantId, input);
     return reply.status(201).send(formatSuccess(data, "Demand history record created successfully"));
   }

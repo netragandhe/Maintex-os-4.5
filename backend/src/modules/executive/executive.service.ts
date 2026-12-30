@@ -198,12 +198,14 @@ export class ExecutiveService {
     const totalUnits = goodUnits + scrapUnits;
     const quality = ratioPct(goodUnits, totalUnits);
     const rate = idealUnitsPerMin && idealUnitsPerMin > 0 ? idealUnitsPerMin : null;
+    // R41: not capped; output above rated speed is flagged and OEE left empty.
     const performance =
       rate !== null && operatingMin > 0 && totalUnits > 0
-        ? Math.min(100, (totalUnits / (operatingMin * rate)) * 100)
+        ? (totalUnits / (operatingMin * rate)) * 100
         : null;
+    const overSpeed = performance !== null && Number(performance.toFixed(1)) > 100;
     const oee =
-      availability !== null && performance !== null && quality !== null
+      !overSpeed && availability !== null && performance !== null && quality !== null
         ? (availability / 100) * (performance / 100) * (quality / 100) * 100
         : null;
     return {
@@ -213,6 +215,7 @@ export class ExecutiveService {
       performancePercent: round(performance),
       qualityPercent: round(quality),
       oeePercent: round(oee),
+      dataIssue: overSpeed ? "Recorded output is above the rated line speed. Check the rated speed, output and run times." : null,
     };
   }
 
@@ -246,8 +249,11 @@ export class ExecutiveService {
    * Actual cost = consumed raw material + consumed packaging (issued quantity x component standard cost)
    *             + labour hours recorded on the batch x line labour rate
    *             + equipment hours recorded on the batch x work-centre hourly rate
-   *             + scrap (scrapped units x product standard cost).
-   * Standard cost = planned output x product standard cost.
+   *             + overhead (only when configured in company settings).
+   * Scrap value (scrapped units x product standard cost) is reported separately and not added,
+   * because the scrapped material is already in the issued-material cost.
+   * Standard cost = good output x product standard cost (planned output when nothing is produced yet).
+   * Cost per finished unit = actual cost / good output.
    * Inputs that are not recorded are listed in `missingInputs` and contribute 0.
    */
   async calculateActualProductionCost(tenantId: string, batchNumberOrId: string) {
@@ -386,7 +392,11 @@ export class ExecutiveService {
       missing.push("overhead allocation (not configured)");
     }
 
-    const totalActualCost = rawMaterialCost + packagingCost + labourCost + machineCost + (overheadCost ?? 0) + scrapCost;
+    // R40: scrapped units were made from material that is already in the issued-material cost above,
+    // so scrapCost is reported as the value lost to scrap but is NOT added to the actual cost again.
+    const totalActualCost = rawMaterialCost + packagingCost + labourCost + machineCost + (overheadCost ?? 0);
+    // Cost per finished (good) case/unit: null when no good output is recorded.
+    const costPerFinishedUnit = actualUnits > 0 ? totalActualCost / actualUnits : null;
     // R40: Standard cost target uses actual equivalent output (actualUnits) when available, else planned targetUnits
     const equivalentUnits = actualUnits > 0 ? actualUnits : targetUnits;
     const standardCostTarget = equivalentUnits * skuStdCost;
@@ -420,6 +430,7 @@ export class ExecutiveService {
       scrapCost: Number(scrapCost.toFixed(2)),
       recoveryValue: 0,
       totalActualCost: Number(totalActualCost.toFixed(2)),
+      costPerFinishedUnit: costPerFinishedUnit === null ? null : Number(costPerFinishedUnit.toFixed(2)),
       standardCostTarget: Number(standardCostTarget.toFixed(2)),
       varianceAmount: Number(varianceAmount.toFixed(2)),
       variancePercent,
@@ -485,6 +496,7 @@ export class ExecutiveService {
       labourHours: sum("labourHours"),
       machine: sum("machineCost"),
       machineHours: sum("machineHours"),
+      overhead: sum("overheadCost"),
       scrap: sum("scrapCost"),
       total: sum("totalActualCost"),
       standard: sum("standardCostTarget"),
@@ -724,7 +736,8 @@ export class ExecutiveService {
           { category: "Packaging materials consumed", department: "Packaging", actual: money(mtd.packaging), standard: null, variance: null, driver: "Issued quantity x component standard cost" },
           { category: "Direct labour", department: "Operations", actual: money(mtd.labour), standard: null, variance: null, driver: `${mtd.labourHours.toFixed(1)} recorded labour hours` },
           { category: "Machine time", department: "Operations", actual: money(mtd.machine), standard: null, variance: null, driver: `${mtd.machineHours.toFixed(1)} recorded equipment hours` },
-          { category: "Scrap", department: "Operations", actual: money(mtd.scrap), standard: null, variance: null, driver: "Scrapped units x product standard cost" },
+          { category: "Overhead", department: "Operations", actual: money(mtd.overhead), standard: null, variance: null, driver: "Company overhead rate (only when configured)" },
+          { category: "Scrap (included in materials above)", department: "Operations", actual: money(mtd.scrap), standard: null, variance: null, driver: "Scrapped units x product standard cost; not added to the total" },
         ],
       },
 
@@ -905,7 +918,7 @@ export class ExecutiveService {
         WHERE b.tenant_id = $1 ORDER BY b.created_at DESC LIMIT 100`,
       [tId]
     );
-    const empty = { material: null, packaging: null, labour: null, machineTime: null, overhead: null, scrapRecovery: null, total: null, standard: null, variance: null, status: "NO_DATA" };
+    const empty = { material: null, packaging: null, labour: null, machineTime: null, overhead: null, scrapRecovery: null, total: null, costPerFinishedUnit: null, standard: null, variance: null, status: "NO_DATA" };
     if (!rows.length) return { batches: [], current: empty, breakdown: [], missingInputs: [] };
 
     const target = rows.find((r) => r.batch_number === batchId || r.id === batchId) || rows[0];
@@ -918,6 +931,7 @@ export class ExecutiveService {
       overhead: c.overheadCost === null || c.overheadCost === undefined ? "N/A" : money(c.overheadCost, 2),
       scrapRecovery: money(c.scrapCost, 2),
       total: money(c.totalActualCost, 2),
+      costPerFinishedUnit: c.costPerFinishedUnit === null ? null : money(c.costPerFinishedUnit, 2),
       standard: c.standardCostTarget > 0 ? money(c.standardCostTarget, 2) : null,
       variance: c.standardCostTarget > 0 ? signedMoney(c.varianceAmount, 2) : null,
       status: c.status,
@@ -932,8 +946,9 @@ export class ExecutiveService {
         { label: "Packaging Materials", value: current.packaging, desc: "Packaging issued to the order x component standard cost" },
         { label: "Direct Labour Cost", value: current.labour, desc: `${c.labourHours} h recorded x line labour rate` },
         { label: "Machine Time / Utilities", value: current.machineTime, desc: `${c.machineHours} h recorded x work-centre rate` },
-        { label: "Overhead Contribution", value: current.overhead, desc: "Overhead allocation is not configured" },
-        { label: "Scrap", value: current.scrapRecovery, desc: `${c.scrapUnits} scrapped units x product standard cost` },
+        { label: "Overhead Contribution", value: current.overhead, desc: c.overheadConfigured ? "Company overhead rate x recorded hours (or per unit)" : "Overhead allocation is not configured" },
+        { label: "Scrap (included in materials)", value: current.scrapRecovery, desc: `${c.scrapUnits} scrapped units x product standard cost; already inside the issued material cost, not added again` },
+        { label: "Cost per Finished Unit", value: current.costPerFinishedUnit, desc: `Actual cost / ${c.actualVolume} good units` },
       ],
     };
   }

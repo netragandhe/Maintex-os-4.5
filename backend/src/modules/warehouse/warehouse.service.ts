@@ -1537,25 +1537,49 @@ export class WarehouseService {
       expiryDate = new Date(Date.now() + Number((matchedSku as any).shelfLifeDays) * 86400000);
     }
 
-    // 5. Execute atomic receiving transaction: inventory_lots + inventory_transactions + goods_receipts + PO update
-    const updatedPoLines = poLines.map((l, idx) => {
-      if (idx !== lineIdx) return l;
-      const newReceived = Number((l.receivedQty + receivingQty).toFixed(4));
-      const newOutstanding = Math.max(0, Number((l.orderedQty - newReceived).toFixed(4)));
-      return {
-        ...l,
-        skuId: matchedSku.id,
-        skuCode: matchedSku.skuCode,
-        receivedQty: newReceived,
-        outstandingQty: newOutstanding,
-      };
-    });
-
-    const allReceived = updatedPoLines.every((l) => l.outstandingQty <= 0);
-    const nextPoStatus = allReceived ? "Received" : "Partially Received";
-    const nextReceivingStatus = allReceived ? "Received Full" : "Partial Receipt";
-
+    // 5. Execute atomic receiving transaction: inventory_lots + inventory_transactions + goods_receipts + PO update.
+    // R13: the PO row is locked FIRST and its lines re-read under the lock, so two simultaneous
+    // receipts are serialised: the second one sees the first one's received quantity and is
+    // rejected if it would exceed the ordered quantity (no double stock, no lost PO update).
     const txResult = await db.transaction(async (tx) => {
+      const lockedRes: any = await tx.execute(sql`
+        SELECT lines, status FROM public.purchase_orders
+         WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
+         FOR UPDATE
+      `);
+      const lockedRow = (lockedRes.rows ?? lockedRes)[0];
+      if (!lockedRow) {
+        throw new NotFoundError("Purchase Order", `Purchase Order "${poNumber}" not found.`);
+      }
+      if (String(lockedRow.status || "").toLowerCase() === "cancelled") {
+        throw new BusinessRuleError(`Purchase Order ${poNumber} is Cancelled and cannot be received.`);
+      }
+      const lockedLines = this.normalizePoLines(Array.isArray(lockedRow.lines) ? lockedRow.lines : []);
+      const lockedLine = lockedLines[lineIdx];
+      if (!lockedLine) {
+        throw new BusinessRuleError(`Selected item does not belong to Purchase Order ${poNumber}.`);
+      }
+      if (receivingQty > lockedLine.outstandingQty && !Boolean(input.allowOverReceive)) {
+        throw new BusinessRuleError(
+          `Over-receiving blocked: Receiving ${receivingQty} ${lockedLine.unit} exceeds outstanding quantity ${lockedLine.outstandingQty} ${lockedLine.unit} for ${lockedLine.itemName}.`
+        );
+      }
+      const updatedPoLines = lockedLines.map((l, idx) => {
+        if (idx !== lineIdx) return l;
+        const newReceived = Number((l.receivedQty + receivingQty).toFixed(4));
+        const newOutstanding = Math.max(0, Number((l.orderedQty - newReceived).toFixed(4)));
+        return {
+          ...l,
+          skuId: matchedSku.id,
+          skuCode: matchedSku.skuCode,
+          receivedQty: newReceived,
+          outstandingQty: newOutstanding,
+        };
+      });
+      const allReceived = updatedPoLines.every((l) => l.outstandingQty <= 0);
+      const nextPoStatus = allReceived ? "Received" : "Partially Received";
+      const nextReceivingStatus = allReceived ? "Received Full" : "Partial Receipt";
+
       const [insertedLot] = await tx
         .insert(inventoryLots)
         .values({
@@ -1654,12 +1678,7 @@ export class WarehouseService {
         });
       }
 
-      // R13: Lock & update Purchase Order atomically INSIDE the same transaction
-      await tx.execute(sql`
-        SELECT id FROM public.purchase_orders
-         WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
-         FOR UPDATE
-      `);
+      // R13: update the (already locked) Purchase Order INSIDE the same transaction
       await tx.execute(sql`
         UPDATE public.purchase_orders
            SET lines = ${JSON.stringify(updatedPoLines)}::jsonb,
@@ -1669,8 +1688,9 @@ export class WarehouseService {
          WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
       `);
 
-      return { insertedLot, insertedGrn };
+      return { insertedLot, insertedGrn, updatedPoLines, nextPoStatus };
     });
+    const { updatedPoLines, nextPoStatus } = txResult;
 
     return {
       success: true,

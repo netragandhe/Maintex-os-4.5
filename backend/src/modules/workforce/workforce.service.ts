@@ -460,20 +460,37 @@ export class WorkforceService {
 
     const res = await pool.query(
       `SELECT sh.id AS "shiftId", sh.code AS "shiftCode", sh.name AS "shiftName",
+              sh.start_time AS "startTime", sh.end_time AS "endTime",
               COALESCE(dem.required_hours, 0) AS "requiredHours",
               COALESCE(dem.orders_count, 0)::int AS "ordersCount",
+              COALESCE(dem.orders_without_crew, 0)::int AS "ordersWithoutCrewStandard",
               COALESCE(cap.scheduled_hours, 0) AS "scheduledHours",
               COALESCE(cap.workers_count, 0)::int AS "workersCount"
          FROM public.shifts sh
          LEFT JOIN (
-           SELECT shift_id,
+           -- R39: required person-hours = planned order hours x the standard crew configured for the
+           -- order's line (Labour Standards). No crew is assumed when none is configured: such orders
+           -- are counted in orders_without_crew and left out of the requirement.
+           SELECT po.shift_id,
                   COUNT(*) AS orders_count,
-                  SUM(GREATEST(0, EXTRACT(EPOCH FROM (planned_end - planned_start)) / 3600.0)) AS required_hours
-             FROM public.production_orders
-            WHERE tenant_id = $1::uuid
-              AND shift_id IS NOT NULL
-              AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'COMPLETED', 'CLOSED', 'RELEASED_TO_WAREHOUSE')
-            GROUP BY shift_id
+                  COUNT(*) FILTER (WHERE ls.crew IS NULL) AS orders_without_crew,
+                  SUM(CASE WHEN ls.crew IS NOT NULL
+                           THEN GREATEST(0, EXTRACT(EPOCH FROM (po.planned_end - po.planned_start)) / 3600.0) * ls.crew
+                           ELSE 0 END) AS required_hours
+             FROM public.production_orders po
+             LEFT JOIN LATERAL (
+               SELECT NULLIF(l.standard_crew, 0) AS crew
+                 FROM public.labour_standards l
+                WHERE l.tenant_id = po.tenant_id
+                  AND l.line_id = po.line_id::text
+                  AND UPPER(COALESCE(l.status, 'ACTIVE')) = 'ACTIVE'
+                ORDER BY l.updated_at DESC NULLS LAST
+                LIMIT 1
+             ) ls ON TRUE
+            WHERE po.tenant_id = $1::uuid
+              AND po.shift_id IS NOT NULL
+              AND UPPER(COALESCE(po.status, '')) NOT IN ('CANCELLED', 'COMPLETED', 'CLOSED', 'RELEASED_TO_WAREHOUSE')
+            GROUP BY po.shift_id
          ) dem ON dem.shift_id = sh.id
          LEFT JOIN (
            SELECT shift_id,
@@ -499,7 +516,9 @@ export class WorkforceService {
         shiftId: r.shiftId,
         shiftCode: r.shiftCode,
         shiftName: r.shiftName,
+        shiftDurationHours: shiftHours(r.startTime, r.endTime),
         ordersCount: Number(r.ordersCount || 0),
+        ordersWithoutCrewStandard: Number(r.ordersWithoutCrewStandard || 0),
         workersCount: Number(r.workersCount || 0),
         requiredHours,
         scheduledHours,
@@ -509,12 +528,30 @@ export class WorkforceService {
     });
 
     const understaffedShifts = shifts.filter((s) => s.isUnderstaffed);
+    const ordersWithoutCrewStandard = shifts.reduce((n, s) => n + s.ordersWithoutCrewStandard, 0);
     return {
       shifts,
       hasShortage: understaffedShifts.length > 0,
       understaffedShifts,
+      ordersWithoutCrewStandard,
+      warnings: ordersWithoutCrewStandard > 0
+        ? [`${ordersWithoutCrewStandard} order(s) are on lines without a standard crew in Labour Standards and are not included in required hours.`]
+        : [],
     };
   }
+}
+
+/** Shift length in hours from "HH:MM" start/end; an end at or before the start runs past midnight. */
+function shiftHours(start?: string | null, end?: string | null): number | null {
+  const toMin = (t?: string | null) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(t || "").trim());
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const s = toMin(start);
+  const e = toMin(end);
+  if (s === null || e === null) return null;
+  const mins = e > s ? e - s : e + 1440 - s;
+  return Number((mins / 60).toFixed(2));
 }
 
 export const workforceService = new WorkforceService();
