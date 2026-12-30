@@ -26,6 +26,7 @@ import masterDataService from "../../../services/masterDataService";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useRole } from "../../../context/RoleContext";
 import { isAdminRole } from "../../../utils/roleNormalizer";
+import { NO_DATA_LABEL, formatSiteLabel } from "../../../utils/metricFormat";
 
 export function ProductFamiliesPage() {
   const { productFamilies = [], setProductFamilies, addProductFamily, updateProductFamily, deleteProductFamily, toggleProductFamilyStatus, skus = [], plants = [], activePlantId } = useMasterData();
@@ -103,6 +104,7 @@ export function ProductFamiliesPage() {
 
   const totalSKUs = useMemo(() => {
     return productFamilies.reduce((sum, f) => {
+      if (typeof f.skusCount === "number") return sum + f.skusCount;
       const linked = skus.filter((s) => s.familyId === (f.familyId || f.id) || s.family === f.name).length;
       return sum + linked;
     }, 0);
@@ -272,7 +274,7 @@ export function ProductFamiliesPage() {
                     return acc + (Number.isNaN(num) ? 0 : num);
                   }, 0) / productFamilies.length
                 ).toFixed(1)}%`
-              : "0.0%"
+              : NO_DATA_LABEL
           }
           unit=""
           icon={Percent}
@@ -372,7 +374,7 @@ export function ProductFamiliesPage() {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} style={{ padding: "32px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>Loading product families...</td></tr>
+                <tr><td colSpan={8} style={{ padding: "32px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>Loading product families...</td></tr>
               ) : filteredFamilies.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ textAlign: "center", padding: "32px", color: "var(--text-muted)", fontSize: "13px" }}>
@@ -382,9 +384,18 @@ export function ProductFamiliesPage() {
               ) : (
                 filteredFamilies.map((f) => {
                   const fid = f.familyId || f.id;
-                  const linkedCount = skus.filter((s) => s.familyId === fid || s.family === f.name).length;
-                  const plant = plants.find((p) => p.id === f.plantId || p.code === f.plantId || p.name === f.plantId);
-                  const plantName = plant ? plant.name.split(" - ")[0] : (f.plantId || "Plant Facility");
+                  const linkedCount =
+                    typeof f.skusCount === "number"
+                      ? f.skusCount
+                      : skus.filter((s) => s.familyId === fid || s.family === f.name).length;
+                  const plant = f.plantId
+                    ? plants.find((p) => p.id === f.plantId || p.code === f.plantId || p.name === f.plantId)
+                    : null;
+                  const plantName = !f.plantId
+                    ? "Unassigned"
+                    : plant
+                      ? formatSiteLabel(plant.name, plant.code)
+                      : String(f.plantId);
                   return (
                     <tr key={fid || f.code} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
                       <td style={{ padding: "12px 16px", fontFamily: "var(--font-mono)", fontWeight: 800, color: "#8C5B23" }}>
@@ -813,13 +824,24 @@ export function ProductFamiliesPage() {
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Plant Facility</div>
                   <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-secondary)", marginTop: "4px", display: "flex", alignItems: "center", gap: "4px" }}>
                     <Building2 size={13} color="#C89547" />
-                    <span>{(plants.find((p) => p.id === viewingFamily.plantId || p.code === viewingFamily.plantId || p.name === viewingFamily.plantId)?.name?.split(" - ")[0]) || viewingFamily.plantId || "Plant Facility"}</span>
+                    <span>
+                      {!viewingFamily.plantId
+                        ? "Unassigned"
+                        : (() => {
+                            const p = plants.find((pl) => pl.id === viewingFamily.plantId || pl.code === viewingFamily.plantId || pl.name === viewingFamily.plantId);
+                            return p ? formatSiteLabel(p.name, p.code) : String(viewingFamily.plantId);
+                          })()}
+                    </span>
                   </div>
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Linked SKUs</div>
                   <div style={{ marginTop: "4px" }}>
-                    <Badge variant="cyan">{skus.filter((s) => s.familyId === viewingFamily.familyId || s.family === viewingFamily.name).length} Master SKUs</Badge>
+                    <Badge variant="cyan">
+                      {typeof viewingFamily.skusCount === "number"
+                        ? viewingFamily.skusCount
+                        : skus.filter((s) => s.familyId === viewingFamily.familyId || s.family === viewingFamily.name).length} Master SKUs
+                    </Badge>
                   </div>
                 </div>
               </div>

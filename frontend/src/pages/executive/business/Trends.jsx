@@ -8,6 +8,7 @@ import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 import { executiveService } from "../../../services/executiveService";
+import { NO_DATA_LABEL, formatPercent, formatProjectionNote, isMissingMetric } from "../../../utils/metricFormat";
 
 export function Trends() {
   const { addToast } = useApp();
@@ -18,36 +19,50 @@ export function Trends() {
   const [loading, setLoading] = useState(true);
   const [isSimModalOpen, setIsSimModalOpen] = useState(false);
 
-  const [oeeTrend, setOeeTrend] = useState("0%");
-  const [costVarianceTrend, setCostVarianceTrend] = useState("0%");
-  const [demandGrowthTrend, setDemandGrowthTrend] = useState("0%");
+  const [oeeTrend, setOeeTrend] = useState(null);
+  const [costVarianceTrend, setCostVarianceTrend] = useState(null);
+  const [demandGrowthTrend, setDemandGrowthTrend] = useState(null);
   const [trendItems, setTrendItems] = useState([]);
+  const [projectionMeta, setProjectionMeta] = useState(null);
   const [simActiveBanner, setSimActiveBanner] = useState(null);
+  const [simErrors, setSimErrors] = useState({});
+
+  const DEFAULT_SIM_HORIZON = "30 Days Operational Forecast";
+  const DEFAULT_SIM_SCENARIO = "Baseline Optimal Run (Continuous Pacing)";
+  const DEFAULT_SIM_METRICS = { batchCost: true, fpy: true, utility: true, oee: true };
 
   // Form State for Trend Simulation Modal
-  const [simHorizon, setSimHorizon] = useState("30 Days Operational Forecast");
-  const [simScenario, setSimScenario] = useState("Baseline Optimal Run (Continuous Pacing)");
+  const [simHorizon, setSimHorizon] = useState(DEFAULT_SIM_HORIZON);
+  const [simScenario, setSimScenario] = useState(DEFAULT_SIM_SCENARIO);
   const [simLead, setSimLead] = useState(signedInName);
-  const [simMetrics, setSimMetrics] = useState({
-    batchCost: true,
-    fpy: true,
-    utility: true,
-    oee: true
-  });
-  const [simDirectives, setSimDirectives] = useState(
-    "Simulate line throughput boost with projected seasonal demand (+4.2%) and evaluate utility cost impact."
-  );
+  const [simMetrics, setSimMetrics] = useState(DEFAULT_SIM_METRICS);
+  const [simDirectives, setSimDirectives] = useState("");
+
+  const resetSimForm = () => {
+    setSimHorizon(DEFAULT_SIM_HORIZON);
+    setSimScenario(DEFAULT_SIM_SCENARIO);
+    setSimLead(signedInName);
+    setSimMetrics({ ...DEFAULT_SIM_METRICS });
+    setSimDirectives("");
+    setSimErrors({});
+  };
+
+  const closeSimModal = () => {
+    setIsSimModalOpen(false);
+    resetSimForm();
+  };
 
   const fetchTrendsData = async () => {
     try {
       setLoading(true);
       const res = await executiveService.getBusinessTrends();
-      const data = res.data || res;
+      const data = res?.data || res;
       if (data) {
-        if (data.oeeTrend30d) setOeeTrend(data.oeeTrend30d);
-        if (data.costVarianceTrend) setCostVarianceTrend(data.costVarianceTrend);
-        if (data.demandGrowthTrend) setDemandGrowthTrend(data.demandGrowthTrend);
-        if (data.trends) setTrendItems(data.trends);
+        setOeeTrend(isMissingMetric(data.oeeTrend30d) ? null : data.oeeTrend30d);
+        setCostVarianceTrend(isMissingMetric(data.costVarianceTrend) ? null : data.costVarianceTrend);
+        setDemandGrowthTrend(isMissingMetric(data.demandGrowthTrend) ? null : data.demandGrowthTrend);
+        setTrendItems(Array.isArray(data.trends) ? data.trends : []);
+        setProjectionMeta(data.projectionMeta || null);
       }
     } catch (err) {
       console.error("Error loading trends data:", err);
@@ -71,19 +86,28 @@ export function Trends() {
 
   const handleConfirmSimulation = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    const nextErrors = {};
     if (!simLead.trim()) {
-      addToast("Please provide the Simulation Analyst name", "error");
+      nextErrors.simLead = "Simulation Analyst name is required.";
+    }
+    if (simDirectives && !simDirectives.trim()) {
+      nextErrors.simDirectives = "Directives cannot be whitespace only.";
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setSimErrors(nextErrors);
+      addToast(Object.values(nextErrors)[0], "error");
       return;
     }
+    setSimErrors({});
 
     try {
       setRunningSim(true);
       const payload = {
         horizon: simHorizon,
         scenario: simScenario,
-        lead: simLead,
+        lead: simLead.trim(),
         metrics: simMetrics,
-        directives: simDirectives,
+        directives: simDirectives.trim(),
         timestamp: new Date().toISOString()
       };
 
@@ -93,15 +117,15 @@ export function Trends() {
       setSimActiveBanner({
         scenario: simScenario,
         horizon: simHorizon,
-        lead: simLead,
+        lead: simLead.trim(),
         timestamp: "Just Now"
       });
 
       addToast(
-        data?.message || `Predictive trends simulation executed by ${simLead}! Forecast models updated.`,
+        data?.message || `Predictive trends simulation executed by ${simLead.trim()}! Forecast models updated.`,
         "success"
       );
-      setIsSimModalOpen(false);
+      closeSimModal();
     } catch (err) {
       console.error("Error running simulation:", err);
       addToast(err?.response?.data?.message || err?.message || "Failed to run predictive trends simulation.", "error");
@@ -131,33 +155,42 @@ export function Trends() {
       </div>
 
       <div className="grid-3">
-        <StatCard title="OEE Trend (30D)" value={oeeTrend} description={trendItems.length > 0 ? "30-day rolling movement" : "No trend telemetry"} icon={TrendingUp} color="#10B981" />
-        <StatCard title="Cost Variance Trend" value={costVarianceTrend} description="MTD movement" icon={TrendingUp} color="#10B981" />
-        <StatCard title="Demand Growth Trend" value={demandGrowthTrend} description="Inbound order growth" icon={TrendingUp} color="#38BDF8" />
+        <StatCard title="OEE Trend (30D)" value={formatPercent(oeeTrend)} description={trendItems.length > 0 ? "30-day rolling movement" : NO_DATA_LABEL} icon={TrendingUp} color="#10B981" />
+        <StatCard title="Cost Variance Trend" value={formatPercent(costVarianceTrend)} description="MTD movement" icon={TrendingUp} color="#10B981" />
+        <StatCard title="Demand Growth Trend" value={formatPercent(demandGrowthTrend)} description="Inbound order growth" icon={TrendingUp} color="#38BDF8" />
       </div>
 
       <Card style={{ backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", padding: "20px" }}>
-        <h3 style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "16px", margin: "0 0 16px 0" }}>
-          Predictive Operational Trends Mapping
-        </h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+          <h3 style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+            Predictive Operational Trends Mapping
+          </h3>
+          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+            Projection basis: {formatProjectionNote(projectionMeta)}
+          </span>
+        </div>
         {loading ? (
           <div style={{ display: "flex", justifyContent: "center", padding: "30px" }}>
             <Loader2 className="animate-spin" size={24} style={{ color: "var(--color-primary)" }} />
+          </div>
+        ) : trendItems.length === 0 ? (
+          <div style={{ padding: "20px", textAlign: "center", fontSize: "13px", color: "var(--text-muted)" }}>
+            {NO_DATA_LABEL}
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             {trendItems.map((item, idx) => (
               <div key={idx} style={{ padding: "12px 14px", borderRadius: "8px", backgroundColor: "var(--bg-card-subtle)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
                 <div>
-                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{item.metric}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>{item.metric || NO_DATA_LABEL}</span>
                   <div style={{ display: "flex", gap: "15px", marginTop: "4px", fontSize: "12px", color: "var(--text-secondary)", flexWrap: "wrap" }}>
-                    <span>Current: <strong style={{ fontFamily: "var(--font-mono)" }}>{item.current}</strong></span>
-                    <span>Predicted (30D): <strong style={{ fontFamily: "var(--font-mono)" }}>{item.predicted30d}</strong></span>
+                    <span>Current: <strong style={{ fontFamily: "var(--font-mono)" }}>{isMissingMetric(item.current) ? NO_DATA_LABEL : item.current}</strong></span>
+                    <span>Predicted (30D): <strong style={{ fontFamily: "var(--font-mono)" }}>{isMissingMetric(item.predicted30d) ? NO_DATA_LABEL : item.predicted30d}</strong></span>
                   </div>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  <span style={{ fontSize: "13px", fontWeight: 700, color: item.impact === "Positive" ? "#10B981" : "#EF4444", fontFamily: "var(--font-mono)" }}>{item.change}</span>
-                  <span style={{ fontSize: "12px", color: item.impact === "Positive" ? "#10B981" : "#EF4444", fontWeight: 700 }}>{item.impact}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: item.impact === "Positive" ? "#10B981" : item.impact === "Negative" ? "#EF4444" : "var(--text-muted)", fontFamily: "var(--font-mono)" }}>{isMissingMetric(item.change) ? NO_DATA_LABEL : item.change}</span>
+                  <span style={{ fontSize: "12px", color: item.impact === "Positive" ? "#10B981" : item.impact === "Negative" ? "#EF4444" : "var(--text-muted)", fontWeight: 700 }}>{isMissingMetric(item.impact) ? NO_DATA_LABEL : item.impact}</span>
                 </div>
               </div>
             ))}
@@ -168,13 +201,13 @@ export function Trends() {
       {/* Simulation Modal Form */}
       <Modal
         isOpen={isSimModalOpen}
-        onClose={() => setIsSimModalOpen(false)}
+        onClose={closeSimModal}
         title="Executive Trend & Forecasting Simulation"
         subtitle="Configure predictive operational assumptions, time horizons, and calculate forecast models."
         maxWidth="580px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsSimModalOpen(false)}>
+            <Button variant="secondary" onClick={closeSimModal}>
               Cancel
             </Button>
             <Button variant="primary" icon={Play} onClick={handleConfirmSimulation} disabled={runningSim}>
@@ -236,26 +269,38 @@ export function Trends() {
           </div>
 
           <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>
+            <label htmlFor="trends-sim-lead" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>
               Simulation Analyst / Officer *
             </label>
             <input
+              id="trends-sim-lead"
               type="text"
               value={simLead}
-              onChange={(e) => setSimLead(e.target.value)}
+              onChange={(e) => {
+                setSimLead(e.target.value);
+                if (simErrors.simLead) setSimErrors((prev) => ({ ...prev, simLead: "" }));
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(simErrors.simLead)}
+              aria-describedby={simErrors.simLead ? "trends-sim-lead-error" : undefined}
               required
               placeholder="Enter analyst name"
               style={{
                 width: "100%",
                 padding: "8px 10px",
                 borderRadius: "6px",
-                border: "1px solid var(--border-subtle)",
+                border: simErrors.simLead ? "1px solid #DC2626" : "1px solid var(--border-subtle)",
                 backgroundColor: "#FFFFFF",
                 fontSize: "12px",
                 color: "var(--text-primary)",
                 outline: "none"
               }}
             />
+            {simErrors.simLead && (
+              <div id="trends-sim-lead-error" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px", fontWeight: 600 }}>
+                {simErrors.simLead}
+              </div>
+            )}
           </div>
 
           {/* Metric Checkboxes */}
@@ -298,19 +343,25 @@ export function Trends() {
           </div>
 
           <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>
+            <label htmlFor="trends-sim-directives" style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "var(--text-primary)", marginBottom: "6px" }}>
               Simulation Directives & Assumptions
             </label>
             <textarea
+              id="trends-sim-directives"
               rows={2}
               value={simDirectives}
-              onChange={(e) => setSimDirectives(e.target.value)}
+              onChange={(e) => {
+                setSimDirectives(e.target.value);
+                if (simErrors.simDirectives) setSimErrors((prev) => ({ ...prev, simDirectives: "" }));
+              }}
+              aria-invalid={Boolean(simErrors.simDirectives)}
+              aria-describedby={simErrors.simDirectives ? "trends-sim-directives-error" : undefined}
               placeholder="Enter simulation assumptions..."
               style={{
                 width: "100%",
                 padding: "8px 10px",
                 borderRadius: "6px",
-                border: "1px solid var(--border-subtle)",
+                border: simErrors.simDirectives ? "1px solid #DC2626" : "1px solid var(--border-subtle)",
                 backgroundColor: "#FFFFFF",
                 fontSize: "12px",
                 color: "var(--text-primary)",
@@ -318,6 +369,11 @@ export function Trends() {
                 resize: "vertical"
               }}
             />
+            {simErrors.simDirectives && (
+              <div id="trends-sim-directives-error" role="alert" style={{ fontSize: "11px", color: "#DC2626", marginTop: "4px", fontWeight: 600 }}>
+                {simErrors.simDirectives}
+              </div>
+            )}
           </div>
         </form>
       </Modal>

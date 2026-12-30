@@ -50,6 +50,7 @@ import { useApp } from "../../context/AppContext";
 import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import dashboardService from "../../services/dashboardService";
 import { ciService } from "../../services/ciService";
+import { NO_DATA_LABEL, formatMetric, formatPercent, formatProjectionNote, safeString, formatSiteLabel } from "../../utils/metricFormat";
 
 function SectionHeading({ id, eyebrow, title, description }) {
   return (
@@ -170,16 +171,18 @@ export function CommandCenter() {
         target: 0,
         actual: 0,
         variance: 0,
-        recoveryPace: "0 units/hr",
-        eodProjection: 0,
+        recoveryPace: NO_DATA_LABEL,
+        eodProjection: null,
+        eodProjectionMeta: null,
         status: "Idle"
       },
       packaging: {
         target: 0,
         actual: 0,
         variance: 0,
-        recoveryPace: "0 units/hr",
-        eodProjection: 0,
+        recoveryPace: NO_DATA_LABEL,
+        eodProjection: null,
+        eodProjectionMeta: null,
         status: "Idle"
       },
       total: {
@@ -187,9 +190,10 @@ export function CommandCenter() {
         actual: 0,
         variance: 0,
         netVariance: 0,
-        recoveryPace: "0.0% Shift Pace",
-        shiftPacing: "0.0% Shift Pace",
-        eodProjection: 0,
+        recoveryPace: NO_DATA_LABEL,
+        shiftPacing: NO_DATA_LABEL,
+        eodProjection: null,
+        eodProjectionMeta: null,
         status: "Idle"
       }
     };
@@ -271,16 +275,45 @@ export function CommandCenter() {
 
   const pillarsData = useMemo(() => {
     if (apiData?.pillars) {
-      return apiData.pillars;
+      const p = apiData.pillars;
+      return {
+        ...p,
+        oeeScore: p.oeeScore
+          ? {
+              ...p.oeeScore,
+              value: formatPercent(p.oeeScore.value),
+              trend: p.oeeScore.trend ? safeString(p.oeeScore.trend).replace(/N\/A%|No data%|null%/gi, NO_DATA_LABEL) : NO_DATA_LABEL
+            }
+          : { value: NO_DATA_LABEL, unit: "Overall", trend: NO_DATA_LABEL },
+        qualityYield: p.qualityYield
+          ? {
+              ...p.qualityYield,
+              value: formatPercent(p.qualityYield.value),
+              trend: p.qualityYield.trend ? safeString(p.qualityYield.trend).replace(/N\/A%|No data%|null%/gi, NO_DATA_LABEL) : NO_DATA_LABEL
+            }
+          : { value: NO_DATA_LABEL, unit: "Pass Rate", trend: NO_DATA_LABEL },
+        maintenanceMtbf: p.maintenanceMtbf
+          ? {
+              ...p.maintenanceMtbf,
+              value: formatMetric(p.maintenanceMtbf.value),
+            }
+          : { value: NO_DATA_LABEL, unit: "hrs MTBF", trend: NO_DATA_LABEL },
+        productionOutput: p.productionOutput
+          ? { ...p.productionOutput, value: formatMetric(p.productionOutput.value) }
+          : { value: NO_DATA_LABEL, unit: "Units Produced", trend: NO_DATA_LABEL },
+        materialStockHealth: p.materialStockHealth
+          ? { ...p.materialStockHealth, value: formatMetric(p.materialStockHealth.value) }
+          : { value: NO_DATA_LABEL, unit: "Active Lots", trend: NO_DATA_LABEL },
+      };
     }
     return {
-      hbPacing: { value: "0", unit: "/ 0 units", trend: "No active shift target" },
-      oeeScore: { value: "0.0%", unit: "Overall", trend: "A: 0% • P: 0% • Q: 0%" },
-      productionOutput: { value: "0", unit: "Units Produced", trend: "Waiting for live DB telemetry" },
-      qualityYield: { value: "—", unit: "Pass Rate", trend: `${holds?.length || 0} active lot holds in DB` },
-      labourStaffing: { value: "0%", unit: "0 / 0 Present", trend: "No active staff logged" },
+      hbPacing: { value: NO_DATA_LABEL, unit: "/ 0 units", trend: "No active shift target" },
+      oeeScore: { value: NO_DATA_LABEL, unit: "Overall", trend: NO_DATA_LABEL },
+      productionOutput: { value: NO_DATA_LABEL, unit: "Units Produced", trend: "Waiting for live DB telemetry" },
+      qualityYield: { value: NO_DATA_LABEL, unit: "Pass Rate", trend: `${holds?.length || 0} active lot holds in DB` },
+      labourStaffing: { value: NO_DATA_LABEL, unit: "0 / 0 Present", trend: "No active staff logged" },
       maintenanceMtbf: {
-        value: "0.0",
+        value: NO_DATA_LABEL,
         unit: "hrs MTBF",
         trend: liveProjectsList.length > 0
           ? `${liveProjectsList.length} CI Kaizens ($${totalRealizedSavings.toLocaleString()} Saved)`
@@ -288,7 +321,7 @@ export function CommandCenter() {
           ? `${liveLossList.length} Logged Losses ($${totalPlantLossUSD.toLocaleString()})`
           : "No active maintenance data"
       },
-      materialStockHealth: { value: "0 Lots", unit: "Active Lots", trend: "Waiting for inventory data" },
+      materialStockHealth: { value: NO_DATA_LABEL, unit: "Active Lots", trend: "Waiting for inventory data" },
       scheduleRecovery: { value: "Idle", unit: "Shift Status", trend: "No active orders" },
       riskRadar: {
         value: (p1Exceptions.length > 0 || totalPlantLossUSD > 5000) ? "High Risk" : "Low / Guarded",
@@ -316,8 +349,7 @@ export function CommandCenter() {
           </h1>
           <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap", marginTop: "7px", color: "var(--text-secondary)", fontSize: "12px" }}>
             <Building2 size={14} color="#B27E33" />
-            <span>{currentPlantName || "Plant not assigned"}</span>
-            {apiData?.plantCode && <Badge variant="slate">{apiData.plantCode}</Badge>}
+            <span>{formatSiteLabel(currentPlantName, apiData?.plantCode) || "Plant not assigned"}</span>
             <span style={{ color: "var(--text-muted)" }}>Live operating view</span>
           </div>
         </div>
@@ -506,7 +538,10 @@ export function CommandCenter() {
               <div>Recovery: <strong style={{ color: "#059669" }}>{hbTransactions.processing.recoveryPace}</strong></div>
             </div>
             <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "8px", borderTop: "1px dashed var(--border-subtle)", paddingTop: "6px" }}>
-              EOD Projection: <strong>{Number(hbTransactions.processing.eodProjection).toLocaleString()} Units Bulk</strong>
+              EOD Projection: <strong>{formatMetric(hbTransactions.processing.eodProjection, { locale: true, suffix: " Units Bulk" })}</strong>
+              {(hbTransactions.processing.eodProjectionMeta || apiData?.eodProjectionMeta) && (
+                <div style={{ fontSize: "10px", marginTop: "2px" }}>{formatProjectionNote(hbTransactions.processing.eodProjectionMeta || apiData?.eodProjectionMeta)}</div>
+              )}
             </div>
           </div>
 
@@ -529,7 +564,10 @@ export function CommandCenter() {
               <div>Recovery: <strong style={{ color: "#059669" }}>{hbTransactions.packaging.recoveryPace}</strong></div>
             </div>
             <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "8px", borderTop: "1px dashed var(--border-subtle)", paddingTop: "6px" }}>
-              EOD Projection: <strong>{Number(hbTransactions.packaging.eodProjection).toLocaleString()} Units Packaged</strong>
+              EOD Projection: <strong>{formatMetric(hbTransactions.packaging.eodProjection, { locale: true, suffix: " Units Packaged" })}</strong>
+              {(hbTransactions.packaging.eodProjectionMeta || apiData?.eodProjectionMeta) && (
+                <div style={{ fontSize: "10px", marginTop: "2px" }}>{formatProjectionNote(hbTransactions.packaging.eodProjectionMeta || apiData?.eodProjectionMeta)}</div>
+              )}
             </div>
           </div>
 
@@ -552,7 +590,12 @@ export function CommandCenter() {
               <div>Shift Pacing: <strong style={{ color: "#059669" }}>{hbTransactions.total.shiftPacing || hbTransactions.total.recoveryPace}</strong></div>
             </div>
             <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "8px", borderTop: "1px dashed var(--border-subtle)", paddingTop: "6px" }}>
-              Total Operations Today: <strong>{Number(hbTransactions.total.eodProjection || 0).toLocaleString()} Total Units</strong>
+              Total Operations Today: <strong>{formatMetric(hbTransactions.total.eodProjection, { locale: true, suffix: " Total Units" })}</strong>
+              {(hbTransactions.total.eodProjectionMeta || apiData?.eodProjectionMeta) ? (
+                <div style={{ fontSize: "10px", marginTop: "2px" }}>{formatProjectionNote(hbTransactions.total.eodProjectionMeta || apiData?.eodProjectionMeta)}</div>
+              ) : (
+                <div style={{ fontSize: "10px", marginTop: "2px" }}>Projection details: {NO_DATA_LABEL}</div>
+              )}
             </div>
           </div>
         </div>
@@ -727,7 +770,7 @@ export function CommandCenter() {
                     {/* Operator and Efficiency */}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", borderTop: "1px dashed var(--border-subtle)", paddingTop: "8px", color: "var(--text-secondary)" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Operator: <strong>{m.operator || "—"}</strong></span>
-                      <span>Efficiency: <strong style={{ color: "#059669", fontFamily: "var(--font-mono)" }}>{m.efficiencyPercent}%</strong></span>
+                      <span>Efficiency: <strong style={{ color: "#059669", fontFamily: "var(--font-mono)" }}>{formatPercent(m.efficiencyPercent)}</strong></span>
                     </div>
                   </Card>
                 );
@@ -817,7 +860,7 @@ export function CommandCenter() {
                     {/* Operator and Efficiency */}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", borderTop: "1px dashed var(--border-subtle)", paddingTop: "8px", color: "var(--text-secondary)" , flexWrap: "wrap", gap: "10px" }}>
                       <span>Operator: <strong>{m.operator || "Unassigned"}</strong></span>
-                      <span>Efficiency: <strong style={{ color: "#059669", fontFamily: "var(--font-mono)" }}>{m.efficiencyPercent}%</strong></span>
+                      <span>Efficiency: <strong style={{ color: "#059669", fontFamily: "var(--font-mono)" }}>{formatPercent(m.efficiencyPercent)}</strong></span>
                     </div>
                   </Card>
                 );
@@ -1112,11 +1155,11 @@ export function CommandCenter() {
                       <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: "var(--text-primary)" }}>
                         {Number(p.actual || 0).toLocaleString()}
                       </td>
-                      <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: String(p.delta).startsWith("+") || Number(p.delta) >= 0 ? "#059669" : "#DC2626" }}>
-                        {p.delta}
+                      <td style={{ fontFamily: "var(--font-mono)", fontWeight: 700, color: safeString(p.delta).startsWith("+") || Number(p.delta) >= 0 ? "#059669" : "#DC2626" }}>
+                        {formatMetric(p.delta)}
                       </td>
                       <td>
-                        <Badge variant={String(p.delta).startsWith("+") || Number(p.delta) >= 0 ? "emerald" : "amber"}>
+                        <Badge variant={safeString(p.delta).startsWith("+") || Number(p.delta) >= 0 ? "emerald" : "amber"}>
                           {p.status || (Number(p.delta) >= 0 ? "Ahead" : "Behind")}
                         </Badge>
                       </td>

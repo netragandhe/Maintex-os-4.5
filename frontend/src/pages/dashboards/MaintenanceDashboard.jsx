@@ -38,6 +38,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import { useCurrentPlantName } from "../../hooks/useCurrentPlantName";
 import { useNavigate } from "react-router-dom";
+import { NO_DATA_LABEL, formatPercent, formatMetric } from "../../utils/metricFormat";
 
 function SectionHeading({ eyebrow, title, description }) {
   return (
@@ -265,7 +266,7 @@ export function MaintenanceDashboard() {
         {/* Preventive Maintenance Compliance */}
         <StatCard
           title="PM compliance"
-          value={`${reliabilityMetrics?.plantOverall?.pmComplianceRate ?? 0}%`}
+          value={formatPercent(reliabilityMetrics?.plantOverall?.pmComplianceRate)}
           unit="Completion rate"
           icon={CheckCircle2}
           colorVariant={pmOverdueCount > 0 ? "amber" : "emerald"}
@@ -532,16 +533,16 @@ export function MaintenanceDashboard() {
                         </Badge>
                       </td>
                       <td>
-                        {a.health != null ? (
+                        {a.health != null && Number.isFinite(Number(a.health)) ? (
                           <span style={{ fontFamily: "var(--font-mono)", fontWeight: 800, color: a.health > 80 ? "#059669" : a.health > 60 ? "#D97706" : "#DC2626" }}>
-                            {a.health}%
+                            {formatPercent(a.health)}
                           </span>
                         ) : (
-                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>N/A</span>
+                          <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{NO_DATA_LABEL}</span>
                         )}
                       </td>
                       <td style={{ fontFamily: "var(--font-mono)", fontSize: "12px", color: Number(a.vibration) > 3.0 ? "#DC2626" : "var(--text-primary)" }}>
-                        {a.vibration != null ? `${a.vibration} mm/s` : "N/A"}
+                        {a.vibration != null && Number.isFinite(Number(a.vibration)) ? formatMetric(a.vibration, { suffix: " mm/s" }) : NO_DATA_LABEL}
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <Button variant="ghost" size="sm" onClick={() => navigate(`/maintenance/assets/${a.id}`)}>

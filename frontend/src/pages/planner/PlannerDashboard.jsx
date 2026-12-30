@@ -73,6 +73,14 @@ export function PlannerDashboard() {
 
   const dashboard = apiData || {};
   const metrics = dashboard?.metrics || {};
+  const countMeta = dashboard?.countMeta || {};
+  const formatMetaLabel = (meta) => {
+    if (!meta) return "";
+    const parts = [];
+    if (meta.stage) parts.push(String(meta.stage).replace(/_/g, " "));
+    if (meta.period) parts.push(String(meta.period).replace(/_/g, " "));
+    return parts.join(" • ");
+  };
   const customerDemandSummary = Array.isArray(dashboard?.customerDemandSummary) ? dashboard.customerDemandSummary : [];
   const materialShortageAlerts = Array.isArray(dashboard?.materialShortageAlerts) ? dashboard.materialShortageAlerts : [];
   const scheduleLines = Array.isArray(dashboard?.productionScheduleOverview?.lines) ? dashboard.productionScheduleOverview.lines : [];
@@ -81,12 +89,12 @@ export function PlannerDashboard() {
   const shipmentStatus = Array.isArray(dashboard?.shipmentStatus) ? dashboard.shipmentStatus : [];
 
   const openDemandVolume = Number(metrics.openDemandVolume) || 0;
-  const openOrdersCount = Number(metrics.openOrdersCount) || 0;
-  const totalOrdersCount = Number(metrics.totalOrdersCount) || 0;
+  const openOrdersCount = Number(countMeta?.demand?.openCount ?? metrics.openOrdersCount) || 0;
+  const totalOrdersCount = Number(countMeta?.demand?.totalCount ?? metrics.totalOrdersCount) || 0;
   const ordersUom = metrics.ordersUom || "Units";
 
   const totalForecastVolume = Number(metrics.totalForecastVolume) || 0;
-  const forecastsCount = Number(metrics.forecastsCount) || 0;
+  const forecastsCount = Number(countMeta?.forecasts?.count ?? metrics.forecastsCount) || 0;
   const forecastUom = metrics.forecastUom || "Units";
 
   const mrpCalculations = Array.isArray(planningContext?.mrpCalculations) ? planningContext.mrpCalculations : [];
@@ -96,8 +104,8 @@ export function PlannerDashboard() {
   const materialReservations = Array.isArray(planningContext?.materialReservations) ? planningContext.materialReservations : [];
   const scheduleVersions = Array.isArray(planningContext?.scheduleVersions) ? planningContext.scheduleVersions : [];
   const validateActiveSchedule = planningContext?.validateActiveSchedule || null;
-  const activeRequisitionsCount = apiData?.metrics?.activeRequisitionsCount ?? 0;
-  const shortagesCount = apiData?.metrics?.shortagesCount ?? mrpCalculations.filter((m) => m.shortage > 0).length;
+  const activeRequisitionsCount = countMeta?.demand?.openCount ?? apiData?.metrics?.activeRequisitionsCount ?? 0;
+  const shortagesCount = countMeta?.mrpShortages?.count ?? apiData?.metrics?.shortagesCount ?? mrpCalculations.filter((m) => m.shortage > 0).length;
   const conflictsCount = apiData?.metrics?.conflictsCount ?? capacityCalculations.filter((c) => c.hasConflict).length;
 
   const avgLineUtil = apiData?.metrics?.avgLineUtil ?? (
@@ -106,7 +114,9 @@ export function PlannerDashboard() {
       : 0
   );
 
-  const prodOrdersCount = apiData?.metrics?.productionOrdersCount ?? productionOrders.length;
+  const prodOrdersCount = countMeta?.productionOrders?.totalCount ?? apiData?.metrics?.productionOrdersCount ?? productionOrders.length;
+  const prodOrdersActiveCount = countMeta?.productionOrders?.activeCount ?? null;
+  const shipmentsPendingCount = countMeta?.shipments?.count ?? null;
   const schedulesCount = apiData?.metrics?.apsSchedulesCount ?? schedules.length;
   const materialAllocationsCount = apiData?.metrics?.materialAllocationsCount ?? materialReservations.length;
   const unreservedMaterialsCount = apiData?.metrics?.unreservedMaterialsCount ?? materialReservations.filter((r) => r.status === "Partially Reserved" || r.status === "Unreserved").length;
@@ -188,7 +198,7 @@ export function PlannerDashboard() {
           <StatCard
             title="CUSTOMER ORDERS"
             value={`${Math.round(openDemandVolume).toLocaleString()} Units`}
-            description={`${activeRequisitionsCount} active orders`}
+            description={`${activeRequisitionsCount} open / ${totalOrdersCount} total${formatMetaLabel(countMeta?.demand) ? ` (${formatMetaLabel(countMeta.demand)})` : ""}`}
             icon={ShoppingBag}
             colorVariant="cyan"
           />
@@ -198,7 +208,7 @@ export function PlannerDashboard() {
           <StatCard
             title="MATERIAL SHORTAGES"
             value={`${shortagesCount} Low Items`}
-            description={shortagesCount > 0 ? "Purchase order needed" : "All materials in stock"}
+            description={`${shortagesCount > 0 ? "Purchase order needed" : "All materials in stock"}${formatMetaLabel(countMeta?.mrpShortages) ? ` (${formatMetaLabel(countMeta.mrpShortages)})` : ""}`}
             icon={AlertTriangle}
             colorVariant={shortagesCount > 0 ? "rose" : "emerald"}
           />
@@ -215,7 +225,14 @@ export function PlannerDashboard() {
         </div>
 
         <div onClick={() => navigate("/planner/production-orders")} style={{ cursor: "pointer" }}>
-          <StatCard title="Production Orders" value={prodOrdersCount.toLocaleString()} unit="Orders" description={`${schedulesCount.toLocaleString()} scheduled`} icon={Factory} colorVariant="cyan" />
+          <StatCard
+            title="Production Orders"
+            value={prodOrdersCount.toLocaleString()}
+            unit="Orders"
+            description={`${prodOrdersActiveCount !== null ? `${prodOrdersActiveCount} active • ` : ""}${schedulesCount.toLocaleString()} scheduled${formatMetaLabel(countMeta?.productionOrders) ? ` (${formatMetaLabel(countMeta.productionOrders)})` : ""}`}
+            icon={Factory}
+            colorVariant="cyan"
+          />
         </div>
 
         <div onClick={() => navigate("/planner/material-reservation")} style={{ cursor: "pointer" }}>

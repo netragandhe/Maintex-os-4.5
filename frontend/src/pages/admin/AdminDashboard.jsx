@@ -38,6 +38,8 @@ import masterDataService from "../../services/masterDataService";
 import { QuickCreateButton } from "../../components/common/QuickCreateButton";
 import { CANONICAL_ROLE_NAMES, normalizeRoleDisplayName, isAdminRole } from "../../utils/roleNormalizer";
 import { startQuickCreate, consumeQuickCreateResume } from "../../utils/quickCreateNav";
+import { NO_DATA_LABEL, formatSiteLabel } from "../../utils/metricFormat";
+import { getSkuCategoryLabel, formatSkuUom } from "../../utils/skuCategory";
 
 function SectionHeading({ eyebrow, title, description }) {
   return (
@@ -88,17 +90,46 @@ export function AdminDashboard() {
     status: "Active"
   });
 
+  const loadDashboardMetrics = React.useCallback(() => {
+    setLoading(true);
+    setLoadError("");
+    adminService.getDashboard().then((res) => {
+      if (res && res.metrics) {
+        setLiveMetrics(res.metrics);
+        setLoadError("");
+      } else {
+        setLiveMetrics(null);
+        setLoadError("Live administration metrics could not be loaded.");
+      }
+    }).catch((err) => {
+      console.warn("Live metrics fetch error:", err);
+      setLiveMetrics(null);
+      setLoadError(err?.message || "Live administration metrics could not be loaded.");
+    }).finally(() => {
+      setLoading(false);
+    });
+  }, []);
+
   // Fetch Live Metrics & Organization Data on Mount + resume Quick-Create state if returning
   React.useEffect(() => {
     let isMounted = true;
     setLoading(true);
     adminService.getDashboard().then((res) => {
-      if (isMounted && res) {
-        setLiveMetrics(res.metrics);
+      if (isMounted) {
+        if (res && res.metrics) {
+          setLiveMetrics(res.metrics);
+          setLoadError("");
+        } else {
+          setLiveMetrics(null);
+          setLoadError("Live administration metrics could not be loaded.");
+        }
       }
     }).catch((err) => {
       console.warn("Live metrics fetch error:", err);
-      if (isMounted) setLoadError("Live administration metrics could not be loaded. Showing available local data.");
+      if (isMounted) {
+        setLiveMetrics(null);
+        setLoadError(err?.message || "Live administration metrics could not be loaded.");
+      }
     }).finally(() => {
       if (isMounted) setLoading(false);
     });
@@ -224,9 +255,9 @@ export function AdminDashboard() {
       </div>
 
       {loadError && (
-        <div role="status" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "10px 14px", borderRadius: "10px", backgroundColor: "rgba(217, 119, 6, 0.08)", color: "#92400E", fontSize: "12px" , flexWrap: "wrap" }}>
+        <div role="alert" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "10px 14px", borderRadius: "10px", backgroundColor: "rgba(220, 38, 38, 0.08)", color: "#991B1B", border: "1px solid rgba(220, 38, 38, 0.25)", fontSize: "12px", flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}><AlertTriangle size={15} /><span>{loadError}</span></div>
-          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>Retry</Button>
+          <Button variant="secondary" size="sm" onClick={loadDashboardMetrics}>Retry</Button>
         </div>
       )}
 
@@ -260,23 +291,65 @@ export function AdminDashboard() {
           onClick={() => navigate("/roles")}
         />
 
-        {/* 2. Master Data */}
+        {/* 2. Master Data — Active vs Inactive SKUs */}
         <StatCard
-          title="Master Data"
-          value={`${liveMetrics?.skusCount != null ? liveMetrics.skusCount : items.length} SKUs`}
-          unit="Active Items"
+          title="Active Items"
+          value={
+            loadError
+              ? "Error"
+              : liveMetrics?.activeSkusCount != null
+                ? String(liveMetrics.activeSkusCount)
+                : liveMetrics?.skusCount != null
+                  ? String(liveMetrics.skusCount)
+                  : NO_DATA_LABEL
+          }
+          unit={
+            loadError
+              ? "Request failed"
+              : liveMetrics?.inactiveSkusCount != null
+                ? `${liveMetrics.inactiveSkusCount} Inactive`
+                : "Active Items"
+          }
           icon={Database}
-          colorVariant="amber"
+          colorVariant={loadError ? "rose" : "amber"}
+          onClick={() => navigate("/master-data/items")}
+        />
+
+        {/* 2b. Inactive Items */}
+        <StatCard
+          title="Inactive Items"
+          value={
+            loadError
+              ? "Error"
+              : liveMetrics?.inactiveSkusCount != null
+                ? String(liveMetrics.inactiveSkusCount)
+                : NO_DATA_LABEL
+          }
+          unit={loadError ? "Request failed" : "Disabled SKUs"}
+          icon={Database}
+          colorVariant={loadError ? "rose" : "slate"}
           onClick={() => navigate("/master-data/items")}
         />
 
         {/* 3. Plants & Production Lines */}
         <StatCard
           title="Plants & Lines"
-          value={`${liveMetrics?.sitesCount != null ? liveMetrics.sitesCount : 0} Sites`}
-          unit={`${liveMetrics?.linesCount != null ? liveMetrics.linesCount : 0} Active Lines`}
+          value={
+            loadError
+              ? "Error"
+              : liveMetrics?.sitesCount != null
+                ? `${liveMetrics.sitesCount} Sites`
+                : NO_DATA_LABEL
+          }
+          unit={
+            loadError
+              ? "Request failed"
+              : liveMetrics?.linesCount != null
+                ? `${liveMetrics.linesCount} Active Lines`
+                : NO_DATA_LABEL
+          }
           icon={Building2}
-          colorVariant="emerald"
+          colorVariant={loadError ? "rose" : "emerald"}
           onClick={() => navigate("/organization/plants")}
         />
 
@@ -309,7 +382,7 @@ export function AdminDashboard() {
           if (pendingApprovals > 0) {
             actions.push({ label: `${pendingApprovals} pending user invitation(s)`, path: "/users" });
           }
-          if ((liveMetrics?.linesCount ?? 0) === 0) {
+          if (!loadError && liveMetrics?.linesCount === 0) {
             actions.push({ label: "Configure production lines for your plant", path: "/organization/lines" });
           }
           if (actions.length === 0) {
@@ -373,10 +446,10 @@ export function AdminDashboard() {
                       {sku.name}
                     </div>
                     <div style={{ fontSize: "10px", color: "var(--text-muted)" }}>
-                      {sku.skuCode || sku.code} • {sku.category || "Finished Goods"}
+                      {sku.skuCode || sku.code} • {getSkuCategoryLabel(sku)}
                     </div>
                   </div>
-                  <Badge variant="emerald">{sku.uom || "Units"}</Badge>
+                  <Badge variant="emerald">{formatSkuUom(sku.uom) || "Units"}</Badge>
                 </div>
               ))
             )}
@@ -492,7 +565,7 @@ export function AdminDashboard() {
                       <option value="">-- Add a Plant first --</option>
                     ) : (
                       plants.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name.split(" - ")[0]}</option>
+                        <option key={p.id} value={p.id}>{formatSiteLabel(p.name, p.code)}</option>
                       ))
                     )}
                   </select>

@@ -24,6 +24,8 @@ export function PlanningReports() {
 
   const [downloadingId, setDownloadingId] = useState(null);
   const [reports, setReports] = useState([]);
+  const [countMeta, setCountMeta] = useState(null);
+  const [loadError, setLoadError] = useState("");
 
   const defaultReports = [
     {
@@ -31,6 +33,9 @@ export function PlanningReports() {
       title: "MRP Gross-to-Net Bill of Materials Explosion",
       description: "Full material requirement breakdown, safety buffers, and vendor shortage deficits.",
       category: "Material Planning",
+      stage: "ALL",
+      period: "14d",
+      count: mrpCalculations.length,
       recordCount: `${mrpCalculations.length} SKUs`,
       type: "CSV / Excel"
     },
@@ -39,6 +44,9 @@ export function PlanningReports() {
       title: "APS Work Center Capacity Utilization Summary",
       description: "Line-by-line planned hours, remaining buffer time, and scheduled batch runs.",
       category: "Capacity & Scheduling",
+      stage: "ALL",
+      period: "14d",
+      count: capacityCalculations.length,
       recordCount: `${capacityCalculations.length} Lines`,
       type: "CSV / PDF"
     },
@@ -47,59 +55,74 @@ export function PlanningReports() {
       title: "Commercial Demand vs Forecast Variance Matrix",
       description: "Actual firm purchase orders reconciled against statistical baseline projections.",
       category: "Demand Management",
+      stage: "OPEN_AND_TOTAL",
+      period: "14d",
+      count: demandOrders.length,
       recordCount: `${demandOrders.length} Orders`,
       type: "CSV / Excel"
-    },
-    {
-      id: "RPT-CHG-04",
-      title: "SMED Changeover Loss & Washout Report",
-      description: "Downtime loss audit across all consecutive product transitions and CIP flush runs.",
-      category: "Operational Efficiency",
-      recordCount: "3 Standards",
-      type: "CSV / PDF"
     }
   ];
 
   useEffect(() => {
     const loadReports = async () => {
       try {
-        const res = await planningService.getPlanningReports();
-        const data = res?.data || res;
-        if (Array.isArray(data?.reports) && data.reports.length > 0) {
-          setReports(data.reports);
+        const [repRes, dashRes] = await Promise.allSettled([
+          planningService.getPlanningReports(),
+          planningService.getDashboardSummary()
+        ]);
+        if (dashRes.status === "fulfilled" && dashRes.value?.countMeta) {
+          setCountMeta(dashRes.value.countMeta);
+        }
+        if (repRes.status === "fulfilled") {
+          const data = repRes.value?.data || repRes.value;
+          if (Array.isArray(data?.reports) && data.reports.length > 0) {
+            setReports(data.reports);
+          } else {
+            setReports([]);
+          }
+          setLoadError("");
         } else {
+          setLoadError(repRes.reason?.message || "Failed to load planning reports.");
           setReports(defaultReports);
         }
       } catch (err) {
         console.warn("Planning reports API fallback:", err.message);
+        setLoadError(err.message || "Failed to load planning reports.");
         setReports(defaultReports);
       }
     };
     loadReports();
   }, [mrpCalculations.length, capacityCalculations.length, demandOrders.length]);
 
-  const reportList = reports.length > 0 ? reports : defaultReports;
+  const reportList = reports.length > 0 ? reports : (loadError ? defaultReports : []);
 
   const handleDownloadReport = (rep) => {
     setDownloadingId(rep.id);
     addToast(`Compiling data for ${rep.title}...`, "info");
 
     setTimeout(() => {
-      let content = `Report: ${rep.title}\nGenerated: ${new Date().toISOString()}\n\n`;
+      const getExportRows = () => {
+        if (Array.isArray(rep.rows)) return rep.rows;
+        if (rep.id === "RPT-MRP-01") return mrpCalculations;
+        if (rep.id === "RPT-APS-02") return capacityCalculations;
+        return demandOrders;
+      };
+      const exportRows = getExportRows();
+      let content = `Report: ${rep.title}\nStage: ${rep.stage || "ALL"}\nPeriod: ${rep.period || "ALL_TIME"}\nRow Count: ${exportRows.length}\nGenerated: ${new Date().toISOString()}\n\n`;
       if (rep.id === "RPT-MRP-01") {
         content += "SKU,Material Name,Category,Gross Req,Safety Stock,Available,Shortage,Risk\n";
-        mrpCalculations.forEach((m) => {
-          content += `"${m.skuCode}","${m.name}","${m.category}",${m.grossRequirement},${m.safetyStock},${m.availableInventory},${m.shortage},"${m.riskLevel}"\n`;
+        exportRows.forEach((m) => {
+          content += `"${m.skuCode || ""}","${m.name || ""}","${m.category || ""}",${m.grossRequirement ?? 0},${m.safetyStock ?? 0},${m.availableInventory ?? 0},${m.shortage ?? 0},"${m.riskLevel || ""}"\n`;
         });
       } else if (rep.id === "RPT-APS-02") {
         content += "Line,Plant,Available Hours,Planned Hours,Remaining Hours,Utilization\n";
-        capacityCalculations.forEach((c) => {
-          content += `"${c.name}","${c.plantName}",${c.availableHours},${c.plannedHours},${c.remainingHours},"${c.utilizationPercent}%"\n`;
+        exportRows.forEach((c) => {
+          content += `"${c.name || ""}","${c.plantName || ""}",${c.availableHours ?? 0},${c.plannedHours ?? 0},${c.remainingHours ?? 0},"${c.utilizationPercent ?? 0}%"\n`;
         });
       } else {
         content += "Order Number,Customer,Product,Quantity,UOM,Status\n";
-        demandOrders.forEach((d) => {
-          content += `"${d.orderNumber}","${d.customer}","${d.productName}",${d.quantity},"${d.uom}","${d.status}"\n`;
+        exportRows.forEach((d) => {
+          content += `"${d.orderNumber || ""}","${d.customer || ""}","${d.productName || ""}",${d.quantity ?? 0},"${d.uom || ""}","${d.status || ""}"\n`;
         });
       }
 
@@ -212,7 +235,10 @@ export function PlanningReports() {
                   </div>
 
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>
-                    Payload: <strong>{rep.recordCount}</strong> • File Type: <strong>{rep.type}</strong>
+                    Payload: <strong>{typeof rep.count === "number" ? `${rep.count} rows` : rep.recordCount}</strong>
+                    {rep.stage && <> • Stage: <strong>{String(rep.stage).replace(/_/g, " ")}</strong></>}
+                    {rep.period && <> • Period: <strong>{String(rep.period).replace(/_/g, " ")}</strong></>}
+                    {" "}• File Type: <strong>{rep.type}</strong>
                   </div>
                 </div>
               </div>

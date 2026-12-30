@@ -32,6 +32,7 @@ import { useCMMS } from "../../context/CMMSContext";
 import { useApp } from "../../context/AppContext";
 import masterDataService from "../../services/masterDataService";
 import maintenanceService from "../../services/maintenanceService";
+import { formatMetric, formatPercent, isMissingMetric } from "../../utils/metricFormat";
 
 export function AssetDetail() {
   const { id } = useParams();
@@ -69,7 +70,7 @@ export function AssetDetail() {
     location: "—",
     criticality: "—",
     status: "—",
-    health: 0,
+    health: null,
     manufacturer: "",
     model: "",
     serialNumber: "",
@@ -81,9 +82,9 @@ export function AssetDetail() {
     temperature: null,
     pressure: null,
     oilLevel: null,
-    runtimeHours: 0,
-    mtbf: 0,
-    mttr: 0
+    runtimeHours: null,
+    mtbf: null,
+    mttr: null
   };
 
   const [selectedAssetId, setSelectedAssetId] = useState(initialAsset.id || initialAsset.assetCode);
@@ -227,15 +228,15 @@ export function AssetDetail() {
       >
         <StatCard
           title="Machine Condition"
-          value={`${currentAsset.health ?? 0}%`}
+          value={formatPercent(currentAsset.health)}
           unit=""
           icon={Activity}
-          colorVariant={(currentAsset.health ?? 0) > 80 ? "emerald" : (currentAsset.health ?? 0) > 60 ? "amber" : "slate"}
+          colorVariant={isMissingMetric(currentAsset.health) ? "slate" : currentAsset.health > 80 ? "emerald" : currentAsset.health > 60 ? "amber" : "slate"}
         />
         <StatCard
           title="Avg. Running Time"
-          value={`${currentAsset.mtbf ?? 0}`}
-          unit="hrs"
+          value={formatMetric(currentAsset.mtbf)}
+          unit={isMissingMetric(currentAsset.mtbf) ? "" : "hrs"}
           icon={Clock}
           colorVariant="cyan"
         />

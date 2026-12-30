@@ -8,6 +8,7 @@ import { Modal } from "../../../components/common/Modal";
 import { useApp } from "../../../context/AppContext";
 import { useRole } from "../../../context/RoleContext";
 import { executiveService } from "../../../services/executiveService";
+import { NO_DATA_LABEL, isMissingMetric, safeString } from "../../../utils/metricFormat";
 
 export function CostVariance() {
   const { addToast } = useApp();
@@ -20,9 +21,9 @@ export function CostVariance() {
   const [lastValidation, setLastValidation] = useState(null);
 
   const [varianceStats, setVarianceStats] = useState({
-    totalCostVariance: "—",
-    materialYieldVariance: "—",
-    labourVariance: "—"
+    totalCostVariance: NO_DATA_LABEL,
+    materialYieldVariance: NO_DATA_LABEL,
+    labourVariance: NO_DATA_LABEL
   });
 
   const [varianceData, setVarianceData] = useState([]);
@@ -48,15 +49,13 @@ export function CostVariance() {
     try {
       const res = await executiveService.getCostVariance();
       if (res && res.data) {
-        const formatOrDash = (val) => (val !== null && val !== undefined && val !== "" ? val : "—");
+        const formatOrNoData = (val) => (isMissingMetric(val) ? NO_DATA_LABEL : val);
         setVarianceStats({
-          totalCostVariance: formatOrDash(res.data.totalCostVariance),
-          materialYieldVariance: formatOrDash(res.data.materialYieldVariance),
-          labourVariance: formatOrDash(res.data.labourVariance)
+          totalCostVariance: formatOrNoData(res.data.totalCostVariance),
+          materialYieldVariance: formatOrNoData(res.data.materialYieldVariance),
+          labourVariance: formatOrNoData(res.data.labourVariance)
         });
-        if (res.data.breakdown && res.data.breakdown.length > 0) {
-          setVarianceData(res.data.breakdown);
-        }
+        setVarianceData(Array.isArray(res.data.breakdown) ? res.data.breakdown : []);
       }
     } catch (err) {
       console.warn("Failed to load cost variance:", err);
@@ -108,11 +107,14 @@ export function CostVariance() {
 
       // Update variance list with validated badges
       setVarianceData(prev =>
-        prev.map(item => ({
-          ...item,
-          validated: true,
-          auditNote: item.variance.startsWith("+") && autoTriggerCapa ? "CAPA Recommended" : "Within Compliance"
-        }))
+        prev.map(item => {
+          const varianceStr = safeString(item?.variance);
+          return {
+            ...item,
+            validated: true,
+            auditNote: varianceStr.startsWith("+") && autoTriggerCapa ? "CAPA Recommended" : (varianceStr ? "Within Compliance" : NO_DATA_LABEL)
+          };
+        })
       );
 
       addToast(
@@ -177,51 +179,60 @@ export function CostVariance() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {varianceData.map((item, idx) => (
-            <div
-              key={idx}
-              style={{
-                padding: "14px 16px",
-                borderRadius: "8px",
-                backgroundColor: "var(--bg-card-subtle)",
-                border: "1px solid var(--border-subtle)",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px"
-              }}
-            >
-              <div style={{ flex: 1, minWidth: "180px" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                  <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
-                    {item.dept}
-                  </span>
-                  {item.validated && (
-                    <Badge variant={item.variance.startsWith("+") ? "warning" : "emerald"}>
-                      {item.auditNote || "Validated"}
-                    </Badge>
-                  )}
-                </div>
-                <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px", margin: "4px 0 0 0" }}>
-                  Cause: <strong>{item.cause}</strong>
-                </p>
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "14px", flexShrink: 0 }}>
-                <span
-                  style={{
-                    fontSize: "15px",
-                    fontWeight: 800,
-                    color: item.variance.startsWith("+") ? "#DC2626" : "#059669",
-                    fontFamily: "var(--font-mono)"
-                  }}
-                >
-                  {item.variance}
-                </span>
-              </div>
+          {varianceData.length === 0 ? (
+            <div style={{ padding: "20px", textAlign: "center", fontSize: "13px", color: "var(--text-muted)" }}>
+              {loading ? "Loading cost variance data..." : NO_DATA_LABEL}
             </div>
-          ))}
+          ) : varianceData.map((item, idx) => {
+            const varianceStr = safeString(item?.variance).trim();
+            const hasVariance = !isMissingMetric(item?.variance);
+            const isOverBudget = varianceStr.startsWith("+");
+            return (
+              <div
+                key={idx}
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: "8px",
+                  backgroundColor: "var(--bg-card-subtle)",
+                  border: "1px solid var(--border-subtle)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "12px"
+                }}
+              >
+                <div style={{ flex: 1, minWidth: "180px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--text-primary)" }}>
+                      {item.dept || NO_DATA_LABEL}
+                    </span>
+                    {item.validated && (
+                      <Badge variant={isOverBudget ? "warning" : "emerald"}>
+                        {item.auditNote || "Validated"}
+                      </Badge>
+                    )}
+                  </div>
+                  <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px", margin: "4px 0 0 0" }}>
+                    Cause: <strong>{item.cause || NO_DATA_LABEL}</strong>
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "14px", flexShrink: 0 }}>
+                  <span
+                    style={{
+                      fontSize: "15px",
+                      fontWeight: 800,
+                      color: !hasVariance ? "var(--text-muted)" : isOverBudget ? "#DC2626" : "#059669",
+                      fontFamily: "var(--font-mono)"
+                    }}
+                  >
+                    {hasVariance ? varianceStr : NO_DATA_LABEL}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Card>
 
