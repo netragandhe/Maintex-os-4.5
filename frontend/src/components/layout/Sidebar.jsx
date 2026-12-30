@@ -521,13 +521,11 @@ export function Sidebar() {
       <aside
         className={`app-sidebar ${mobileMenuOpen ? "mobile-open" : ""} ${isCollapsed ? "collapsed" : ""}`}
         style={{
-          justifyContent: "space-between",
-          overflowY: "auto",
-          overflowX: "hidden"
+          overflow: "hidden"
         }}
       >
         {/* TOP BRAND HEADER */}
-        <div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
           {/* Header block (logo/collapse button) removed to save space */}
 
           {/* DYNAMIC NAVIGATION MENU ACCORDING TO ROLE */}
@@ -537,9 +535,7 @@ export function Sidebar() {
               padding: "12px 10px",
               display: "flex",
               flexDirection: "column",
-              gap: "4px",
-              overflowY: "auto",
-              maxHeight: "calc(100vh - 140px)"
+              gap: "4px"
             }}
           >
             {/* Retain the legacy administrator markup as an unreachable fallback; the active admin UI uses NAVIGATION_CONFIG below. */}
@@ -1026,22 +1022,60 @@ export function Sidebar() {
         {/* BOTTOM USER PROFILE CARD & ROLE IDENTIFIER */}
         <div
           style={{
-            padding: "12px",
+            flexShrink: 0,
             borderTop: "1px solid var(--border-subtle)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: isCollapsed ? "center" : "space-between",
-            backgroundColor: "var(--bg-card-subtle)"
+            backgroundColor: "var(--bg-card-subtle)",
+            paddingBottom: "var(--safe-bottom)"
           }}
         >
-          {!isCollapsed ? (
-            <button
-              type="button"
-              onClick={() => navigate(currentRole?.id === "maintenance" ? "/maintenance/profile" : "/profile")}
-              style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", cursor: "pointer", background: "transparent", border: "none", padding: 0, textAlign: "left", flex: 1, minWidth: 0, fontFamily: "inherit" }}
-              title="View Profile & Credentials"
-            >
-              <div
+          <div
+            style={{
+              padding: "12px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: isCollapsed ? "center" : "space-between",
+              gap: "8px"
+            }}
+          >
+            {!isCollapsed ? (
+              <button
+                type="button"
+                onClick={() => navigate(currentRole?.id === "maintenance" ? "/maintenance/profile" : "/profile")}
+                style={{ display: "flex", alignItems: "center", gap: "10px", overflow: "hidden", cursor: "pointer", background: "transparent", border: "none", padding: 0, textAlign: "left", flex: 1, minWidth: 0, fontFamily: "inherit" }}
+                title="View Profile & Credentials"
+              >
+                <div
+                  style={{
+                    width: "34px",
+                    height: "34px",
+                    borderRadius: "50%",
+                    background: "linear-gradient(135deg, #E2B670 0%, #C89547 100%)",
+                    color: "#261603",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: 800,
+                    fontSize: "13px",
+                    flexShrink: 0,
+                    boxShadow: "0 2px 6px rgba(178, 126, 51, 0.25)"
+                  }}
+                >
+                  {currentRole?.user?.avatar || currentRole?.label?.charAt(0) || "U"}
+                </div>
+                <div style={{ overflow: "hidden" }}>
+                  <div style={{ fontSize: "12px", fontWeight: 800, color: "#2B1D11", whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
+                    {currentRole?.user?.name || "Authorized User"}
+                  </div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600, whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
+                    {normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)}
+                  </div>
+                </div>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate(currentRole?.id === "maintenance" ? "/maintenance/profile" : "/profile")}
+                aria-label={`View profile (${currentRole?.user?.name || "User"})`}
                 style={{
                   width: "34px",
                   height: "34px",
@@ -1053,76 +1087,50 @@ export function Sidebar() {
                   justifyContent: "center",
                   fontWeight: 800,
                   fontSize: "13px",
-                  flexShrink: 0,
-                  boxShadow: "0 2px 6px rgba(178, 126, 51, 0.25)"
+                  boxShadow: "0 2px 6px rgba(178, 126, 51, 0.25)",
+                  cursor: "pointer",
+                  border: "none"
                 }}
+                title={`${normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)} (${currentRole?.user?.name || "User"}) - View Profile`}
               >
                 {currentRole?.user?.avatar || currentRole?.label?.charAt(0) || "U"}
-              </div>
-              <div style={{ overflow: "hidden" }}>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#2B1D11", whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
-                  {currentRole?.user?.name || "Authorized User"}
-                </div>
-                <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600, whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
-                  {normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)}
-                </div>
-              </div>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => navigate(currentRole?.id === "maintenance" ? "/maintenance/profile" : "/profile")}
-              aria-label={`View profile (${currentRole?.user?.name || "User"})`}
-              style={{
-                width: "34px",
-                height: "34px",
-                borderRadius: "50%",
-                background: "linear-gradient(135deg, #E2B670 0%, #C89547 100%)",
-                color: "#261603",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 800,
-                fontSize: "13px",
-                boxShadow: "0 2px 6px rgba(178, 126, 51, 0.25)",
-                cursor: "pointer",
-                border: "none"
-              }}
-              title={`${normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)} (${currentRole?.user?.name || "User"}) - View Profile`}
-            >
-              {currentRole?.user?.avatar || currentRole?.label?.charAt(0) || "U"}
-            </button>
-          )}
+              </button>
+            )}
 
-          {!sidebarCollapsed && (
-            <button
-              type="button"
-              aria-label="Logout"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (logout) logout();
-                addToast("Logged out successfully.", "info");
-                navigate("/login");
-              }}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "var(--text-secondary)",
-                cursor: "pointer",
-                padding: "6px",
-                borderRadius: "6px"
-              }}
-              title="Logout Session"
-            >
-              <LogOut size={16} aria-hidden="true" />
-            </button>
+            {!isCollapsed && (
+              <button
+                type="button"
+                aria-label="Logout"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (logout) logout();
+                  addToast("Logged out successfully.", "info");
+                  navigate("/login");
+                }}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "var(--text-secondary)",
+                  cursor: "pointer",
+                  padding: "6px",
+                  borderRadius: "6px",
+                  flexShrink: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center"
+                }}
+                title="Logout Session"
+              >
+                <LogOut size={16} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {!isCollapsed && (
+            <div style={{ padding: "0 16px 8px", fontSize: "10px", color: "var(--text-muted)", opacity: 0.75, fontFamily: "var(--font-mono)" }}>
+              Build: {typeof __BUILD_COMMIT__ !== "undefined" ? String(__BUILD_COMMIT__).slice(0, 7) : "unknown"}
+            </div>
           )}
         </div>
-        {!isCollapsed && (
-          <div style={{ padding: "4px 16px 10px", fontSize: "10px", color: "var(--text-muted)", opacity: 0.75, fontFamily: "var(--font-mono)" }}>
-            Build: {typeof __BUILD_COMMIT__ !== "undefined" ? String(__BUILD_COMMIT__).slice(0, 7) : "unknown"}
-          </div>
-        )}
       </aside>
     </>
   );

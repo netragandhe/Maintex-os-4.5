@@ -16,7 +16,8 @@ export function ReportIssue() {
   const { addToast } = useApp();
 
   const [issueType, setIssueType] = useState("Mechanical breakdown");
-  const [assetId, setAssetId] = useState("FM-001");
+  const [assetId, setAssetId] = useState("");
+  const [assetError, setAssetError] = useState("");
   const [severity, setSeverity] = useState("P1");
   const [description, setDescription] = useState("");
   const [issueCategories, setIssueCategories] = useState([
@@ -50,10 +51,10 @@ export function ReportIssue() {
     }));
   }, [dbEquipmentList, assets, workCenters, lines]);
 
-  // Keep assetId synced with the first available option
+  // Keep empty until user explicitly selects an asset; clear if selected asset disappears
   useEffect(() => {
-    if (availableAssets.length > 0 && !availableAssets.some((a) => a.id === assetId)) {
-      setAssetId(availableAssets[0].id);
+    if (assetId && availableAssets.length > 0 && !availableAssets.some((a) => String(a.id) === String(assetId))) {
+      setAssetId("");
     }
   }, [availableAssets, assetId]);
 
@@ -75,9 +76,6 @@ export function ReportIssue() {
         const assetList = payload?.assets || res?.assets;
         if (assetList && Array.isArray(assetList) && assetList.length > 0) {
           setDbEquipmentList(assetList);
-          if (assetList[0]?.id) {
-            setAssetId(assetList[0].id);
-          }
         }
       })
       .catch((err) => console.warn("[ReportIssue] Failed to fetch issue status:", err.message));
@@ -87,7 +85,19 @@ export function ReportIssue() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const selectedAsset = availableAssets.find((a) => a.id === assetId) || availableAssets[0] || { name: assetId, id: assetId };
+    if (!assetId) {
+      setAssetError("Please select an affected station or equipment.");
+      addToast("Please select an affected station or equipment before submitting.", "warning");
+      return;
+    }
+    setAssetError("");
+
+    const selectedAsset = availableAssets.find((a) => String(a.id) === String(assetId));
+    if (!selectedAsset) {
+      setAssetError("Selected station or equipment is not available.");
+      addToast("Please choose a valid station or equipment.", "warning");
+      return;
+    }
 
     setSubmittingIssue(true);
     try {
@@ -106,6 +116,8 @@ export function ReportIssue() {
         : `Critical ${severity} Exception Ticket ${ticketLabel} logged for ${selectedAsset.name}.${woSuffix}`;
       addToast(toastMsg, "danger");
       setDescription("");
+      setAssetId("");
+      setAssetError("");
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || "Failed to log exception ticket.", "error");
     } finally {
@@ -148,7 +160,7 @@ export function ReportIssue() {
         </Button>
       </div>
 
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <form noValidate onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <Card style={{ display: "flex", flexDirection: "column", gap: "18px", padding: "24px", backgroundColor: "#FFFFFF", border: "1px solid var(--border-subtle)", boxShadow: "0 2px 8px rgba(70, 45, 15, 0.04)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", borderBottom: "1px solid var(--border-subtle)", paddingBottom: "12px" }}>
             <div style={{ width: "30px", height: "30px", borderRadius: "8px", backgroundColor: "rgba(239, 68, 68, 0.12)", display: "flex", alignItems: "center", justifyContent: "center", color: "#DC2626" }}>
@@ -184,24 +196,40 @@ export function ReportIssue() {
 
             {/* Select Asset */}
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-secondary)", letterSpacing: "0.05em", textTransform: "uppercase", display: "block", marginBottom: "6px" }}>
-                Affected Station / Equipment
+              <label htmlFor="report-issue-asset" style={{ fontSize: "11px", fontWeight: 800, color: "var(--text-secondary)", letterSpacing: "0.05em", textTransform: "uppercase", display: "block", marginBottom: "6px" }}>
+                Affected Station / Equipment *
               </label>
               <select
+                id="report-issue-asset"
                 value={assetId}
-                onChange={(e) => setAssetId(e.target.value)}
+                onChange={(e) => {
+                  setAssetId(e.target.value);
+                  if (assetError) setAssetError("");
+                }}
+                required
+                aria-required="true"
+                aria-invalid={Boolean(assetError)}
+                aria-describedby={assetError ? "report-issue-asset-error" : undefined}
                 className="input-field"
               >
                 {availableAssets.length === 0 ? (
                   <option value="">No stations/equipment found (Add Assets or Lines in Master Data)</option>
                 ) : (
-                  availableAssets.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({a.assetCode || a.id})
-                    </option>
-                  ))
+                  <>
+                    <option value="">-- Select affected station / equipment --</option>
+                    {availableAssets.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({a.assetCode || a.id})
+                      </option>
+                    ))}
+                  </>
                 )}
               </select>
+              {assetError && (
+                <div id="report-issue-asset-error" role="alert" style={{ color: "#DC2626", fontSize: "11px", marginTop: "4px" }}>
+                  {assetError}
+                </div>
+              )}
             </div>
 
             {/* Severity */}

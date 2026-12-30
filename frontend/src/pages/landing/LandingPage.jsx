@@ -440,38 +440,6 @@ export function LandingPage() {
                 alt="PlanForge High-Speed Smart Manufacturing Factory"
                 className="saas-visual-img"
               />
-
-              {/* Floating Live Telemetry HUD */}
-              <div className="hud-telemetry-pill">
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "3px" }}>
-                  <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "#0284C7", boxShadow: "0 0 8px #0284C7" }}></span>
-                  <span style={{ fontSize: "10px", fontWeight: 800, color: "#0284C7", textTransform: "uppercase" }}>
-                    SCADA Telemetry • Line 1
-                  </span>
-                </div>
-                <div style={{ fontSize: "17px", fontWeight: 900, color: "#261603", fontFamily: "var(--font-mono)" }}>
-                  {liveBpm} <span style={{ fontSize: "11px", color: "#6B5B4E" }}>BPM</span>
-                </div>
-                <div style={{ fontSize: "10px", color: "#059669", fontWeight: 700, marginTop: "1px" }}>
-                  Optimal Pacing • Target: 600 BPM
-                </div>
-              </div>
-
-              {/* Floating AI Governance HUD */}
-              <div className="hud-ai-pill">
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "2px" }}>
-                  <BrainCircuit size={13} color="#B27E33" />
-                  <span style={{ fontSize: "10px", fontWeight: 800, color: "#B27E33", textTransform: "uppercase" }}>
-                    AI Governance (Rule 18)
-                  </span>
-                </div>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#261603" }}>
-                  Autonomous Reroute: Skid 2
-                </div>
-                <div style={{ fontSize: "10px", color: "#059669", fontWeight: 700 }}>
-                  Lift: +1.8% Enterprise OEE
-                </div>
-              </div>
             </div>
           </div>
         </div>

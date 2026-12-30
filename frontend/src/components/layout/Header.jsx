@@ -249,7 +249,7 @@ export function Header() {
       </div>
 
       {/* Center: Search Input Bar */}
-      <div style={{ flex: 1, display: "flex", justifyContent: "center", maxWidth: "560px", minWidth: 0 }}>
+      <div style={{ flex: 1, display: "flex", justifyContent: "center", maxWidth: "360px", minWidth: 0 }}>
         <button
           type="button"
           onClick={() => setIsSearchOpen(true)}
@@ -313,7 +313,7 @@ export function Header() {
               fontSize: "12px",
               fontWeight: 700,
               whiteSpace: "nowrap",
-              maxWidth: "clamp(100px, 26vw, 280px)",
+              maxWidth: "clamp(120px, 34vw, 460px)",
               minWidth: 0,
               overflow: "hidden"
             }}
