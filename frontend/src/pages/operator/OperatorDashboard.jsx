@@ -206,7 +206,7 @@ export function OperatorDashboard() {
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <Activity size={20} color="#34D399" />
             <h1 style={{ fontSize: "20px", fontWeight: 800, color: "var(--text-primary)", margin: 0 }}>
-              Dashboard
+              Operator Dashboard
             </h1>
           </div>
           <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "4px 0 0 0" }}>

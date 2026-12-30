@@ -338,15 +338,12 @@ export function CommandCenter() {
       {/* Header */}
       <div className="command-center-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "16px", width: "100%" }}>
         <div style={{ minWidth: "240px", flex: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "5px" }}>
-            <span style={{ color: "#B27E33", fontSize: "11px", fontWeight: 800, letterSpacing: "0.12em", textTransform: "uppercase" }}>
-              Plant Manager
-            </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <h1 style={{ fontSize: "clamp(22px, 4vw, 30px)", fontWeight: 850, color: "var(--text-primary)", letterSpacing: "-0.5px", lineHeight: 1.15, margin: 0 }}>
+              Plant Manager Dashboard
+            </h1>
             {isSyncing && <Badge variant="cyan">SYNCING</Badge>}
           </div>
-          <h1 style={{ fontSize: "clamp(22px, 4vw, 30px)", fontWeight: 850, color: "var(--text-primary)", letterSpacing: "-0.5px", lineHeight: 1.15, margin: 0 }}>
-            Command Center
-          </h1>
           <div style={{ display: "flex", alignItems: "center", gap: "7px", flexWrap: "wrap", marginTop: "7px", color: "var(--text-secondary)", fontSize: "12px" }}>
             <Building2 size={14} color="#B27E33" />
             <span>{formatSiteLabel(currentPlantName, apiData?.plantCode) || "Plant not assigned"}</span>
