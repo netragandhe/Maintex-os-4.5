@@ -9,11 +9,7 @@ import { useApp } from "../../../context/AppContext";
 export function Agents() {
   const { addToast } = useApp();
 
-  const [agents, setAgents] = useState([
-    { name: "Supply Chain Routing Agent", role: "Optimizes base ingredients and raw materials routing", status: "Active", iterations: "1,202 runs" },
-    { name: "Scrap & Yield Minimization Agent", role: "Monitors nozzle calibration variances and rejects", status: "Active", iterations: "812 runs" },
-    { name: "PM Cost Scheduling Agent", role: "Aligns maintenance events to low-demand windows", status: "Idle", iterations: "411 runs" }
-  ]);
+  const [agents, setAgents] = useState([]);
 
   const handleToggle = (name) => {
     setAgents(prev => prev.map(a => {
@@ -36,7 +32,11 @@ export function Agents() {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        {agents.map((a, idx) => (
+        {agents.length === 0 ? (
+          <Card style={{ padding: "28px 20px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+            No AI agents configured or connected yet.
+          </Card>
+        ) : agents.map((a, idx) => (
           <Card key={idx} style={{
             display: "flex",
             justifyContent: "space-between",

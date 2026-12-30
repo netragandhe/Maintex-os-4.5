@@ -22,8 +22,10 @@ import { Modal } from "../../components/common/Modal";
 import { useInventory } from "../../context/InventoryContext";
 import { useApp } from "../../context/AppContext";
 import { getSkuCategoryCode, getSkuCategoryLabel, formatSkuUom } from "../../utils/skuCategory";
+import { CLIENT_BRANDING } from "../../config/branding";
 
 export function InventoryDashboard() {
+  const exportPrefix = String(CLIENT_BRANDING?.companyName || "PlanForge").replace(/[^a-z0-9]+/gi, "_");
   const { lots, zones, addLot, transferLotLocation } = useInventory();
   const { openQrModal, addToast } = useApp();
 
@@ -260,7 +262,7 @@ export function InventoryDashboard() {
           columns={columns}
           data={lots}
           searchPlaceholder="Search lot number, material, supplier, location..."
-          exportFilename="flowstate_inventory_lots.csv"
+          exportFilename={`${exportPrefix}_inventory_lots.csv`}
         />
       </Card>
 

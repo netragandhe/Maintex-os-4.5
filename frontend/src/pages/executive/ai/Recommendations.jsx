@@ -9,10 +9,7 @@ import { useApp } from "../../../context/AppContext";
 export function Recommendations() {
   const { addToast } = useApp();
 
-  const [recs, setRecs] = useState([
-    { id: "REC-201", title: "Route excess raw milk inventory to Austin Skid 2", confidence: "94% Confidence", actionValue: "+1.2% OEE lift", status: "Proposed" },
-    { id: "REC-202", title: "Apply proactive PM to Austin Filler nozzle seals", confidence: "89% Confidence", actionValue: "-$4,200 scrap cost", status: "Proposed" }
-  ]);
+  const [recs, setRecs] = useState([]);
 
   const handleApply = (id) => {
     setRecs(prev => prev.map(r => r.id === id ? { ...r, status: "Applied" } : r));
@@ -29,7 +26,11 @@ export function Recommendations() {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        {recs.map((r, idx) => (
+        {recs.length === 0 ? (
+          <Card style={{ padding: "28px 20px", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+            No AI recommendations available yet.
+          </Card>
+        ) : recs.map((r, idx) => (
           <Card key={idx} style={{
             display: "flex",
             justifyContent: "space-between",

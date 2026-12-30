@@ -51,11 +51,18 @@ export function CISavings() {
   // Form State for Verify Benefits Modal
   const [signoffOfficer, setSignoffOfficer] = useState(signedInName);
   const [auditMethodology, setAuditMethodology] = useState("Telemetry Power & Line Cycle-Time Metering");
-  const [verificationDate, setVerificationDate] = useState("2026-09-21");
-  const [verifiedAmount, setVerifiedAmount] = useState("14,800");
-  const [ciNotes, setCiNotes] = useState(
-    "Verified 18-minute CIP wash cycle time reduction across Line 1; sanitization chemical usage dropped 12%."
-  );
+  const [verificationDate, setVerificationDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [verifiedAmount, setVerifiedAmount] = useState("");
+  const [ciNotes, setCiNotes] = useState("");
+
+  const closeVerifyModal = () => {
+    setIsVerifyModalOpen(false);
+    setSelectedProject(null);
+    setSignoffOfficer(signedInName);
+    setVerificationDate(new Date().toISOString().slice(0, 10));
+    setVerifiedAmount("");
+    setCiNotes("");
+  };
 
   const handleOpenVerifyModal = (project) => {
     setSelectedProject(project);
@@ -182,13 +189,13 @@ export function CISavings() {
       {/* Benefits Verification Modal Form */}
       <Modal
         isOpen={isVerifyModalOpen}
-        onClose={() => setIsVerifyModalOpen(false)}
+        onClose={closeVerifyModal}
         title={`Verify CI Project Benefits: ${selectedProject?.id || ""}`}
         subtitle={selectedProject?.title}
         maxWidth="540px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsVerifyModalOpen(false)}>
+            <Button variant="secondary" type="button" onClick={closeVerifyModal}>
               Cancel
             </Button>
             <Button variant="primary" icon={CheckCircle2} onClick={handleConfirmVerification} disabled={verifying}>

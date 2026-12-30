@@ -68,7 +68,7 @@ export function CustomerDemand() {
 
       <div className="grid-3">
         <StatCard title="Total Backlog" value={totalBacklog} description="Awaiting line production" icon={ShoppingBag} color="#38BDF8" />
-        <StatCard title="Incoming Demand (Week)" value={incomingDemandWeek} description="vs 135,000 cases capacity" icon={ShoppingBag} color="#10B981" />
+        <StatCard title="Incoming Demand (Week)" value={incomingDemandWeek} description="Current weekly incoming demand" icon={ShoppingBag} color="#10B981" />
         <StatCard title="Demand Coverage" value={demandCoverage} description="Confirmed orders reserved" icon={ShoppingBag} color="#A855F7" />
       </div>
 
