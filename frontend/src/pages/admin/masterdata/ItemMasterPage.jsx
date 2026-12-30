@@ -30,6 +30,14 @@ import { QuickCreateButton } from "../../../components/common/QuickCreateButton"
 import { useRole } from "../../../context/RoleContext";
 import { isAdminRole } from "../../../utils/roleNormalizer";
 import {
+  SKU_CATEGORY_OPTIONS,
+  getSkuCategoryCode,
+  getSkuCategoryLabel,
+  getFamilyLinkDisplay,
+  formatSkuUom
+} from "../../../utils/skuCategory";
+import { formatSiteLabel } from "../../../utils/metricFormat";
+import {
   startQuickCreate,
   consumeQuickCreateResume,
   getQuickCreateTargetContext,
@@ -165,15 +173,10 @@ export function ItemMasterPage() {
     });
   }, [liveUoms, uoms]);
 
-  const STANDARD_CATEGORIES = useMemo(
-    () => ["Finished Goods", "Raw Material", "Packaging", "Semi-Finished"],
-    []
-  );
-
   const [newSku, setNewSku] = useState({
     skuCode: "",
     name: "",
-    category: "Finished Goods",
+    category: SKU_CATEGORY_OPTIONS[0].label,
     familyId: "",
     family: "",
     uom: "",
@@ -189,7 +192,7 @@ export function ItemMasterPage() {
     setNewSku({
       skuCode: "",
       name: "",
-      category: STANDARD_CATEGORIES[0],
+      category: SKU_CATEGORY_OPTIONS[0].label,
       familyId: "",
       family: "",
       uom: defaultUom,
@@ -202,13 +205,23 @@ export function ItemMasterPage() {
     setIsAddModalOpen(true);
   };
 
+  const categoryCounts = useMemo(() => {
+    const counts = Object.fromEntries(SKU_CATEGORY_OPTIONS.map((c) => [c.code, 0]));
+    skus.forEach((sku) => {
+      const code = getSkuCategoryCode(sku);
+      counts[code] = (counts[code] || 0) + 1;
+    });
+    return counts;
+  }, [skus]);
+
   const filteredSkus = useMemo(() => {
     return skus.filter((sku) => {
+      const skuCatCode = getSkuCategoryCode(sku);
       const matchesCategory =
         categoryFilter === "ALL" ||
         (categoryFilter === "MATERIALS"
-          ? sku.category !== "Finished Goods"
-          : sku.category === categoryFilter);
+          ? skuCatCode !== "FINISHED_GOODS"
+          : skuCatCode === categoryFilter);
       const matchesStatus = statusFilter === "ALL" || sku.status === statusFilter;
       const matchesPlant = plantFilter === "ALL" || sku.plantId === plantFilter;
       const q = searchQuery.toLowerCase().trim();
@@ -216,7 +229,8 @@ export function ItemMasterPage() {
         !q ||
         sku.name?.toLowerCase().includes(q) ||
         sku.skuCode?.toLowerCase().includes(q) ||
-        sku.family?.toLowerCase().includes(q);
+        sku.family?.toLowerCase().includes(q) ||
+        getSkuCategoryLabel(sku).toLowerCase().includes(q);
 
       return matchesCategory && matchesStatus && matchesPlant && matchesSearch;
     });
@@ -327,8 +341,8 @@ export function ItemMasterPage() {
     setDeletingSku(null);
   };
 
-  const finishedGoodsCount = skus.filter((i) => i.category === "Finished Goods").length;
-  const materialsCount = skus.filter((i) => i.category !== "Finished Goods").length;
+  const finishedGoodsCount = categoryCounts.FINISHED_GOODS || 0;
+  const materialsCount = skus.length - finishedGoodsCount;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px", width: "100%", maxWidth: "1600px", margin: "0 auto", minWidth: 0 }}>
@@ -368,7 +382,7 @@ export function ItemMasterPage() {
           icon={Package}
           colorVariant="emerald"
           onClick={() => {
-            setCategoryFilter((prev) => (prev === "Finished Goods" ? "ALL" : "Finished Goods"));
+            setCategoryFilter((prev) => (prev === "FINISHED_GOODS" ? "ALL" : "FINISHED_GOODS"));
             scrollToTable();
           }}
         />
@@ -415,28 +429,32 @@ export function ItemMasterPage() {
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
               <Filter size={14} color="var(--text-muted)" />
               <select
+                aria-label="Filter items by category"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 className="form-input"
-                style={{ height: "36px", fontSize: "12px", width: "100%", maxWidth: "170px", backgroundColor: "#FFFFFF" }}
+                style={{ height: "36px", fontSize: "12px", width: "100%", maxWidth: "210px", backgroundColor: "#FFFFFF" }}
               >
-                <option value="ALL">All Categories</option>
-                {STANDARD_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                <option value="ALL">All Categories ({skus.length})</option>
+                {SKU_CATEGORY_OPTIONS.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label} ({categoryCounts[c.code] || 0})
+                  </option>
                 ))}
               </select>
             </div>
 
             {/* Plant Filter */}
             <select
+              aria-label="Filter items by plant"
               value={plantFilter}
               onChange={(e) => setPlantFilter(e.target.value)}
               className="form-input"
-              style={{ height: "36px", fontSize: "12px", width: "100%", maxWidth: "160px", backgroundColor: "#FFFFFF" }}
+              style={{ height: "36px", fontSize: "12px", width: "100%", maxWidth: "200px", backgroundColor: "#FFFFFF" }}
             >
               <option value="ALL">All Plants</option>
               {plants.map((p) => (
-                <option key={p.id} value={p.id}>{p.name.split(" - ")[0]}</option>
+                <option key={p.id} value={p.id}>{formatSiteLabel(p.name, p.code)}</option>
               ))}
             </select>
 
@@ -477,8 +495,18 @@ export function ItemMasterPage() {
               {filteredSkus.length > 0 ? (
                 filteredSkus.map((sku) => {
                   const plantObj = plants.find((p) => p.id === sku.plantId);
+                  const catCode = getSkuCategoryCode(sku);
+                  const catLabel = getSkuCategoryLabel(sku);
                   const groupObj = productFamilies.find((f) => (f.id || f.familyId) === sku.familyId);
-                  const groupLabel = groupObj ? groupObj.name : (sku.family || "—");
+                  const linkStatus = String(sku.familyLinkStatus || "").trim().toUpperCase();
+                  const groupLabel =
+                    linkStatus === "UNMATCHED_REF"
+                      ? "Unlinked group"
+                      : linkStatus === "NONE"
+                        ? "Unassigned"
+                        : groupObj
+                          ? groupObj.name
+                          : getFamilyLinkDisplay(sku);
                   return (
                     <tr
                       key={sku.id || sku.skuId}
@@ -502,25 +530,25 @@ export function ItemMasterPage() {
                       </td>
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
-                        <Badge variant={sku.category === "Finished Goods" ? "emerald" : sku.category === "Packaging" ? "amber" : "cyan"}>
-                          {sku.category}
+                        <Badge variant={catCode === "FINISHED_GOODS" ? "emerald" : catCode === "PACKAGING" ? "amber" : catCode === "UNCATEGORISED" ? "slate" : "cyan"}>
+                          {catLabel}
                         </Badge>
                       </td>
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                         <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-primary)" }}>
-                          {sku.uom}
+                          {formatSkuUom(sku.uom)}
                         </span>
                       </td>
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
                         <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                          {plantObj ? plantObj.name.split(" - ")[0] : "—"}
+                          {plantObj ? formatSiteLabel(plantObj.name, plantObj.code) : "—"}
                         </span>
                       </td>
 
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}>
-                        <span style={{ fontSize: "12px", fontWeight: 600, color: groupLabel === "—" ? "var(--text-muted)" : "var(--text-primary)" }}>
+                        <span style={{ fontSize: "12px", fontWeight: 600, color: groupLabel === "Unassigned" || groupLabel === "Unlinked group" ? "var(--text-muted)" : "var(--text-primary)" }}>
                           {groupLabel}
                         </span>
                       </td>
@@ -677,8 +705,8 @@ export function ItemMasterPage() {
                     className="form-input"
                     style={{ height: "36px", fontSize: "12px", marginTop: "4px", backgroundColor: "#FFFFFF" }}
                   >
-                    {STANDARD_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                    {SKU_CATEGORY_OPTIONS.filter((c) => c.code !== "UNCATEGORISED").map((c) => (
+                      <option key={c.code} value={c.label}>{c.label}</option>
                     ))}
                   </select>
                 </div>
@@ -727,7 +755,7 @@ export function ItemMasterPage() {
                     ) : (
                       unitOptions.map((u) => (
                         <option key={u.id || u.code} value={u.code}>
-                          {u.code} — {u.name}
+                          {formatSkuUom(u.code)} — {u.name}
                         </option>
                       ))
                     )}
@@ -941,8 +969,8 @@ export function ItemMasterPage() {
                     className="form-input"
                     style={{ height: "36px", fontSize: "12px", marginTop: "4px", backgroundColor: "#FFFFFF" }}
                   >
-                    {STANDARD_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                    {SKU_CATEGORY_OPTIONS.map((c) => (
+                      <option key={c.code} value={c.label}>{c.label}</option>
                     ))}
                   </select>
                 </div>
@@ -1180,22 +1208,30 @@ export function ItemMasterPage() {
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Category</div>
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>{viewingSku.category}</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>{getSkuCategoryLabel(viewingSku)}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Unit</div>
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>{viewingSku.uom}</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>{formatSkuUom(viewingSku.uom)}</div>
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Plant</div>
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
-                    {plants.find((p) => p.id === viewingSku.plantId)?.name?.split(" - ")[0] || "—"}
+                    {(() => {
+                      const p = plants.find((pl) => pl.id === viewingSku.plantId);
+                      return p ? formatSiteLabel(p.name, p.code) : "—";
+                    })()}
                   </div>
                 </div>
                 <div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 700, textTransform: "uppercase" }}>Product Group</div>
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
-                    {productFamilies.find((f) => (f.id || f.familyId) === viewingSku.familyId)?.name || viewingSku.family || "—"}
+                    {(() => {
+                      const st = String(viewingSku.familyLinkStatus || "").trim().toUpperCase();
+                      if (st === "UNMATCHED_REF") return "Unlinked group";
+                      if (st === "NONE") return "Unassigned";
+                      return productFamilies.find((f) => (f.id || f.familyId) === viewingSku.familyId)?.name || getFamilyLinkDisplay(viewingSku);
+                    })()}
                   </div>
                 </div>
                 <div>
