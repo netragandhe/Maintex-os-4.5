@@ -470,7 +470,6 @@ function mapChangeoverRow(r: any) {
 let inMemorySanitationClasses: SanitationClassEntity[] = [];
 let inMemoryAllergenRules: AllergenRuleEntity[] = [];
 let inMemoryLabourStandards: LabourStandardEntity[] = [];
-let inMemoryEmployeeSkills: any[] = [];
 
 function matchKey(entity: any, keyVal: string, candidateProps: string[] = ["id", "code", "companyId", "plantId", "departmentId", "lineId", "workCenterId", "operationId", "routingId", "familyId", "uomId", "configId", "targetId", "ruleId", "classId", "name"]): boolean {
   if (!keyVal || !entity) return false;
@@ -1629,142 +1628,96 @@ export class MasterDataService {
   // 6. STANDARD OPERATIONS
   // ==========================================
   async listOperations(tenantId?: string, department?: string) {
-    try {
-      const query = (department && department !== "ALL")
-        ? sql`SELECT id, operation_code AS "operationCode", operation_code AS code, name, sequence, department, std_duration_min AS "stdDurationMin", setup_duration_min AS "setupDurationMin", status, created_at AS "createdAt", updated_at AS "updatedAt" FROM public.operations WHERE department = ${department} ORDER BY sequence ASC`
-        : sql`SELECT id, operation_code AS "operationCode", operation_code AS code, name, sequence, department, std_duration_min AS "stdDurationMin", setup_duration_min AS "setupDurationMin", status, created_at AS "createdAt", updated_at AS "updatedAt" FROM public.operations ORDER BY sequence ASC`;
+    if (!isUuidValue(tenantId)) return [];
+    const query = (department && department !== "ALL")
+      ? sql`SELECT id, operation_code AS "operationCode", operation_code AS code, name, sequence, department, std_duration_min AS "stdDurationMin", setup_duration_min AS "setupDurationMin", status, created_at AS "createdAt", updated_at AS "updatedAt" FROM public.operations WHERE tenant_id = ${tenantId}::uuid AND department = ${department} ORDER BY sequence ASC`
+      : sql`SELECT id, operation_code AS "operationCode", operation_code AS code, name, sequence, department, std_duration_min AS "stdDurationMin", setup_duration_min AS "setupDurationMin", status, created_at AS "createdAt", updated_at AS "updatedAt" FROM public.operations WHERE tenant_id = ${tenantId}::uuid ORDER BY sequence ASC`;
 
-      const result = await db.execute(query);
-      if (result.rows && result.rows.length > 0) {
-        return result.rows.map((r: any) => ({
-          id: r.id,
-          operationId: r.id,
-          operationCode: r.operationCode || r.code,
-          code: r.operationCode || r.code,
-          name: r.name,
-          sequence: Number(r.sequence) || 10,
-          department: r.department || "Packaging",
-          stdDurationMin: Number(r.stdDurationMin) || 45,
-          setupDurationMin: Number(r.setupDurationMin) || 15,
-          status: r.status || "Active",
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listOperations error:", err.message);
-    }
-    if (department && department !== "ALL") {
-      return tenantId ? [] : inMemoryOperations.filter((o) => o.department === department);
-    }
-    return tenantId ? [] : inMemoryOperations;
+    const result = await db.execute(query);
+    return (result.rows || []).map((r: any) => ({
+      id: r.id,
+      operationId: r.id,
+      operationCode: r.operationCode || r.code,
+      code: r.operationCode || r.code,
+      name: r.name,
+      sequence: Number(r.sequence) || 10,
+      department: r.department || "Packaging",
+      stdDurationMin: Number(r.stdDurationMin) || 45,
+      setupDurationMin: Number(r.setupDurationMin) || 15,
+      status: r.status || "Active",
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
   }
 
   async createOperation(tenantId: string | undefined, input: any) {
+    const validTenant = requireTenantId(tenantId);
     const codeVal = (input.operationCode || input.code || `OP-${Date.now().toString().slice(-4)}`).toUpperCase();
-    const seq = Number(input.sequence) || (inMemoryOperations.length + 1) * 10;
+    const seq = Number(input.sequence) || 10;
     const dept = input.department || "Packaging";
     const stdDur = Number(input.stdDurationMin || input.stdTimeMins) || 45;
     const setupDur = Number(input.setupDurationMin) || 15;
     const stat = input.status || "Active";
     const nameVal = input.name || "New Operation";
 
-    let dbId: string | undefined;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.operations (operation_code, name, sequence, department, std_duration_min, setup_duration_min, status, created_at, updated_at)
-        VALUES (${codeVal}, ${nameVal}, ${seq}, ${dept}, ${stdDur}, ${setupDur}, ${stat}, NOW(), NOW())
-        ON CONFLICT (operation_code) DO UPDATE
-        SET name = EXCLUDED.name, sequence = EXCLUDED.sequence, department = EXCLUDED.department, std_duration_min = EXCLUDED.std_duration_min, setup_duration_min = EXCLUDED.setup_duration_min, status = EXCLUDED.status, updated_at = NOW()
-        RETURNING id, operation_code, name, sequence, department, std_duration_min, setup_duration_min, status
-      `);
-      if (res.rows && res.rows.length > 0) {
-        dbId = (res.rows[0] as any).id;
-      }
-    } catch (err: any) {
-      console.warn("DB createOperation error:", err.message);
-    }
-
-    const newOp: OperationEntity = {
-      id: dbId || `OP-0${inMemoryOperations.length + 1}`,
-      operationId: dbId || `OP-0${inMemoryOperations.length + 1}`,
-      operationCode: codeVal,
-      code: codeVal,
-      name: nameVal,
-      sequence: seq,
-      department: dept,
-      stdDurationMin: stdDur,
-      setupDurationMin: setupDur,
-      status: stat,
+    const res = await db.execute(sql`
+      INSERT INTO public.operations (tenant_id, operation_code, name, sequence, department, std_duration_min, setup_duration_min, status, created_at, updated_at)
+      VALUES (${validTenant}::uuid, ${codeVal}, ${nameVal}, ${seq}, ${dept}, ${stdDur}, ${setupDur}, ${stat}, NOW(), NOW())
+      RETURNING id, operation_code, name, sequence, department, std_duration_min, setup_duration_min, status
+    `);
+    const row = (res.rows?.[0] as any) || {};
+    return {
+      id: row.id,
+      operationId: row.id,
+      operationCode: row.operation_code || codeVal,
+      code: row.operation_code || codeVal,
+      name: row.name || nameVal,
+      sequence: Number(row.sequence ?? seq),
+      department: row.department || dept,
+      stdDurationMin: Number(row.std_duration_min ?? stdDur),
+      setupDurationMin: Number(row.setup_duration_min ?? setupDur),
+      status: row.status || stat,
     };
-    inMemoryOperations.unshift(newOp);
-    return newOp;
   }
 
   async updateOperation(tenantId: string | undefined, id: string, input: any) {
-    try {
-      const codeVal = input.operationCode || input.code;
-      const nameVal = input.name;
-      const seq = input.sequence !== undefined ? Number(input.sequence) : null;
-      const dept = input.department;
-      const stdDur = input.stdDurationMin !== undefined ? Number(input.stdDurationMin) : null;
-      const setupDur = input.setupDurationMin !== undefined ? Number(input.setupDurationMin) : null;
-      const stat = input.status;
+    const validTenant = requireTenantId(tenantId);
+    const nameVal = input.name ?? null;
+    const seq = input.sequence !== undefined ? Number(input.sequence) : null;
+    const dept = input.department ?? null;
+    const stdDur = input.stdDurationMin !== undefined ? Number(input.stdDurationMin) : null;
+    const setupDur = input.setupDurationMin !== undefined ? Number(input.setupDurationMin) : null;
+    const stat = input.status ?? null;
 
-      await db.execute(sql`
-        UPDATE public.operations
-        SET
-          name = COALESCE(${nameVal}, name),
-          sequence = COALESCE(${seq}, sequence),
-          department = COALESCE(${dept}, department),
-          std_duration_min = COALESCE(${stdDur}, std_duration_min),
-          setup_duration_min = COALESCE(${setupDur}, setup_duration_min),
-          status = COALESCE(${stat}, status),
-          updated_at = NOW()
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id}))
-      `);
-    } catch (err: any) {
-      console.warn("DB updateOperation error:", err.message);
-    }
-
-    const idx = inMemoryOperations.findIndex((o) => matchKey(o, id, ["id", "operationId", "operationCode", "code", "name"]));
-    if (idx === -1) {
-      const fallback: OperationEntity = {
-        id,
-        operationId: id,
-        operationCode: input.operationCode || input.code || id,
-        name: input.name || "Standard Operation",
-        sequence: Number(input.sequence) || 10,
-        department: input.department || "Packaging",
-        stdDurationMin: Number(input.stdDurationMin) || 45,
-        setupDurationMin: Number(input.setupDurationMin) || 15,
-        status: input.status || "Active",
-      };
-      inMemoryOperations.push(fallback);
-      return fallback;
-    }
-    inMemoryOperations[idx] = {
-      ...inMemoryOperations[idx],
-      ...input,
-      id: inMemoryOperations[idx].id,
-      operationId: inMemoryOperations[idx].operationId || inMemoryOperations[idx].id,
-    };
-    return inMemoryOperations[idx];
+    const res = await db.execute(sql`
+      UPDATE public.operations
+      SET
+        name = COALESCE(${nameVal}, name),
+        sequence = COALESCE(${seq}, sequence),
+        department = COALESCE(${dept}, department),
+        std_duration_min = COALESCE(${stdDur}, std_duration_min),
+        setup_duration_min = COALESCE(${setupDur}, setup_duration_min),
+        status = COALESCE(${stat}, status),
+        updated_at = NOW()
+      WHERE tenant_id = ${validTenant}::uuid
+        AND (id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id}))
+      RETURNING id, operation_code AS "operationCode", name, sequence, department, std_duration_min AS "stdDurationMin", setup_duration_min AS "setupDurationMin", status
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Operation", `Operation "${id}" not found for this company.`);
+    const r = res.rows[0] as any;
+    return { ...r, operationId: r.id, code: r.operationCode };
   }
 
   async deleteOperation(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`DELETE FROM public.operations WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id}))`);
-    } catch (err: any) {
-      console.warn("DB deleteOperation error:", err.message);
-    }
-
-    const idx = inMemoryOperations.findIndex((o) => matchKey(o, id, ["id", "operationId", "operationCode", "code", "name"]));
-    if (idx !== -1) {
-      const deleted = inMemoryOperations.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "Operation deleted" };
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.operations
+      WHERE tenant_id = ${validTenant}::uuid
+        AND (id::text = ${id} OR operation_code = ${id} OR lower(operation_code) = lower(${id}))
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Operation", `Operation "${id}" not found for this company.`);
+    return { id: (res.rows[0] as any).id, message: "Operation deleted" };
   }
 
   // ==========================================
@@ -2258,7 +2211,7 @@ export class MasterDataService {
         VALUES (
           ${activeTenantId}, ${code}, ${name}, ${category}, ${description}, ${plantId}, ${allergenRisk}, ${standardMargin}, ${status}, ${effectiveFrom}, ${effectiveTo}
         )
-        ON CONFLICT (code) DO UPDATE SET
+        ON CONFLICT (tenant_id, code) WHERE tenant_id IS NOT NULL DO UPDATE SET
           name = EXCLUDED.name,
           category = EXCLUDED.category,
           description = EXCLUDED.description,
@@ -2464,49 +2417,45 @@ export class MasterDataService {
   // 10. PACK CONFIGS (PACKAGING)
   // ==========================================
   async listPackConfigs(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id, pack_code, name, sku_id, sku_code, sku_name,
-          units_per_pack, pack_type, case_configuration,
-          pallet_configuration, pallet_count, packaging_uom,
-          tare_weight_kg, gross_weight_kg, status, created_at
-        FROM public.packaging
-        ORDER BY created_at ASC
-      `);
-      const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
-      if (rows && rows.length > 0) {
-        return rows.map((r: any) => ({
-          id: String(r.id),
-          configId: String(r.id),
-          packConfigId: String(r.id),
-          packCode: r.pack_code,
-          code: r.pack_code,
-          name: r.name || r.sku_name || "",
-          skuName: r.sku_name || "",
-          skuCode: r.sku_code || "",
-          skuId: r.sku_id || "",
-          unitsPerPack: Number(r.units_per_pack) || 24,
-          primaryUnitCount: Number(r.units_per_pack) || 24,
-          packType: r.pack_type || "Corrugated Tray & Shrink Wrap",
-          packagingType: r.pack_type || "Corrugated Tray & Shrink Wrap",
-          caseConfiguration: r.case_configuration || "",
-          palletConfiguration: r.pallet_configuration || "",
-          palletCount: Number(r.pallet_count) || 60,
-          packagingUom: r.packaging_uom || "CASE-24",
-          tareWeightKg: Number(r.tare_weight_kg) || 12.5,
-          grossWeightKg: Number(r.gross_weight_kg) || 12.5,
-          status: r.status || "Active",
-          created_at: r.created_at
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listPackConfigs error:", err.message);
-    }
-    return tenantId ? [] : inMemoryPackConfigs;
+    if (!isUuidValue(tenantId)) return [];
+    const res = await db.execute(sql`
+      SELECT
+        id, pack_code, name, sku_id, sku_code, sku_name,
+        units_per_pack, pack_type, case_configuration,
+        pallet_configuration, pallet_count, packaging_uom,
+        tare_weight_kg, gross_weight_kg, status, created_at
+      FROM public.packaging
+      WHERE tenant_id = ${tenantId}::uuid
+      ORDER BY created_at ASC
+    `);
+    const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
+    return rows.map((r: any) => ({
+      id: String(r.id),
+      configId: String(r.id),
+      packConfigId: String(r.id),
+      packCode: r.pack_code,
+      code: r.pack_code,
+      name: r.name || r.sku_name || "",
+      skuName: r.sku_name || "",
+      skuCode: r.sku_code || "",
+      skuId: r.sku_id || "",
+      unitsPerPack: Number(r.units_per_pack) || 24,
+      primaryUnitCount: Number(r.units_per_pack) || 24,
+      packType: r.pack_type || "Corrugated Tray & Shrink Wrap",
+      packagingType: r.pack_type || "Corrugated Tray & Shrink Wrap",
+      caseConfiguration: r.case_configuration || "",
+      palletConfiguration: r.pallet_configuration || "",
+      palletCount: Number(r.pallet_count) || 60,
+      packagingUom: r.packaging_uom || "CASE-24",
+      tareWeightKg: Number(r.tare_weight_kg) || 12.5,
+      grossWeightKg: Number(r.gross_weight_kg) || 12.5,
+      status: r.status || "Active",
+      created_at: r.created_at
+    }));
   }
 
   async createPackConfig(tenantId: string | undefined, input: any) {
+    const validTenant = requireTenantId(tenantId);
     const packCode = (input.packCode || input.code || `PC-${Date.now()}`).toUpperCase().trim();
     const name = String(input.name || input.skuName || "").trim();
     const skuId = input.skuId || "";
@@ -2522,33 +2471,24 @@ export class MasterDataService {
     const grossWeightKg = Number(input.grossWeightKg || input.tareWeightKg) || 12.5;
     const status = input.status || "Active";
 
-    let dbId: string | null = null;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.packaging (
-          pack_code, name, sku_id, sku_code, sku_name,
-          units_per_pack, pack_type, case_configuration,
-          pallet_configuration, pallet_count, packaging_uom,
-          tare_weight_kg, gross_weight_kg, status
-        )
-        VALUES (
-          ${packCode}, ${name}, ${skuId}, ${skuCode}, ${skuName},
-          ${unitsPerPack}, ${packType}, ${caseConfiguration},
-          ${palletConfiguration}, ${palletCount}, ${packagingUom},
-          ${tareWeightKg}, ${grossWeightKg}, ${status}
-        )
-        RETURNING id, pack_code, name, sku_id, sku_code, sku_name, units_per_pack, pack_type, case_configuration, pallet_configuration, pallet_count, packaging_uom, tare_weight_kg, gross_weight_kg, status
-      `);
-      const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
-      if (row?.id) {
-        dbId = String(row.id);
-      }
-    } catch (err: any) {
-      console.warn("DB insert public.packaging error:", err.message);
-    }
-
-    const newId = dbId || `PC-0${inMemoryPackConfigs.length + 1}`;
-    const newConfig: any = {
+    const res = await db.execute(sql`
+      INSERT INTO public.packaging (
+        tenant_id, pack_code, name, sku_id, sku_code, sku_name,
+        units_per_pack, pack_type, case_configuration,
+        pallet_configuration, pallet_count, packaging_uom,
+        tare_weight_kg, gross_weight_kg, status
+      )
+      VALUES (
+        ${validTenant}::uuid, ${packCode}, ${name}, ${skuId}, ${skuCode}, ${skuName},
+        ${unitsPerPack}, ${packType}, ${caseConfiguration},
+        ${palletConfiguration}, ${palletCount}, ${packagingUom},
+        ${tareWeightKg}, ${grossWeightKg}, ${status}
+      )
+      RETURNING id, pack_code, name, sku_id, sku_code, sku_name, units_per_pack, pack_type, case_configuration, pallet_configuration, pallet_count, packaging_uom, tare_weight_kg, gross_weight_kg, status
+    `);
+    const row = (res as any)?.rows?.[0] || {};
+    const newId = String(row.id);
+    return {
       id: newId,
       configId: newId,
       packConfigId: newId,
@@ -2570,58 +2510,44 @@ export class MasterDataService {
       grossWeightKg,
       status,
     };
-    inMemoryPackConfigs.unshift(newConfig);
-    return newConfig;
   }
 
   async updatePackConfig(tenantId: string | undefined, id: string, input: any) {
-    try {
-      await db.execute(sql`
-        UPDATE public.packaging
-        SET
-          pack_code = COALESCE(${input.packCode || input.code || null}, pack_code),
-          name = COALESCE(${input.name || null}, name),
-          sku_id = COALESCE(${input.skuId || null}, sku_id),
-          sku_code = COALESCE(${input.skuCode || null}, sku_code),
-          sku_name = COALESCE(${input.skuName || null}, sku_name),
-          units_per_pack = COALESCE(${input.unitsPerPack != null ? Number(input.unitsPerPack) : null}, units_per_pack),
-          pack_type = COALESCE(${input.packType || input.packagingType || null}, pack_type),
-          case_configuration = COALESCE(${input.caseConfiguration || null}, case_configuration),
-          pallet_configuration = COALESCE(${input.palletConfiguration || null}, pallet_configuration),
-          pallet_count = COALESCE(${input.palletCount != null ? Number(input.palletCount) : null}, pallet_count),
-          packaging_uom = COALESCE(${input.packagingUom || null}, packaging_uom),
-          tare_weight_kg = COALESCE(${input.tareWeightKg != null ? Number(input.tareWeightKg) : null}, tare_weight_kg),
-          gross_weight_kg = COALESCE(${input.grossWeightKg != null ? Number(input.grossWeightKg) : null}, gross_weight_kg),
-          status = COALESCE(${input.status || null}, status),
-          updated_at = now()
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR pack_code = ${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB update public.packaging error:", err.message);
-    }
-    const idx = inMemoryPackConfigs.findIndex((p) => matchKey(p, id, ["id", "configId", "packConfigId", "code", "packCode", "name"]));
-    if (idx !== -1) {
-      inMemoryPackConfigs[idx] = { ...inMemoryPackConfigs[idx], ...input };
-      return inMemoryPackConfigs[idx];
-    }
-    return { id, ...input };
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      UPDATE public.packaging
+      SET
+        pack_code = COALESCE(${input.packCode || input.code || null}, pack_code),
+        name = COALESCE(${input.name || null}, name),
+        sku_id = COALESCE(${input.skuId || null}, sku_id),
+        sku_code = COALESCE(${input.skuCode || null}, sku_code),
+        sku_name = COALESCE(${input.skuName || null}, sku_name),
+        units_per_pack = COALESCE(${input.unitsPerPack != null ? Number(input.unitsPerPack) : null}, units_per_pack),
+        pack_type = COALESCE(${input.packType || input.packagingType || null}, pack_type),
+        case_configuration = COALESCE(${input.caseConfiguration || null}, case_configuration),
+        pallet_configuration = COALESCE(${input.palletConfiguration || null}, pallet_configuration),
+        pallet_count = COALESCE(${input.palletCount != null ? Number(input.palletCount) : null}, pallet_count),
+        packaging_uom = COALESCE(${input.packagingUom || null}, packaging_uom),
+        tare_weight_kg = COALESCE(${input.tareWeightKg != null ? Number(input.tareWeightKg) : null}, tare_weight_kg),
+        gross_weight_kg = COALESCE(${input.grossWeightKg != null ? Number(input.grossWeightKg) : null}, gross_weight_kg),
+        status = COALESCE(${input.status || null}, status),
+        updated_at = now()
+      WHERE tenant_id = ${validTenant}::uuid AND (id::text = ${id} OR pack_code = ${id})
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Packaging", `Packaging config "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), ...input };
   }
 
   async deletePackConfig(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.packaging
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR pack_code = ${id})
-      `);
-    } catch (err: any) {
-      console.warn("DB delete public.packaging error:", err.message);
-    }
-    const idx = inMemoryPackConfigs.findIndex((p) => matchKey(p, id, ["id", "configId", "packConfigId", "code", "packCode", "name"]));
-    if (idx !== -1) {
-      const deleted = inMemoryPackConfigs.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "Packaging configuration deleted" };
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.packaging
+      WHERE tenant_id = ${validTenant}::uuid AND (id::text = ${id} OR pack_code = ${id})
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Packaging", `Packaging config "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), message: "Packaging configuration deleted" };
   }
 
   // ==========================================
@@ -3007,64 +2933,60 @@ export class MasterDataService {
   // 13. SANITATION & ALLERGENS
   // ==========================================
   async listSanitationClasses(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          class_id AS "classId",
-          sanitation_id AS "sanitationId",
-          code,
-          name,
-          sanitation_class AS "sanitationClass",
-          description,
-          duration_min AS "durationMin",
-          wash_duration_min AS "washDurationMin",
-          cleaning_method AS "cleaningMethod",
-          cleaning_level AS "cleaningLevel",
-          risk_level AS "riskLevel",
-          applicable_products AS "applicableProducts",
-          chemical_agent AS "chemicalAgent",
-          validation_method AS "validationMethod",
-          frequency,
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.sanitation_classes
-        ORDER BY created_at ASC
-      `);
-      if (res.rows && res.rows.length > 0) {
-        return res.rows.map((r: any) => ({
-          id: r.id,
-          classId: r.classId || r.id,
-          sanitationId: r.sanitationId || r.classId || r.id,
-          code: r.code,
-          name: r.name || r.sanitationClass,
-          sanitationClass: r.sanitationClass || r.name,
-          description: r.description || "",
-          durationMin: Number(r.durationMin) || Number(r.washDurationMin) || 45,
-          washDurationMin: Number(r.washDurationMin) || Number(r.durationMin) || 45,
-          cleaningMethod: r.cleaningMethod || "Automated 5-Step Central CIP Skid",
-          cleaningLevel: r.cleaningLevel || "Intermediate",
-          riskLevel: r.riskLevel || "Standard",
-          applicableProducts: r.applicableProducts || "All Formulations",
-          chemicalAgent: r.chemicalAgent || "Caustic Solution",
-          validationMethod: r.validationMethod || "Visual & Swab",
-          frequency: r.frequency || "Daily",
-          status: r.status || "Active",
-          createdAt: r.createdAt,
-          updatedAt: r.updatedAt,
-        }));
-      }
-    } catch (err: any) {
-      console.warn("DB listSanitationClasses error:", err.message);
-    }
-    return inMemorySanitationClasses;
+    if (!isUuidValue(tenantId)) return [];
+    const res = await db.execute(sql`
+      SELECT
+        id,
+        class_id AS "classId",
+        sanitation_id AS "sanitationId",
+        code,
+        name,
+        sanitation_class AS "sanitationClass",
+        description,
+        duration_min AS "durationMin",
+        wash_duration_min AS "washDurationMin",
+        cleaning_method AS "cleaningMethod",
+        cleaning_level AS "cleaningLevel",
+        risk_level AS "riskLevel",
+        applicable_products AS "applicableProducts",
+        chemical_agent AS "chemicalAgent",
+        validation_method AS "validationMethod",
+        frequency,
+        status,
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"
+      FROM public.sanitation_classes
+      WHERE tenant_id = ${tenantId}::uuid
+      ORDER BY created_at ASC
+    `);
+    return (res.rows || []).map((r: any) => ({
+      id: r.id,
+      classId: r.classId || r.id,
+      sanitationId: r.sanitationId || r.classId || r.id,
+      code: r.code,
+      name: r.name || r.sanitationClass,
+      sanitationClass: r.sanitationClass || r.name,
+      description: r.description || "",
+      durationMin: Number(r.durationMin) || Number(r.washDurationMin) || 45,
+      washDurationMin: Number(r.washDurationMin) || Number(r.durationMin) || 45,
+      cleaningMethod: r.cleaningMethod || "Automated 5-Step Central CIP Skid",
+      cleaningLevel: r.cleaningLevel || "Intermediate",
+      riskLevel: r.riskLevel || "Standard",
+      applicableProducts: r.applicableProducts || "All Formulations",
+      chemicalAgent: r.chemicalAgent || "Caustic Solution",
+      validationMethod: r.validationMethod || "Visual & Swab",
+      frequency: r.frequency || "Daily",
+      status: r.status || "Active",
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
   }
 
   async createSanitationClass(tenantId: string | undefined, input: any) {
-    const classIdVal = input.classId || input.sanitationId || `SAN-0${inMemorySanitationClasses.length + 1}`;
-    const codeVal = (input.code || `SAN-${inMemorySanitationClasses.length + 1}`).toUpperCase();
-    const nameVal = input.sanitationClass || input.name || `Sanitation Class ${inMemorySanitationClasses.length + 1}`;
+    const validTenant = requireTenantId(tenantId);
+    const classIdVal = input.classId || input.sanitationId || `SAN-${Date.now().toString().slice(-6)}`;
+    const codeVal = (input.code || classIdVal).toUpperCase();
+    const nameVal = input.sanitationClass || input.name || "Sanitation Class";
     const descVal = input.description || "";
     const durVal = Number(input.durationMin) || Number(input.washDurationMin) || 45;
     const methodVal = input.cleaningMethod || "Automated 5-Step Central CIP Skid";
@@ -3076,46 +2998,23 @@ export class MasterDataService {
     const freqVal = input.frequency || "Daily";
     const statVal = input.status || "Active";
 
-    let dbId: string | undefined;
-    try {
-      const res = await db.execute(sql`
-        INSERT INTO public.sanitation_classes (
-          class_id, sanitation_id, code, name, sanitation_class, description,
-          duration_min, wash_duration_min, cleaning_method, cleaning_level,
-          risk_level, applicable_products, chemical_agent, validation_method,
-          frequency, status, created_at, updated_at
-        ) VALUES (
-          ${classIdVal}, ${classIdVal}, ${codeVal}, ${nameVal}, ${nameVal}, ${descVal},
-          ${durVal}, ${durVal}, ${methodVal}, ${levelVal},
-          ${riskVal}, ${prodsVal}, ${chemVal}, ${valMethod},
-          ${freqVal}, ${statVal}, NOW(), NOW()
-        )
-        ON CONFLICT (class_id) DO UPDATE SET
-          name = EXCLUDED.name,
-          sanitation_class = EXCLUDED.sanitation_class,
-          description = EXCLUDED.description,
-          duration_min = EXCLUDED.duration_min,
-          wash_duration_min = EXCLUDED.wash_duration_min,
-          cleaning_method = EXCLUDED.cleaning_method,
-          cleaning_level = EXCLUDED.cleaning_level,
-          risk_level = EXCLUDED.risk_level,
-          applicable_products = EXCLUDED.applicable_products,
-          chemical_agent = EXCLUDED.chemical_agent,
-          validation_method = EXCLUDED.validation_method,
-          frequency = EXCLUDED.frequency,
-          status = EXCLUDED.status,
-          updated_at = NOW()
-        RETURNING id, class_id
-      `);
-      if (res.rows && res.rows.length > 0) {
-        dbId = (res.rows[0] as any).id;
-      }
-    } catch (err: any) {
-      console.warn("DB createSanitationClass error:", err.message);
-    }
-
-    const newSan: any = {
-      id: dbId || classIdVal,
+    const res = await db.execute(sql`
+      INSERT INTO public.sanitation_classes (
+        tenant_id, class_id, sanitation_id, code, name, sanitation_class, description,
+        duration_min, wash_duration_min, cleaning_method, cleaning_level,
+        risk_level, applicable_products, chemical_agent, validation_method,
+        frequency, status, created_at, updated_at
+      ) VALUES (
+        ${validTenant}::uuid, ${classIdVal}, ${classIdVal}, ${codeVal}, ${nameVal}, ${nameVal}, ${descVal},
+        ${durVal}, ${durVal}, ${methodVal}, ${levelVal},
+        ${riskVal}, ${prodsVal}, ${chemVal}, ${valMethod},
+        ${freqVal}, ${statVal}, NOW(), NOW()
+      )
+      RETURNING id, class_id
+    `);
+    const dbId = (res.rows?.[0] as any)?.id || classIdVal;
+    return {
+      id: dbId,
       classId: classIdVal,
       sanitationId: classIdVal,
       code: codeVal,
@@ -3133,73 +3032,57 @@ export class MasterDataService {
       frequency: freqVal,
       status: statVal,
     };
-    inMemorySanitationClasses.unshift(newSan);
-    return newSan;
   }
 
   async updateSanitationClass(tenantId: string | undefined, id: string, input: any) {
-    try {
-      const nameVal = input.sanitationClass || input.name;
-      const descVal = input.description;
-      const durVal = input.durationMin !== undefined ? Number(input.durationMin) : (input.washDurationMin !== undefined ? Number(input.washDurationMin) : null);
-      const methodVal = input.cleaningMethod;
-      const levelVal = input.cleaningLevel;
-      const riskVal = input.riskLevel;
-      const prodsVal = input.applicableProducts;
-      const chemVal = input.chemicalAgent;
-      const valMethod = input.validationMethod;
-      const freqVal = input.frequency;
-      const statVal = input.status;
+    const validTenant = requireTenantId(tenantId);
+    const nameVal = input.sanitationClass || input.name || null;
+    const descVal = input.description ?? null;
+    const durVal = input.durationMin !== undefined ? Number(input.durationMin) : (input.washDurationMin !== undefined ? Number(input.washDurationMin) : null);
+    const methodVal = input.cleaningMethod ?? null;
+    const levelVal = input.cleaningLevel ?? null;
+    const riskVal = input.riskLevel ?? null;
+    const prodsVal = input.applicableProducts ?? null;
+    const chemVal = input.chemicalAgent ?? null;
+    const valMethod = input.validationMethod ?? null;
+    const freqVal = input.frequency ?? null;
+    const statVal = input.status ?? null;
 
-      await db.execute(sql`
-        UPDATE public.sanitation_classes
-        SET
-          name = COALESCE(${nameVal}, name),
-          sanitation_class = COALESCE(${nameVal}, sanitation_class),
-          description = COALESCE(${descVal}, description),
-          duration_min = COALESCE(${durVal}, duration_min),
-          wash_duration_min = COALESCE(${durVal}, wash_duration_min),
-          cleaning_method = COALESCE(${methodVal}, cleaning_method),
-          cleaning_level = COALESCE(${levelVal}, cleaning_level),
-          risk_level = COALESCE(${riskVal}, risk_level),
-          applicable_products = COALESCE(${prodsVal}, applicable_products),
-          chemical_agent = COALESCE(${chemVal}, chemical_agent),
-          validation_method = COALESCE(${valMethod}, validation_method),
-          frequency = COALESCE(${freqVal}, frequency),
-          status = COALESCE(${statVal}, status),
-          updated_at = NOW()
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id}))
-      `);
-    } catch (err: any) {
-      console.warn("DB updateSanitationClass error:", err.message);
-    }
-
-    const idx = inMemorySanitationClasses.findIndex((s) => s.id === id || s.sanitationId === id || s.classId === id);
-    if (idx !== -1) {
-      inMemorySanitationClasses[idx] = {
-        ...inMemorySanitationClasses[idx],
-        ...input,
-        sanitationClass: input.sanitationClass || input.name || inMemorySanitationClasses[idx].sanitationClass,
-        name: input.sanitationClass || input.name || inMemorySanitationClasses[idx].name,
-      };
-      return inMemorySanitationClasses[idx];
-    }
-    return { id, ...input };
+    const res = await db.execute(sql`
+      UPDATE public.sanitation_classes
+      SET
+        name = COALESCE(${nameVal}, name),
+        sanitation_class = COALESCE(${nameVal}, sanitation_class),
+        description = COALESCE(${descVal}, description),
+        duration_min = COALESCE(${durVal}, duration_min),
+        wash_duration_min = COALESCE(${durVal}, wash_duration_min),
+        cleaning_method = COALESCE(${methodVal}, cleaning_method),
+        cleaning_level = COALESCE(${levelVal}, cleaning_level),
+        risk_level = COALESCE(${riskVal}, risk_level),
+        applicable_products = COALESCE(${prodsVal}, applicable_products),
+        chemical_agent = COALESCE(${chemVal}, chemical_agent),
+        validation_method = COALESCE(${valMethod}, validation_method),
+        frequency = COALESCE(${freqVal}, frequency),
+        status = COALESCE(${statVal}, status),
+        updated_at = NOW()
+      WHERE tenant_id = ${validTenant}::uuid
+        AND (id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id}))
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Sanitation Class", `Sanitation class "${id}" not found for this company.`);
+    return { id: (res.rows[0] as any).id, ...input };
   }
 
   async deleteSanitationClass(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`DELETE FROM public.sanitation_classes WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id}))`);
-    } catch (err: any) {
-      console.warn("DB deleteSanitationClass error:", err.message);
-    }
-
-    const idx = inMemorySanitationClasses.findIndex((s) => s.id === id || s.sanitationId === id || s.classId === id);
-    if (idx !== -1) {
-      const deleted = inMemorySanitationClasses.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "Sanitation class deleted" };
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.sanitation_classes
+      WHERE tenant_id = ${validTenant}::uuid
+        AND (id::text = ${id} OR class_id = ${id} OR sanitation_id = ${id} OR lower(code) = lower(${id}))
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Sanitation Class", `Sanitation class "${id}" not found for this company.`);
+    return { id: (res.rows[0] as any).id, message: "Sanitation class deleted" };
   }
 
   private mapAllergenRow(r: any) {
@@ -3648,7 +3531,7 @@ export class MasterDataService {
           createdBy: r.created_by || "System",
           date: r.created_at ? new Date(r.created_at).toISOString().substring(0, 10) : "",
           changes: `Batch ${Number(r.batch_size || 0).toLocaleString()} ${r.batch_uom || "Units"} (Yield ${Number(r.yield_percent || 0).toFixed(2)}%)`,
-          approvedBy: r.approval_status === "Approved" ? "QA / Engineering" : "-",
+          approvedBy: r.approval_status === "Approved" ? (r.approved_by || r.created_by || "-") : "-",
         });
         versionsBySku.set(String(r.sku_id), list);
       }
@@ -3998,70 +3881,63 @@ export class MasterDataService {
   }
 
   async createAssetType(tenantId: string | undefined, input: any) {
-    try {
-      const name = String(input.name || "").trim();
-      if (!name) {
-        throw new Error("Asset type name is required");
-      }
-      const code = (input.code || name.replace(/[^A-Z0-9]/gi, "").substring(0, 8)).toUpperCase();
-      const description = input.description || "";
-      const res = await db.execute(sql`
-        INSERT INTO public.asset_types (name, code, description, created_at, updated_at)
-        VALUES (${name}, ${code}, ${description}, NOW(), NOW())
-        ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description, updated_at = NOW()
-        RETURNING *
-      `);
-      const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
-      return {
-        id: String(row?.id || ""),
-        name: row?.name || name,
-        code: row?.code || code,
-        description: row?.description || description,
-        createdAt: row?.created_at || new Date().toISOString()
-      };
-    } catch (err: any) {
-      console.warn("DB createAssetType error:", err.message);
-      throw err;
+    const validTenant = requireTenantId(tenantId);
+    const name = String(input.name || "").trim();
+    if (!name) {
+      throw new ValidationError("Asset type name is required");
     }
+    const code = (input.code || name.replace(/[^A-Z0-9]/gi, "").substring(0, 8)).toUpperCase();
+    const description = input.description || "";
+    const res = await db.execute(sql`
+      INSERT INTO public.asset_types (tenant_id, name, code, description, created_at, updated_at)
+      VALUES (${validTenant}::uuid, ${name}, ${code}, ${description}, NOW(), NOW())
+      RETURNING *
+    `);
+    const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
+    return {
+      id: String(row?.id || ""),
+      name: row?.name || name,
+      code: row?.code || code,
+      description: row?.description || description,
+      createdAt: row?.created_at || new Date().toISOString()
+    };
   }
 
   async updateAssetType(tenantId: string | undefined, id: string, input: any) {
-    try {
-      const name = String(input.name || "").trim();
-      if (!name) {
-        throw new Error("Asset type name is required");
-      }
-      const code = (input.code || name.replace(/[^A-Z0-9]/gi, "").substring(0, 8)).toUpperCase();
-      const description = input.description || "";
-      const res = await db.execute(sql`
-        UPDATE public.asset_types
-        SET name = ${name}, code = ${code}, description = ${description}, updated_at = NOW()
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR code = ${id})
-        RETURNING *
-      `);
-      const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
-      return {
-        id: String(row?.id || id),
-        name: row?.name || name,
-        code: row?.code || code,
-        description: row?.description || description,
-        createdAt: row?.created_at,
-        updatedAt: row?.updated_at || new Date().toISOString()
-      };
-    } catch (err: any) {
-      console.warn("DB updateAssetType error:", err.message);
-      throw err;
+    const validTenant = requireTenantId(tenantId);
+    const name = String(input.name || "").trim();
+    if (!name) {
+      throw new ValidationError("Asset type name is required");
     }
+    const code = (input.code || name.replace(/[^A-Z0-9]/gi, "").substring(0, 8)).toUpperCase();
+    const description = input.description || "";
+    const res = await db.execute(sql`
+      UPDATE public.asset_types
+      SET name = ${name}, code = ${code}, description = ${description}, updated_at = NOW()
+      WHERE tenant_id = ${validTenant}::uuid AND (id::text = ${id} OR code = ${id})
+      RETURNING *
+    `);
+    const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
+    if (!row) throw new NotFoundError("Asset Type", `Asset type "${id}" not found for this company.`);
+    return {
+      id: String(row.id),
+      name: row.name,
+      code: row.code,
+      description: row.description,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at || new Date().toISOString()
+    };
   }
 
   async deleteAssetType(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`DELETE FROM public.asset_types WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})`);
-      return { id, message: "Asset type deleted successfully" };
-    } catch (err: any) {
-      console.warn("DB deleteAssetType error:", err.message);
-      throw err;
-    }
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.asset_types
+      WHERE tenant_id = ${validTenant}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Asset Type", `Asset type "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), message: "Asset type deleted successfully" };
   }
 
   async listCriticalityLevels(tenantId?: string) {
@@ -4088,41 +3964,37 @@ export class MasterDataService {
   }
 
   async createCriticalityLevel(tenantId: string | undefined, input: any) {
-    try {
-      const name = String(input.name || "").trim();
-      if (!name) {
-        throw new Error("Criticality rating name is required");
-      }
-      const code = (input.code || name.replace(/[^A-Z0-9]/gi, "").substring(0, 8)).toUpperCase();
-      const description = input.description || "";
-      const res = await db.execute(sql`
-        INSERT INTO public.criticality_levels (name, code, description, created_at, updated_at)
-        VALUES (${name}, ${code}, ${description}, NOW(), NOW())
-        ON CONFLICT (name) DO UPDATE SET description = EXCLUDED.description, updated_at = NOW()
-        RETURNING *
-      `);
-      const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
-      return {
-        id: String(row?.id || ""),
-        name: row?.name || name,
-        code: row?.code || code,
-        description: row?.description || description,
-        createdAt: row?.created_at || new Date().toISOString()
-      };
-    } catch (err: any) {
-      console.warn("DB createCriticalityLevel error:", err.message);
-      throw err;
+    const validTenant = requireTenantId(tenantId);
+    const name = String(input.name || "").trim();
+    if (!name) {
+      throw new ValidationError("Criticality rating name is required");
     }
+    const code = (input.code || name.replace(/[^A-Z0-9]/gi, "").substring(0, 8)).toUpperCase();
+    const description = input.description || "";
+    const res = await db.execute(sql`
+      INSERT INTO public.criticality_levels (tenant_id, name, code, description, created_at, updated_at)
+      VALUES (${validTenant}::uuid, ${name}, ${code}, ${description}, NOW(), NOW())
+      RETURNING *
+    `);
+    const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
+    return {
+      id: String(row?.id || ""),
+      name: row?.name || name,
+      code: row?.code || code,
+      description: row?.description || description,
+      createdAt: row?.created_at || new Date().toISOString()
+    };
   }
 
   async deleteCriticalityLevel(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`DELETE FROM public.criticality_levels WHERE tenant_id = ${requireTenantId(tenantId)}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})`);
-      return { id, message: "Criticality level deleted successfully" };
-    } catch (err: any) {
-      console.warn("DB deleteCriticalityLevel error:", err.message);
-      throw err;
-    }
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.criticality_levels
+      WHERE tenant_id = ${validTenant}::uuid AND (id::text = ${id} OR code = ${id} OR name = ${id})
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Criticality Level", `Criticality level "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), message: "Criticality level deleted successfully" };
   }
 
   async listAssets(tenantId: string | undefined, plantId?: string) {
@@ -4768,143 +4640,119 @@ export class MasterDataService {
   // 15. LABOUR STANDARDS & CREW MANNING
   // ==========================================
   async listLabourStandards(tenantId?: string) {
-    try {
-      const res = await db.execute(sql`
-        SELECT
-          id,
-          standard_id AS "standardId",
-          line_id AS "lineId",
-          line_name AS "lineName",
-          standard_crew AS "standardCrew",
-          std_labor_hours_per_1k_units AS "stdLaborHoursPer1kUnits",
-          direct_cost_per_hour AS "directCostPerHour",
-          status,
-          created_at AS "createdAt",
-          updated_at AS "updatedAt"
-        FROM public.labour_standards
-        ORDER BY created_at DESC
-      `);
-      const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
-      return rows.map((r: any) => ({
-        id: String(r.id),
-        standardId: r.standardId || `LBR-${String(r.id).slice(-4)}`,
-        lineId: r.lineId || "LIN-01",
-        lineName: r.lineName || "Production Line",
-        standardCrew: Number(r.standardCrew) || 8,
-        stdLaborHoursPer1kUnits: Number(r.stdLaborHoursPer1kUnits) || 2.0,
-        directCostPerHour: r.directCostPerHour || "$25.00",
-        status: r.status || "Active",
-        createdAt: r.createdAt,
-        updatedAt: r.updatedAt,
-      }));
-    } catch (err: any) {
-      console.warn("DB listLabourStandards error:", err.message);
-      return [];
-    }
+    if (!isUuidValue(tenantId)) return [];
+    const res = await db.execute(sql`
+      SELECT
+        id,
+        standard_id AS "standardId",
+        line_id AS "lineId",
+        line_name AS "lineName",
+        standard_crew AS "standardCrew",
+        std_labor_hours_per_1k_units AS "stdLaborHoursPer1kUnits",
+        direct_cost_per_hour AS "directCostPerHour",
+        status,
+        created_at AS "createdAt",
+        updated_at AS "updatedAt"
+      FROM public.labour_standards
+      WHERE tenant_id = ${tenantId}::uuid
+      ORDER BY created_at DESC
+    `);
+    const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
+    return rows.map((r: any) => ({
+      id: String(r.id),
+      standardId: r.standardId || `LBR-${String(r.id).slice(-4)}`,
+      lineId: r.lineId || "LIN-01",
+      lineName: r.lineName || "Production Line",
+      standardCrew: Number(r.standardCrew) || 8,
+      stdLaborHoursPer1kUnits: Number(r.stdLaborHoursPer1kUnits) || 2.0,
+      directCostPerHour: r.directCostPerHour || "$25.00",
+      status: r.status || "Active",
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+    }));
   }
 
   async createLabourStandard(tenantId: string | undefined, input: any) {
-    try {
-      const standardIdVal = String(input.standardId || input.id || `LBR-${Date.now().toString().slice(-4)}`).trim();
-      const lineIdVal = String(input.lineId || "LIN-01").trim();
-      const lineNameVal = String(input.lineName || "Production Line").trim();
-      const crewVal = Number(input.standardCrew) || 8;
-      const hoursVal = Number(input.stdLaborHoursPer1kUnits) || 2.0;
-      const rawCost = input.directCostPerHour !== undefined ? input.directCostPerHour.toString().trim() : "$25.00";
-      const costStr = rawCost.startsWith("$") ? rawCost : `$${rawCost}`;
-      const statusVal = String(input.status || "Active").trim();
+    const validTenant = requireTenantId(tenantId);
+    const standardIdVal = String(input.standardId || input.id || `LBR-${Date.now().toString().slice(-4)}`).trim();
+    const lineIdVal = String(input.lineId || "LIN-01").trim();
+    const lineNameVal = String(input.lineName || "Production Line").trim();
+    const crewVal = Number(input.standardCrew) || 8;
+    const hoursVal = Number(input.stdLaborHoursPer1kUnits) || 2.0;
+    const rawCost = input.directCostPerHour !== undefined ? input.directCostPerHour.toString().trim() : "$25.00";
+    const costStr = rawCost.startsWith("$") ? rawCost : `$${rawCost}`;
+    const statusVal = String(input.status || "Active").trim();
 
-      const res = await db.execute(sql`
-        INSERT INTO public.labour_standards (
-          standard_id, line_id, line_name, standard_crew,
-          std_labor_hours_per_1k_units, direct_cost_per_hour, status,
-          created_at, updated_at
-        ) VALUES (
-          ${standardIdVal}, ${lineIdVal}, ${lineNameVal}, ${crewVal},
-          ${hoursVal}, ${costStr}, ${statusVal},
-          NOW(), NOW()
-        )
-        ON CONFLICT (standard_id) DO UPDATE SET
-          line_id = EXCLUDED.line_id,
-          line_name = EXCLUDED.line_name,
-          standard_crew = EXCLUDED.standard_crew,
-          std_labor_hours_per_1k_units = EXCLUDED.std_labor_hours_per_1k_units,
-          direct_cost_per_hour = EXCLUDED.direct_cost_per_hour,
-          status = EXCLUDED.status,
-          updated_at = NOW()
-        RETURNING *
-      `);
-      const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
-      return {
-        id: row?.id ? String(row.id) : standardIdVal,
-        standardId: row?.standard_id || standardIdVal,
-        lineId: row?.line_id || lineIdVal,
-        lineName: row?.line_name || lineNameVal,
-        standardCrew: Number(row?.standard_crew ?? crewVal),
-        stdLaborHoursPer1kUnits: Number(row?.std_labor_hours_per_1k_units ?? hoursVal),
-        directCostPerHour: row?.direct_cost_per_hour || costStr,
-        status: row?.status || statusVal,
-        createdAt: row?.created_at || new Date().toISOString(),
-        updatedAt: row?.updated_at || new Date().toISOString(),
-      };
-    } catch (err: any) {
-      console.error("DB createLabourStandard error:", err.message);
-      throw err;
-    }
+    const res = await db.execute(sql`
+      INSERT INTO public.labour_standards (
+        tenant_id, standard_id, line_id, line_name, standard_crew,
+        std_labor_hours_per_1k_units, direct_cost_per_hour, status,
+        created_at, updated_at
+      ) VALUES (
+        ${validTenant}::uuid, ${standardIdVal}, ${lineIdVal}, ${lineNameVal}, ${crewVal},
+        ${hoursVal}, ${costStr}, ${statusVal},
+        NOW(), NOW()
+      )
+      RETURNING *
+    `);
+    const row = (res as any)?.rows?.[0] || (Array.isArray(res) ? res[0] : null);
+    return {
+      id: row?.id ? String(row.id) : standardIdVal,
+      standardId: row?.standard_id || standardIdVal,
+      lineId: row?.line_id || lineIdVal,
+      lineName: row?.line_name || lineNameVal,
+      standardCrew: Number(row?.standard_crew ?? crewVal),
+      stdLaborHoursPer1kUnits: Number(row?.std_labor_hours_per_1k_units ?? hoursVal),
+      directCostPerHour: row?.direct_cost_per_hour || costStr,
+      status: row?.status || statusVal,
+      createdAt: row?.created_at || new Date().toISOString(),
+      updatedAt: row?.updated_at || new Date().toISOString(),
+    };
   }
 
   async updateLabourStandard(tenantId: string | undefined, id: string, input: any) {
-    try {
-      let costStr = input.directCostPerHour;
-      if (costStr !== undefined) {
-        const raw = costStr.toString().trim();
-        costStr = raw.startsWith("$") ? raw : `$${raw}`;
-      }
-      const crewVal = input.standardCrew !== undefined ? Number(input.standardCrew) : null;
-      const hoursVal = input.stdLaborHoursPer1kUnits !== undefined ? Number(input.stdLaborHoursPer1kUnits) : null;
-
-      await db.execute(sql`
-        UPDATE public.labour_standards
-        SET
-          line_id = COALESCE(${input.lineId || null}, line_id),
-          line_name = COALESCE(${input.lineName || null}, line_name),
-          standard_crew = COALESCE(${crewVal}, standard_crew),
-          std_labor_hours_per_1k_units = COALESCE(${hoursVal}, std_labor_hours_per_1k_units),
-          direct_cost_per_hour = COALESCE(${costStr || null}, direct_cost_per_hour),
-          status = COALESCE(${input.status || null}, status),
-          updated_at = NOW()
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid
-          AND (id::text = ${id}
-           OR standard_id = ${id}
-           OR lower(line_id) = lower(${id}))
-      `);
-      return { id, ...input };
-    } catch (err: any) {
-      console.error("DB updateLabourStandard error:", err.message);
-      throw err;
+    const validTenant = requireTenantId(tenantId);
+    let costStr = input.directCostPerHour;
+    if (costStr !== undefined) {
+      const raw = costStr.toString().trim();
+      costStr = raw.startsWith("$") ? raw : `$${raw}`;
     }
+    const crewVal = input.standardCrew !== undefined ? Number(input.standardCrew) : null;
+    const hoursVal = input.stdLaborHoursPer1kUnits !== undefined ? Number(input.stdLaborHoursPer1kUnits) : null;
+
+    const res = await db.execute(sql`
+      UPDATE public.labour_standards
+      SET
+        line_id = COALESCE(${input.lineId || null}, line_id),
+        line_name = COALESCE(${input.lineName || null}, line_name),
+        standard_crew = COALESCE(${crewVal}, standard_crew),
+        std_labor_hours_per_1k_units = COALESCE(${hoursVal}, std_labor_hours_per_1k_units),
+        direct_cost_per_hour = COALESCE(${costStr || null}, direct_cost_per_hour),
+        status = COALESCE(${input.status || null}, status),
+        updated_at = NOW()
+      WHERE tenant_id = ${validTenant}::uuid
+        AND (id::text = ${id} OR standard_id = ${id} OR lower(line_id) = lower(${id}))
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Labour Standard", `Labour standard "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), ...input };
   }
 
   async deleteLabourStandard(tenantId: string | undefined, id: string) {
-    try {
-      await db.execute(sql`
-        DELETE FROM public.labour_standards
-        WHERE tenant_id = ${requireTenantId(tenantId)}::uuid
-          AND (id::text = ${id}
-           OR standard_id = ${id})
-      `);
-      return { id, message: "Labour standard deleted" };
-    } catch (err: any) {
-      console.error("DB deleteLabourStandard error:", err.message);
-      throw err;
-    }
+    const validTenant = requireTenantId(tenantId);
+    const res = await db.execute(sql`
+      DELETE FROM public.labour_standards
+      WHERE tenant_id = ${validTenant}::uuid AND (id::text = ${id} OR standard_id = ${id})
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Labour Standard", `Labour standard "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), message: "Labour standard deleted" };
   }
 
   // ==========================================
   // 17. EMPLOYEE SKILLS MATRIX
   // ==========================================
   async listEmployeeSkills(tenantId?: string, plantId?: string) {
-    // No tenant_id on employee_skills: a row belongs to the company that owns its plant.
     if (!isUuidValue(tenantId)) return [];
     const tId = tenantId as string;
     try {
@@ -4927,7 +4775,7 @@ export class MasterDataService {
           created_at AS "createdAt",
           updated_at AS "updatedAt"
         FROM public.employee_skills
-        WHERE plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
+        WHERE tenant_id = ${tId}::uuid
         ORDER BY created_at ASC
       `);
       const list: any[] = Array.isArray(res?.rows)
@@ -5013,9 +4861,7 @@ export class MasterDataService {
     const linesJson = JSON.stringify(Array.isArray(input.assignedLineIds) ? input.assignedLineIds : []);
     const statVal = input.status || "Active";
 
-    let dbId: string | undefined;
-    try {
-      const res = await db.execute(sql`
+    const res = await db.execute(sql`
         INSERT INTO public.employee_skills (
           tenant_id, employee_id, name, email, department, department_id, role,
           plant_id, plant_name, skill_level, skills, certifications,
@@ -5025,7 +4871,7 @@ export class MasterDataService {
           ${plantIdVal}, ${plantNameVal}, ${levelVal}, ${skillsJson}::jsonb, ${certsJson}::jsonb,
           ${linesJson}::jsonb, ${statVal}, NOW(), NOW()
         )
-        ON CONFLICT (employee_id) DO UPDATE SET
+        ON CONFLICT (tenant_id, employee_id) WHERE tenant_id IS NOT NULL DO UPDATE SET
           name = EXCLUDED.name,
           email = EXCLUDED.email,
           department = EXCLUDED.department,
@@ -5038,21 +4884,12 @@ export class MasterDataService {
           certifications = EXCLUDED.certifications,
           assigned_line_ids = EXCLUDED.assigned_line_ids,
           status = EXCLUDED.status,
-          tenant_id = EXCLUDED.tenant_id,
           updated_at = NOW()
-        WHERE employee_skills.plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
         RETURNING id, employee_id
       `);
-      if (res.rows && res.rows.length > 0) {
-        dbId = (res.rows[0] as any).id;
-      }
-    } catch (err: any) {
-      console.warn("DB createEmployeeSkill error:", err.message);
-    }
-    if (!dbId) throw new ConflictError(`Employee ID ${empId} is already in use. Use a different employee ID.`);
 
-    const createdRecord: any = {
-      id: dbId || empId,
+    return {
+      id: String((res.rows[0] as any).id),
       employeeId: empId,
       name: nameVal,
       email: emailVal,
@@ -5069,8 +4906,6 @@ export class MasterDataService {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
-    inMemoryEmployeeSkills.unshift(createdRecord);
-    return createdRecord;
   }
 
   async updateEmployeeSkill(tenantId: string | undefined, id: string, input: any) {
@@ -5079,8 +4914,7 @@ export class MasterDataService {
     const certsJson = input.certifications !== undefined ? JSON.stringify(Array.isArray(input.certifications) ? input.certifications : []) : null;
     const linesJson = input.assignedLineIds !== undefined ? JSON.stringify(Array.isArray(input.assignedLineIds) ? input.assignedLineIds : []) : null;
 
-    try {
-      await db.execute(sql`
+    const res = await db.execute(sql`
         UPDATE public.employee_skills
         SET
           name = COALESCE(${input.name || null}, name),
@@ -5096,35 +4930,24 @@ export class MasterDataService {
           assigned_line_ids = CASE WHEN ${linesJson}::text IS NOT NULL THEN ${linesJson}::jsonb ELSE assigned_line_ids END,
           status = COALESCE(${input.status || null}, status),
           updated_at = NOW()
-        WHERE (id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id}))
-          AND plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)
+        WHERE tenant_id = ${tId}::uuid
+          AND (id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id}))
+        RETURNING id
       `);
-    } catch (err: any) {
-      console.warn("DB updateEmployeeSkill error:", err.message);
-    }
-
-    const idx = inMemoryEmployeeSkills.findIndex((e: any) => e.id === id || e.employeeId === id);
-    if (idx !== -1) {
-      inMemoryEmployeeSkills[idx] = { ...inMemoryEmployeeSkills[idx], ...input, updatedAt: new Date().toISOString() };
-      return inMemoryEmployeeSkills[idx];
-    }
-    return { id, ...input, updatedAt: new Date().toISOString() };
+    if (!res.rows?.length) throw new NotFoundError("Employee Skill", `Employee skill "${id}" not found for this company.`);
+    return { ...input, id: String((res.rows[0] as any).id), updatedAt: new Date().toISOString() };
   }
 
   async deleteEmployeeSkill(tenantId: string | undefined, id: string) {
     const tId = requireTenantId(tenantId);
-    try {
-      await db.execute(sql`DELETE FROM public.employee_skills WHERE (id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id})) AND plant_id IN (SELECT id::text FROM public.plants WHERE tenant_id = ${tId}::uuid)`);
-    } catch (err: any) {
-      console.warn("DB deleteEmployeeSkill error:", err.message);
-    }
-
-    const idx = inMemoryEmployeeSkills.findIndex((e: any) => e.id === id || e.employeeId === id);
-    if (idx !== -1) {
-      const deleted = inMemoryEmployeeSkills.splice(idx, 1);
-      return deleted[0];
-    }
-    return { id, message: "Employee record deleted" };
+    const res = await db.execute(sql`
+      DELETE FROM public.employee_skills
+      WHERE tenant_id = ${tId}::uuid
+        AND (id::text = ${id} OR employee_id = ${id} OR lower(employee_id) = lower(${id}))
+      RETURNING id
+    `);
+    if (!res.rows?.length) throw new NotFoundError("Employee Skill", `Employee skill "${id}" not found for this company.`);
+    return { id: String((res.rows[0] as any).id), message: "Employee record deleted" };
   }
 
   // ==========================================

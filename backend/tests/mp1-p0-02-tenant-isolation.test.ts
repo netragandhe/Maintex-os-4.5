@@ -48,7 +48,7 @@ describe("MP-1 P0-02: Complete Company & Plant Tenant Isolation (Master Data, Ad
 
   afterAll(async () => {
     for (const table of [
-      "operations", "uoms", "packaging", "changeover_rules", "sanitation_classes",
+      "operations", "product_families", "uoms", "packaging", "changeover_rules", "sanitation_classes",
       "labour_standards", "employee_skills", "ccp_limits", "storage_resources", "storage_types",
       "asset_types", "criticality_levels", "data_health_missing", "data_health_remediations",
       "data_migration_batches", "iot_gateways", "barcode_formats", "api_keys",
@@ -72,7 +72,13 @@ describe("MP-1 P0-02: Complete Company & Plant Tenant Isolation (Master Data, Ad
     expect((await masterDataService.listEmployeeSkills(TENANT_B)).some((r: any) => r.id === skillA.id)).toBe(false);
     await expect(masterDataService.deleteEmployeeSkill(TENANT_B, skillA.id)).rejects.toMatchObject({ statusCode: 404 });
 
-    const ccpA = await masterDataService.createCCPLimit(TENANT_A, { ccpNumber: `CCP-${tag}`, processStep: "Alpha Cook" });
+    // The same family code in two companies stays two separate records
+    const famA = await masterDataService.createProductFamily(TENANT_A, { code: `FAM-${tag}`, name: "Alpha Family" });
+    const famB = await masterDataService.createProductFamily(TENANT_B, { code: `FAM-${tag}`, name: "Beta Family" });
+    expect(famB.id).not.toBe(famA.id);
+    expect((await masterDataService.listProductFamilies(TENANT_A)).find((r: any) => r.id === famA.id)?.name).toBe("Alpha Family");
+
+    const ccpA = await masterDataService.createCCPLimit(TENANT_A, { ccpNumber: `CCP-${tag}`, processStep: "Alpha Cook", criticalLimit: "Core temp >= 71 C" });
     expect((await masterDataService.listCCPLimits(TENANT_B)).some((r: any) => r.id === ccpA.id)).toBe(false);
     await expect(masterDataService.updateCCPLimit(TENANT_B, ccpA.id, { hazard: "Tampered" })).rejects.toMatchObject({ statusCode: 404 });
 
@@ -92,7 +98,7 @@ describe("MP-1 P0-02: Complete Company & Plant Tenant Isolation (Master Data, Ad
     expect((await masterDataService.listLabourStandards(TENANT_B)).some((r: any) => r.id === lbrA.id)).toBe(false);
     await expect(masterDataService.deleteLabourStandard(TENANT_B, lbrA.id)).rejects.toMatchObject({ statusCode: 404 });
 
-    const strA = await masterDataService.createStorageResource(TENANT_A, { resourceCode: `STR-${tag}`, name: "Alpha Rack" });
+    const strA = await masterDataService.createStorageResource(TENANT_A, { resourceCode: `STR-${tag}`, name: "Alpha Rack", resourceType: "RACK" });
     expect((await masterDataService.listStorageResources(TENANT_B)).some((r: any) => r.id === strA.id)).toBe(false);
     await expect(masterDataService.deleteStorageResource(TENANT_B, strA.id)).rejects.toMatchObject({ statusCode: 404 });
 

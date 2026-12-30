@@ -181,7 +181,7 @@ describe("MP-2 WP-F: Data Migration Reconciliation, Simulated Telemetry Dedup/St
     expect(typeof m.latencyMs.p95).toBe("number");
 
     const sysRep = await adminService.getSystemReports(tenantId);
-    expect(sysRep.uptimeStatus).toBe("Live Process Uptime");
+    expect(sysRep.uptimeStatus).toBe("Server uptime since last restart");
     expect(Array.isArray(sysRep.resourceUtilization)).toBe(true);
     expect(sysRep.resourceUtilization.length).toBe(0);
   });

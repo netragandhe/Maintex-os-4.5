@@ -1815,8 +1815,8 @@ export class ProductionService {
     }
 
     if (["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(toStatus) && !["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(fromStatus)) {
-      await this.assertOrderCanStart(validTenant, order.id);
       await assertLineSanitationClear(validTenant, { lineId: order.lineId });
+      await this.assertOrderCanStart(validTenant, order.id);
     }
 
     // R24: Prevent skipping mandatory routing steps before order completion
