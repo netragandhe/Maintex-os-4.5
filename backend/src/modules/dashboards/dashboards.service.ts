@@ -7,7 +7,15 @@ import { inventoryLots, finishedGoods, inventoryTransactions } from "../../db/sc
 import { productionLines, skus, staff, shifts, assets, bomItems } from "../../db/schema/masterData.js";
 import { apsSchedules } from "../../db/schema/planning.js";
 import { plants } from "../../db/schema/tenants.js";
-import { exceptions, shiftApprovals, documents, notifications } from "../../db/schema/common.js";
+import { exceptions, shiftApprovals, documents, notifications, notificationReads } from "../../db/schema/common.js";
+import { roleAliasesForNotifications } from "../notifications/notifications.routes.js";
+import {
+  requireValidUserId,
+  markNotificationReadForUser,
+  markNotificationsReadForUser,
+  dismissNotificationForUser,
+  dismissNotificationsForUser,
+} from "../notifications/notificationReads.js";
 import { auditLogs } from "../../db/schema/audit.js";
 import { pmShiftHandoffs, pmHbLogs, pmRecoveryPlans, pmExceptions } from "../../db/schema/plantManager.js";
 import { users } from "../../db/schema/users.js";
@@ -3183,35 +3191,45 @@ export class DashboardsService {
   }
 
   // ─── Line Lead Notifications ──────────────────────────────────────────────
-  async getNotifications(tenantId: string, role: string = "LINELEAD") {
+  async getNotifications(tenantId: string, role: string = "LINELEAD", userId?: string) {
     const validTenant = requireTenantId(tenantId);
+    const aliases = roleAliasesForNotifications(role || "LINELEAD");
+    const validUser = userId && isValidUuid(userId) ? userId : null;
     try {
-      const rows = await db
-        .select()
-        .from(notifications)
-        .where(
-          and(
-            eq(notifications.tenantId, validTenant),
-            or(
-              eq(notifications.targetRole, role),
-              eq(notifications.targetRole, "ALL"),
-              eq(notifications.targetRole, role.toUpperCase())
-            )
+      const res = validUser
+        ? await pool.query(
+            `SELECT n.id, n.category, n.title, n.message, n.link_url, n.created_at,
+                    (nr.read_at IS NOT NULL) AS is_read
+               FROM public.notifications n
+               LEFT JOIN public.notification_reads nr
+                 ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+              WHERE n.tenant_id = $1::uuid
+                AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+                AND (n.target_role IS NULL OR UPPER(n.target_role) = ANY($3::text[]))
+                AND nr.dismissed_at IS NULL
+              ORDER BY n.created_at DESC`,
+            [validTenant, validUser, aliases]
           )
-        )
-        .orderBy(desc(notifications.createdAt));
+        : await pool.query(
+            `SELECT n.id, n.category, n.title, n.message, n.link_url, n.created_at,
+                    n.is_read
+               FROM public.notifications n
+              WHERE n.tenant_id = $1::uuid
+                AND n.user_id IS NULL
+                AND (n.target_role IS NULL OR UPPER(n.target_role) = ANY($2::text[]))
+              ORDER BY n.created_at DESC`,
+            [validTenant, aliases]
+          );
 
-      if (rows && rows.length > 0) {
-        return rows.map((n) => ({
-          id: n.id,
-          type: (n.category || "system").toLowerCase(),
-          read: n.isRead || false,
-          title: n.title,
-          msg: n.message,
-          time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Recently",
-          path: n.linkUrl || ""
-        }));
-      }
+      return res.rows.map((n: any) => ({
+        id: n.id,
+        type: (n.category || "system").toLowerCase(),
+        read: Boolean(n.is_read),
+        title: n.title,
+        msg: n.message,
+        time: n.created_at ? new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Recently",
+        path: n.link_url || ""
+      }));
     } catch (e: any) {
       console.warn("getNotifications DB query error:", e.message);
     }
@@ -3246,53 +3264,83 @@ export class DashboardsService {
     }
   }
 
-  async markNotificationRead(tenantId: string, id: string | number) {
+  async markNotificationRead(tenantId: string, id: string | number, userId?: string, role: string = "LINELEAD") {
     const validTenant = requireTenantId(tenantId);
-    try {
-      if (isValidUuid(String(id))) {
-        await db.update(notifications)
-          .set({ isRead: true })
-          .where(and(eq(notifications.tenantId, validTenant), eq(notifications.id, String(id))));
-      }
-    } catch (e: any) {
-      console.warn("markNotificationRead DB error:", e.message);
+    const validUser = requireValidUserId(userId);
+    const idStr = String(id);
+    if (!isValidUuid(idStr)) {
+      throw new NotFoundError("Notification", idStr);
     }
+    const aliases = roleAliasesForNotifications(role || "LINELEAD");
+    const target = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) = ANY($4::text[]))
+        LIMIT 1`,
+      [idStr, validTenant, validUser, aliases]
+    );
+    if (!target.rows.length) {
+      throw new NotFoundError("Notification", idStr);
+    }
+    await markNotificationReadForUser(validTenant, validUser, idStr);
     return { message: `Notification marked as read.`, id, read: true };
   }
 
-  async deleteNotification(tenantId: string, id: string | number) {
+  async deleteNotification(tenantId: string, id: string | number, userId?: string, role: string = "LINELEAD") {
     const validTenant = requireTenantId(tenantId);
-    try {
-      if (isValidUuid(String(id))) {
-        await db.delete(notifications)
-          .where(and(eq(notifications.tenantId, validTenant), eq(notifications.id, String(id))));
-      }
-    } catch (e: any) {
-      console.warn("deleteNotification DB error:", e.message);
+    const validUser = requireValidUserId(userId);
+    const idStr = String(id);
+    if (!isValidUuid(idStr)) {
+      throw new NotFoundError("Notification", idStr);
     }
+    const aliases = roleAliasesForNotifications(role || "LINELEAD");
+    const target = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) = ANY($4::text[]))
+        LIMIT 1`,
+      [idStr, validTenant, validUser, aliases]
+    );
+    if (!target.rows.length) {
+      throw new NotFoundError("Notification", idStr);
+    }
+    await dismissNotificationForUser(validTenant, validUser, idStr);
     return { message: `Notification deleted.`, id };
   }
 
-  async markAllNotificationsRead(tenantId: string, role: string = "LINELEAD") {
+  async markAllNotificationsRead(tenantId: string, role: string = "LINELEAD", userId?: string) {
     const validTenant = requireTenantId(tenantId);
-    try {
-      await db.update(notifications)
-        .set({ isRead: true })
-        .where(and(eq(notifications.tenantId, validTenant), or(eq(notifications.targetRole, role), eq(notifications.targetRole, "ALL"))));
-    } catch (e: any) {
-      console.warn("markAllNotificationsRead DB error:", e.message);
-    }
+    const validUser = requireValidUserId(userId);
+    const aliases = roleAliasesForNotifications(role || "LINELEAD");
+    const res = await pool.query(
+      `SELECT n.id
+         FROM public.notifications n
+         LEFT JOIN public.notification_reads nr
+           ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+        WHERE n.tenant_id = $1::uuid
+          AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+          AND (n.target_role IS NULL OR UPPER(n.target_role) = ANY($3::text[]))
+          AND nr.dismissed_at IS NULL`,
+      [validTenant, validUser, aliases]
+    );
+    await markNotificationsReadForUser(validTenant, validUser, res.rows.map((r: any) => String(r.id)));
     return { message: "All notifications marked as read.", success: true };
   }
 
-  async clearAllNotifications(tenantId: string, role: string = "LINELEAD") {
+  async clearAllNotifications(tenantId: string, role: string = "LINELEAD", userId?: string) {
     const validTenant = requireTenantId(tenantId);
-    try {
-      await db.delete(notifications)
-        .where(and(eq(notifications.tenantId, validTenant), or(eq(notifications.targetRole, role), eq(notifications.targetRole, "ALL"))));
-    } catch (e: any) {
-      console.warn("clearAllNotifications DB error:", e.message);
-    }
+    const validUser = requireValidUserId(userId);
+    const aliases = roleAliasesForNotifications(role || "LINELEAD");
+    const res = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE tenant_id = $1::uuid
+          AND (user_id IS NULL OR user_id = $2::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) = ANY($3::text[]))`,
+      [validTenant, validUser, aliases]
+    );
+    await dismissNotificationsForUser(validTenant, validUser, res.rows.map((r: any) => String(r.id)));
     return { message: "All notifications cleared.", success: true };
   }
 
@@ -5620,30 +5668,52 @@ export class DashboardsService {
   }
 
   // ─── Operator Notifications ─────────────────────────────────────────────────
-  async getOperatorNotifications(tenantId: string, userId?: string) {
+  async getOperatorNotifications(tenantId: string, userId?: string, role: string = "OPERATOR") {
     // Company-scoped: never return another organization's notifications.
     if (!isValidUuid(tenantId)) return [];
     const validUser = userId && isValidUuid(userId) ? userId : null;
+    const aliases = roleAliasesForNotifications(role || "OPERATOR");
     try {
-      const res = await db.execute(sql`
-        SELECT
-          id::text as id,
-          title,
-          message as msg,
-          category as type,
-          is_read as read,
-          link_url as path,
-          created_at
-        FROM public.notifications
-        WHERE tenant_id = ${tenantId}::uuid
-          AND (user_id IS NULL ${validUser ? sql`OR user_id = ${validUser}::uuid` : sql``})
-          AND (target_role IS NULL OR UPPER(target_role) IN ('OPERATOR', 'ALL'))
-        ORDER BY created_at DESC
-        LIMIT 50
-      `);
+      const res = validUser
+        ? await pool.query(
+            `SELECT
+              n.id::text as id,
+              n.title,
+              n.message as msg,
+              n.category as type,
+              (nr.read_at IS NOT NULL) as read,
+              n.link_url as path,
+              n.created_at
+            FROM public.notifications n
+            LEFT JOIN public.notification_reads nr
+              ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+            WHERE n.tenant_id = $1::uuid
+              AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+              AND (n.target_role IS NULL OR UPPER(n.target_role) = ANY($3::text[]))
+              AND nr.dismissed_at IS NULL
+            ORDER BY n.created_at DESC
+            LIMIT 50`,
+            [tenantId, validUser, aliases]
+          )
+        : await pool.query(
+            `SELECT
+              n.id::text as id,
+              n.title,
+              n.message as msg,
+              n.category as type,
+              n.is_read as read,
+              n.link_url as path,
+              n.created_at
+            FROM public.notifications n
+            WHERE n.tenant_id = $1::uuid
+              AND n.user_id IS NULL
+              AND (n.target_role IS NULL OR UPPER(n.target_role) = ANY($2::text[]))
+            ORDER BY n.created_at DESC
+            LIMIT 50`,
+            [tenantId, aliases]
+          );
 
-      const rows = (res as any)?.rows || (Array.isArray(res) ? res : []);
-      return rows.map((r: any) => ({
+      return res.rows.map((r: any) => ({
         id: r.id,
         type: r.type || "system",
         read: Boolean(r.read),
@@ -5658,49 +5728,83 @@ export class DashboardsService {
     }
   }
 
-  async markOperatorNotificationRead(tenantId: string, id: string | number) {
+  async markOperatorNotificationRead(tenantId: string, id: string | number, userId?: string, role: string = "OPERATOR") {
     const validTenant = requireTenantId(tenantId);
-    const res = await db.execute(sql`
-      UPDATE public.notifications
-      SET is_read = true
-      WHERE id::text = ${String(id)} AND tenant_id = ${validTenant}::uuid
-      RETURNING id
-    `);
-    if (!res?.rows?.length) {
+    const validUser = requireValidUserId(userId);
+    const idStr = String(id);
+    if (!isValidUuid(idStr)) {
+      throw new NotFoundError("Notification", idStr);
+    }
+    const aliases = roleAliasesForNotifications(role || "OPERATOR");
+    const target = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) = ANY($4::text[]))
+        LIMIT 1`,
+      [idStr, validTenant, validUser, aliases]
+    );
+    if (!target.rows.length) {
       throw new NotFoundError(`Notification ${id} not found.`);
     }
+    await markNotificationReadForUser(validTenant, validUser, idStr);
     return { id, read: true, message: "Notification marked as read." };
   }
 
-  async markAllOperatorNotificationsRead(tenantId: string) {
+  async markAllOperatorNotificationsRead(tenantId: string, userId?: string, role: string = "OPERATOR") {
     const validTenant = requireTenantId(tenantId);
-    await db.execute(sql`
-      UPDATE public.notifications
-      SET is_read = true
-      WHERE tenant_id = ${validTenant}::uuid
-    `);
+    const validUser = requireValidUserId(userId);
+    const aliases = roleAliasesForNotifications(role || "OPERATOR");
+    const res = await pool.query(
+      `SELECT n.id
+         FROM public.notifications n
+         LEFT JOIN public.notification_reads nr
+           ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+        WHERE n.tenant_id = $1::uuid
+          AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+          AND (n.target_role IS NULL OR UPPER(n.target_role) = ANY($3::text[]))
+          AND nr.dismissed_at IS NULL`,
+      [validTenant, validUser, aliases]
+    );
+    await markNotificationsReadForUser(validTenant, validUser, res.rows.map((r: any) => String(r.id)));
     return { message: "All notifications marked as read." };
   }
 
-  async deleteOperatorNotification(tenantId: string, id: string | number) {
+  async deleteOperatorNotification(tenantId: string, id: string | number, userId?: string, role: string = "OPERATOR") {
     const validTenant = requireTenantId(tenantId);
-    const res = await db.execute(sql`
-      DELETE FROM public.notifications
-      WHERE id::text = ${String(id)} AND tenant_id = ${validTenant}::uuid
-      RETURNING id
-    `);
-    if (!res?.rows?.length) {
+    const validUser = requireValidUserId(userId);
+    const idStr = String(id);
+    if (!isValidUuid(idStr)) {
+      throw new NotFoundError("Notification", idStr);
+    }
+    const aliases = roleAliasesForNotifications(role || "OPERATOR");
+    const target = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) = ANY($4::text[]))
+        LIMIT 1`,
+      [idStr, validTenant, validUser, aliases]
+    );
+    if (!target.rows.length) {
       throw new NotFoundError(`Notification ${id} not found.`);
     }
+    await dismissNotificationForUser(validTenant, validUser, idStr);
     return { id, message: "Notification deleted." };
   }
 
-  async clearAllOperatorNotifications(tenantId: string) {
+  async clearAllOperatorNotifications(tenantId: string, userId?: string, role: string = "OPERATOR") {
     const validTenant = requireTenantId(tenantId);
-    await db.execute(sql`
-      DELETE FROM public.notifications
-      WHERE tenant_id = ${validTenant}::uuid
-    `);
+    const validUser = requireValidUserId(userId);
+    const aliases = roleAliasesForNotifications(role || "OPERATOR");
+    const res = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE tenant_id = $1::uuid
+          AND (user_id IS NULL OR user_id = $2::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) = ANY($3::text[]))`,
+      [validTenant, validUser, aliases]
+    );
+    await dismissNotificationsForUser(validTenant, validUser, res.rows.map((r: any) => String(r.id)));
     return { message: "All notifications cleared." };
   }
 
@@ -6052,19 +6156,28 @@ export class DashboardsService {
       console.warn("pmShiftHandoffs insert notice:", err.message);
     }
 
-    // Activate matching shift in public.shifts (Shift Management sync)
+    // Activate matching shift rosters in public.staffing_rosters (leaves shift definitions in public.shifts untouched)
     try {
       const shiftShort = shiftLabel.split("(")[0].trim(); // e.g. "Shift A"
       const shiftCodeGuess = shiftShort.toUpperCase().replace(/\s+/g, "_"); // "SHIFT_A"
       await pool.query(
-        `UPDATE public.shifts
-         SET is_active = true, shift_status = 'In Progress'
-         WHERE tenant_id = $1::uuid
-           AND (name ILIKE $2 OR code ILIKE $3 OR code = $4)`,
+        `UPDATE public.staffing_rosters r
+         SET is_active = true, shift_status = 'In Progress', updated_at = NOW()
+         WHERE r.tenant_id = $1::uuid
+           AND (
+             r.shift_name ILIKE $2
+             OR r.shift_code ILIKE $3
+             OR r.shift_code = $4
+             OR r.shift_id IN (
+               SELECT s.id FROM public.shifts s
+               WHERE s.tenant_id = $1::uuid
+                 AND (s.name ILIKE $2 OR s.code ILIKE $3 OR s.code = $4)
+             )
+           )`,
         [validTenant, `%${shiftShort}%`, `%${shiftShort}%`, shiftCodeGuess]
       );
     } catch (err: any) {
-      console.warn("authorizeSupervisorShift shifts update notice:", err.message);
+      console.warn("authorizeSupervisorShift staffing_rosters update notice:", err.message);
     }
 
     await notifyHandoff({
@@ -7440,42 +7553,66 @@ export class DashboardsService {
     try {
       const { validTenant } = await resolveValidTenantAndPlant(tenantId);
 
-      // 1. Fetch real shifts from public.shifts table
-      const shiftsRes = await pool.query(`
-        SELECT id, tenant_id, plant_id, code, name, start_time, end_time, is_active,
-               line, supervisor, planned_headcount, actual_headcount, shift_status, operators
-        FROM public.shifts
-        WHERE tenant_id = $1
-        ORDER BY created_at DESC, name ASC;
+      // Read shift rosters strictly from public.staffing_rosters (leaves public.shifts definitions untouched)
+      const rostersRes = await pool.query(`
+        SELECT r.id, r.tenant_id, r.plant_id, r.shift_id, r.shift_code, r.shift_name,
+               r.shift_timing, to_char(r.roster_date, 'YYYY-MM-DD') AS roster_date, r.line, r.supervisor, r.operators,
+               r.planned_headcount, r.actual_headcount, r.shift_status, r.is_active,
+               s.code AS def_code, s.name AS def_name, s.start_time AS def_start_time, s.end_time AS def_end_time
+        FROM public.staffing_rosters r
+        LEFT JOIN public.shifts s ON s.id = r.shift_id AND s.tenant_id = r.tenant_id
+        WHERE r.tenant_id = $1
+        ORDER BY r.roster_date DESC, r.created_at DESC, r.shift_name ASC;
       `, [validTenant]);
 
-      const today = new Date().toISOString().substring(0, 10);
-      const rosters = shiftsRes.rows.map((sh: any) => ({
-        id: sh.id,
-        shiftCode: sh.code,
-        shiftName: sh.name,
-        shiftTiming: sh.start_time && sh.end_time ? `${sh.start_time} - ${sh.end_time}` : null,
-        date: today,
-        line: sh.line || "Line 1 — Packaging",
-        supervisor: sh.supervisor || "Supervisor",
-        operators: Array.isArray(sh.operators) ? sh.operators : [],
-        plannedHeadcount: sh.planned_headcount || 1,
-        actualHeadcount: sh.actual_headcount || 1,
-        shiftStatus: sh.shift_status || (sh.is_active ? "Scheduled" : "Closed")
+      return rostersRes.rows.map((r: any) => ({
+        id: r.id,
+        shiftId: r.shift_id || null,
+        shiftCode: r.shift_code || r.def_code || null,
+        shiftName: r.shift_name || r.def_name || "Shift Roster",
+        shiftTiming: r.shift_timing || (r.def_start_time && r.def_end_time ? `${r.def_start_time} - ${r.def_end_time}` : null),
+        date: r.roster_date || new Date().toISOString().substring(0, 10),
+        line: r.line || "",
+        supervisor: r.supervisor || "Supervisor",
+        operators: Array.isArray(r.operators) ? r.operators : [],
+        plannedHeadcount: r.planned_headcount ?? 0,
+        actualHeadcount: r.actual_headcount ?? 0,
+        shiftStatus: r.shift_status || (r.is_active ? "Scheduled" : "Closed")
       }));
-
-      return rosters;
     } catch (e: any) {
       console.warn("Could not fetch supervisor staffing:", e.message);
       return [];
     }
   }
 
-  async addSupervisorStaffing(tenantId: string, payload: any) {
+  async addSupervisorStaffing(tenantId: string, payload: any, userId?: string) {
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId, payload?.plantId);
 
+    let linkedShiftId: string | null = null;
+    let linkedShiftCode: string | null = payload?.shiftCode ? String(payload.shiftCode).trim() : null;
     let startTime = String(payload?.startTime || "").trim();
     let endTime = String(payload?.endTime || "").trim();
+
+    if (payload?.shiftId) {
+      const requestedShiftId = String(payload.shiftId).trim();
+      if (!isValidUuid(requestedShiftId)) {
+        throw new ValidationError("Invalid shift reference.");
+      }
+      const sRes = await pool.query(
+        `SELECT id, code, name, start_time, end_time FROM public.shifts WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+        [requestedShiftId, validTenant]
+      );
+      if (!sRes.rows.length) {
+        throw new NotFoundError("Shift definition", requestedShiftId);
+      }
+      linkedShiftId = sRes.rows[0].id;
+      linkedShiftCode = linkedShiftCode || sRes.rows[0].code || null;
+      if ((!startTime || !endTime) && sRes.rows[0].start_time && sRes.rows[0].end_time) {
+        startTime = sRes.rows[0].start_time;
+        endTime = sRes.rows[0].end_time;
+      }
+    }
+
     if ((!startTime || !endTime) && payload?.shiftTiming && String(payload.shiftTiming).includes("-")) {
       const timingParts = String(payload.shiftTiming).split("-").map((t: string) => t.trim());
       if (timingParts[0] && timingParts[1]) {
@@ -7483,7 +7620,8 @@ export class DashboardsService {
         endTime = timingParts[1];
       }
     }
-    if (!startTime || !endTime) {
+
+    if (!linkedShiftId || !startTime || !endTime) {
       const configuredShifts = await loadConfiguredPlantShifts(validTenant, validPlant);
       const targetName = String(payload?.shiftName || "").trim();
       const targetCode = String(payload?.shiftCode || "").trim();
@@ -7492,98 +7630,124 @@ export class DashboardsService {
         if (targetCode && s.code && s.code.trim().toLowerCase() === targetCode.toLowerCase()) return true;
         if (targetName && s.name && s.name.trim().toLowerCase() === targetName.toLowerCase()) return true;
         if (targetKey && normalizeShiftKey(`${s.code || ""} ${s.name || ""}`) === targetKey) return true;
+        if (startTime && endTime && s.start_time === startTime && s.end_time === endTime) return true;
         return false;
       });
-      if (matched?.start_time && matched?.end_time) {
-        startTime = matched.start_time;
-        endTime = matched.end_time;
+      if (matched) {
+        linkedShiftId = linkedShiftId || (matched as any).id || null;
+        linkedShiftCode = linkedShiftCode || matched.code || null;
+        if ((!startTime || !endTime) && matched.start_time && matched.end_time) {
+          startTime = matched.start_time;
+          endTime = matched.end_time;
+        }
       }
     }
+
     if (!startTime || !endTime) {
       throw new ValidationError("Shift timing is required (no configured shift times found for this plant).");
     }
 
-    const code = `SHIFT_${Date.now().toString().slice(-4)}`;
-    const line = payload.line || "Line 1 — Packaging";
+    const shiftCode = linkedShiftCode || `ROSTER_${Date.now().toString().slice(-4)}`;
+    const shiftTiming = `${startTime} - ${endTime}`;
+    const rosterDate = payload?.date && /^\d{4}-\d{2}-\d{2}$/.test(String(payload.date))
+      ? String(payload.date)
+      : new Date().toISOString().substring(0, 10);
+    const line = payload.line || null;
     const supervisor = payload.supervisor || "Supervisor";
     const plannedHeadcount = Number(payload.plannedHeadcount) || 1;
-    const actualHeadcount = Number(payload.actualHeadcount) || 1;
+    const actualHeadcount = payload.actualHeadcount !== undefined && payload.actualHeadcount !== null ? Number(payload.actualHeadcount) : 0;
     const shiftStatus = payload.shiftStatus || "Scheduled";
+    const createdBy = userId && isValidUuid(userId) ? userId : null;
 
-    try {
-      const insertRes = await pool.query(`
-        INSERT INTO public.shifts (
-          tenant_id, plant_id, code, name, start_time, end_time, is_active,
-          line, supervisor, planned_headcount, actual_headcount, shift_status, operators
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-        RETURNING *;
-      `, [
-        validTenant,
-        validPlant,
-        code,
-        payload.shiftName || "New Production Shift",
-        startTime,
-        endTime,
-        shiftStatus !== "Closed",
-        line,
-        supervisor,
-        plannedHeadcount,
-        actualHeadcount,
-        shiftStatus,
-        []
-      ]);
+    const insertRes = await pool.query(`
+      INSERT INTO public.staffing_rosters (
+        tenant_id, plant_id, shift_id, shift_code, shift_name, shift_timing,
+        roster_date, line, supervisor, operators, planned_headcount, actual_headcount,
+        shift_status, is_active, created_by
+      ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::date, $8, $9, $10::text[], $11, $12, $13, $14, $15::uuid)
+      RETURNING *, to_char(roster_date, 'YYYY-MM-DD') AS roster_date_str;
+    `, [
+      validTenant,
+      validPlant,
+      linkedShiftId,
+      shiftCode,
+      payload.shiftName || "New Shift Roster",
+      shiftTiming,
+      rosterDate,
+      line,
+      supervisor,
+      Array.isArray(payload.operators) ? payload.operators : [],
+      plannedHeadcount,
+      actualHeadcount,
+      shiftStatus,
+      shiftStatus !== "Closed",
+      createdBy
+    ]);
 
-      const row = insertRes.rows[0];
-      return {
-        id: row.id,
-        shiftCode: row.code,
-        shiftName: row.name,
-        shiftTiming: `${row.start_time} - ${row.end_time}`,
-        date: new Date().toISOString().substring(0, 10),
-        line: row.line,
-        supervisor: row.supervisor,
-        operators: row.operators || [],
-        plannedHeadcount: row.planned_headcount,
-        actualHeadcount: row.actual_headcount,
-        shiftStatus: row.shift_status,
-        message: `Shift "${row.name}" created and saved to PostgreSQL database.`
-      };
-    } catch (e: any) {
-      console.error("Could not insert shift to public.shifts:", e.message);
-      throw new Error(`Failed to save shift to database: ${e.message}`);
-    }
+    const row = insertRes.rows[0];
+    return {
+      id: row.id,
+      shiftId: row.shift_id || null,
+      shiftCode: row.shift_code,
+      shiftName: row.shift_name,
+      shiftTiming: row.shift_timing,
+      date: row.roster_date_str || rosterDate,
+      line: row.line || "",
+      supervisor: row.supervisor,
+      operators: Array.isArray(row.operators) ? row.operators : [],
+      plannedHeadcount: row.planned_headcount,
+      actualHeadcount: row.actual_headcount,
+      shiftStatus: row.shift_status,
+      message: `Shift roster "${row.shift_name}" created and saved to PostgreSQL database.`
+    };
   }
 
   async updateSupervisorStaffing(tenantId: string, id: string, payload: any) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
-
-    let startTime: string | null = null;
-    let endTime: string | null = null;
-    if (payload?.shiftTiming && String(payload.shiftTiming).includes("-")) {
-      const timingParts = String(payload.shiftTiming).split("-").map((t: string) => t.trim());
-      if (timingParts[0] && timingParts[1]) {
-        startTime = timingParts[0];
-        endTime = timingParts[1];
-      }
+    if (!isValidUuid(id)) {
+      throw new NotFoundError("Shift roster", id);
     }
 
+    let linkedShiftId: string | null = null;
+    if (payload?.shiftId) {
+      const requestedShiftId = String(payload.shiftId).trim();
+      if (!isValidUuid(requestedShiftId)) {
+        throw new ValidationError("Invalid shift reference.");
+      }
+      const sRes = await pool.query(
+        `SELECT id FROM public.shifts WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+        [requestedShiftId, validTenant]
+      );
+      if (!sRes.rows.length) {
+        throw new NotFoundError("Shift definition", requestedShiftId);
+      }
+      linkedShiftId = sRes.rows[0].id;
+    }
+
+    const rosterDate = payload?.date && /^\d{4}-\d{2}-\d{2}$/.test(String(payload.date))
+      ? String(payload.date)
+      : null;
+
     const upd = await pool.query(`
-      UPDATE public.shifts
-      SET name = COALESCE($1, name),
-          start_time = COALESCE($2, start_time),
-          end_time = COALESCE($3, end_time),
-          line = COALESCE($4, line),
-          supervisor = COALESCE($5, supervisor),
-          planned_headcount = COALESCE($6, planned_headcount),
-          actual_headcount = COALESCE($7, actual_headcount),
-          shift_status = COALESCE($8, shift_status),
-          is_active = COALESCE($9, is_active)
-      WHERE id = $10 AND tenant_id = $11
-      RETURNING id, name, start_time, end_time;
+      UPDATE public.staffing_rosters
+      SET shift_id = COALESCE($1::uuid, shift_id),
+          shift_name = COALESCE($2, shift_name),
+          shift_timing = COALESCE($3, shift_timing),
+          roster_date = COALESCE($4::date, roster_date),
+          line = COALESCE($5, line),
+          supervisor = COALESCE($6, supervisor),
+          planned_headcount = COALESCE($7, planned_headcount),
+          actual_headcount = COALESCE($8, actual_headcount),
+          shift_status = COALESCE($9, shift_status),
+          is_active = COALESCE($10, is_active),
+          updated_at = NOW()
+      WHERE id = $11::uuid AND tenant_id = $12::uuid
+      RETURNING *, to_char(roster_date, 'YYYY-MM-DD') AS roster_date_str;
     `, [
+      linkedShiftId,
       payload.shiftName ?? null,
-      startTime,
-      endTime,
+      payload.shiftTiming ? String(payload.shiftTiming).trim() : null,
+      rosterDate,
       payload.line ?? null,
       payload.supervisor ?? null,
       payload.plannedHeadcount !== undefined && payload.plannedHeadcount !== null ? Number(payload.plannedHeadcount) : null,
@@ -7600,46 +7764,62 @@ export class DashboardsService {
 
     return {
       id: updated.id,
-      shiftName: updated.name,
-      shiftTiming: updated.start_time && updated.end_time ? `${updated.start_time} - ${updated.end_time}` : null,
-      ...payload,
-      message: `Shift details for ${updated.name || id} updated in PostgreSQL database.`
+      shiftId: updated.shift_id || null,
+      shiftCode: updated.shift_code || null,
+      shiftName: updated.shift_name,
+      shiftTiming: updated.shift_timing || null,
+      date: updated.roster_date_str || null,
+      line: updated.line || "",
+      supervisor: updated.supervisor,
+      operators: Array.isArray(updated.operators) ? updated.operators : [],
+      plannedHeadcount: updated.planned_headcount,
+      actualHeadcount: updated.actual_headcount,
+      shiftStatus: updated.shift_status,
+      message: `Shift roster details for ${updated.shift_name || id} updated in PostgreSQL database.`
     };
   }
 
   async assignSupervisorStaffingPersonnel(tenantId: string, id: string, payload: { employeeName: string }) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
+    if (!isValidUuid(id)) {
+      throw new NotFoundError("Shift roster", id);
+    }
 
-    try {
-      if (payload.employeeName) {
-        await pool.query(`
-          UPDATE public.shifts
-          SET operators = array_append(operators, $1)
-          WHERE id = $2 AND tenant_id = $3 AND NOT ($1 = ANY(operators));
-        `, [payload.employeeName, id, validTenant]);
-      }
+    const exists = await pool.query(
+      `SELECT id FROM public.staffing_rosters WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+      [id, validTenant]
+    );
+    if (!exists.rows.length) {
+      throw new NotFoundError("Shift roster", id);
+    }
 
-      // Update employee in staff table to assign to this shift if exists
-      const targetEmp = await db.query.staff.findFirst({
-        where: and(
-          eq(staff.tenantId, validTenant),
-          sql`(${staff.name} ILIKE ${payload.employeeName} OR ${staff.employeeCode} = ${payload.employeeName})`
-        )
-      });
+    if (payload.employeeName) {
+      await pool.query(`
+        UPDATE public.staffing_rosters
+        SET operators = array_append(operators, $1),
+            updated_at = NOW()
+        WHERE id = $2::uuid AND tenant_id = $3::uuid AND NOT ($1 = ANY(operators));
+      `, [payload.employeeName, id, validTenant]);
+    }
 
-      if (targetEmp) {
-        await db.update(staff).set({
-          isAvailable: true,
-        }).where(and(eq(staff.id, targetEmp.id), eq(staff.tenantId, validTenant)));
-      }
-    } catch (e: any) {
-      console.warn("Could not assign personnel in staff table:", e.message);
+    // Update employee in staff table to assign to this shift if exists
+    const targetEmp = await db.query.staff.findFirst({
+      where: and(
+        eq(staff.tenantId, validTenant),
+        sql`(${staff.name} ILIKE ${payload.employeeName} OR ${staff.employeeCode} = ${payload.employeeName})`
+      )
+    });
+
+    if (targetEmp) {
+      await db.update(staff).set({
+        isAvailable: true,
+      }).where(and(eq(staff.id, targetEmp.id), eq(staff.tenantId, validTenant)));
     }
 
     return {
       id,
       ...payload,
-      message: `Assigned ${payload.employeeName} to shift in PostgreSQL database.`
+      message: `Assigned ${payload.employeeName} to shift roster in PostgreSQL database.`
     };
   }
 
@@ -7677,52 +7857,59 @@ export class DashboardsService {
 
   async closeSupervisorStaffingShift(tenantId: string, id: string, payload: { notes?: string }) {
     const { validTenant, validPlant } = await resolveValidTenantAndPlant(tenantId);
-
-    try {
-      await pool.query(`
-        UPDATE public.shifts
-        SET is_active = false, shift_status = 'Closed'
-        WHERE id = $1 AND tenant_id = $2;
-      `, [id, validTenant]);
-
-      const handoffId = `HO-${Date.now().toString().slice(-6)}`;
-      await db.insert(pmShiftHandoffs).values({
-        id: handoffId,
-        tenantId: validTenant,
-        plantId: validPlant,
-        shiftFrom: id,
-        shiftTo: "Next Shift",
-        handedOverBy: "Supervisor",
-        receivedBy: "Incoming Lead",
-        unitsProduced: 0,
-        scrapUnits: 0,
-        notes: payload.notes || "Shift closed out cleanly.",
-        signatureStatus: "Signed"
-      });
-    } catch (e: any) {
-      console.warn("Could not close shift in database:", e.message);
+    if (!isValidUuid(id)) {
+      throw new NotFoundError("Shift roster", id);
     }
+
+    const upd = await pool.query(`
+      UPDATE public.staffing_rosters
+      SET is_active = false, shift_status = 'Closed', updated_at = NOW()
+      WHERE id = $1::uuid AND tenant_id = $2::uuid
+      RETURNING id, shift_name;
+    `, [id, validTenant]);
+    if (!upd.rows.length) {
+      throw new NotFoundError("Shift roster", id);
+    }
+
+    const handoffId = `HO-${Date.now().toString().slice(-6)}`;
+    await db.insert(pmShiftHandoffs).values({
+      id: handoffId,
+      tenantId: validTenant,
+      plantId: validPlant,
+      shiftFrom: upd.rows[0].shift_name || id,
+      shiftTo: "Next Shift",
+      handedOverBy: "Supervisor",
+      receivedBy: "Incoming Lead",
+      unitsProduced: 0,
+      scrapUnits: 0,
+      notes: payload.notes || "Shift closed out cleanly.",
+      signatureStatus: "Signed"
+    });
 
     return {
       id,
       ...payload,
       shiftStatus: "Closed",
-      message: `Shift closed out and signed off in PostgreSQL database.`
+      message: `Shift roster closed out and signed off in PostgreSQL database.`
     };
   }
 
   async deleteSupervisorStaffing(tenantId: string, id: string) {
     const { validTenant } = await resolveValidTenantAndPlant(tenantId);
-    try {
-      await pool.query(`DELETE FROM public.shifts WHERE id = $1 AND tenant_id = $2;`, [id, validTenant]);
-      return {
-        id,
-        message: "Shift deleted from PostgreSQL database successfully."
-      };
-    } catch (e: any) {
-      console.error("Could not delete shift from public.shifts:", e.message);
-      throw e;
+    if (!isValidUuid(id)) {
+      throw new NotFoundError("Shift roster", id);
     }
+    const del = await pool.query(
+      `DELETE FROM public.staffing_rosters WHERE id = $1::uuid AND tenant_id = $2::uuid RETURNING id;`,
+      [id, validTenant]
+    );
+    if (!del.rows.length) {
+      throw new NotFoundError("Shift roster", id);
+    }
+    return {
+      id,
+      message: "Shift roster deleted from PostgreSQL database successfully."
+    };
   }
 
 
@@ -8805,7 +8992,7 @@ export class DashboardsService {
   }
 
   // ─── Operations Supervisor Notifications ───────────────────────────────────
-  async getSupervisorNotificationsList(tenantId: string) {
+  async getSupervisorNotificationsList(tenantId: string, userId?: string, role: string = "SUPERVISOR") {
     try {
       if (!isValidUuid(tenantId)) {
         return [];
@@ -8821,25 +9008,45 @@ export class DashboardsService {
         "Staffing",
         "Escalations"
       ];
+      const aliases = roleAliasesForNotifications(role || "SUPERVISOR");
+      const validUser = userId && isValidUuid(userId) ? userId : null;
 
-      // Role-specific filtering: fetch only notifications for Operations Supervisor
-      let records = await db
-        .select()
-        .from(notifications)
-        .where(
-          and(
-            eq(notifications.tenantId, tenantId),
-            or(
-              eq(notifications.targetRole, "SUPERVISOR"),
-              inArray(notifications.category, supervisorCategories)
-            )
-          )
-        )
-        .orderBy(desc(notifications.createdAt));
+      const fetchSupervisorRows = async () => {
+        if (validUser) {
+          const res = await pool.query(
+            `SELECT n.id, n.title, n.message, n.category, n.severity, n.link_url, n.created_at,
+                    (nr.read_at IS NOT NULL) AS is_read
+               FROM public.notifications n
+               LEFT JOIN public.notification_reads nr
+                 ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+              WHERE n.tenant_id = $1::uuid
+                AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+                AND (UPPER(COALESCE(n.target_role, '')) = ANY($3::text[]) OR n.category = ANY($4::text[]))
+                AND nr.dismissed_at IS NULL
+              ORDER BY n.created_at DESC`,
+            [tenantId, validUser, aliases, supervisorCategories]
+          );
+          return res.rows;
+        }
+        const res = await pool.query(
+          `SELECT n.id, n.title, n.message, n.category, n.severity, n.link_url, n.created_at,
+                  n.is_read
+             FROM public.notifications n
+            WHERE n.tenant_id = $1::uuid
+              AND n.user_id IS NULL
+              AND (UPPER(COALESCE(n.target_role, '')) = ANY($2::text[]) OR n.category = ANY($3::text[]))
+            ORDER BY n.created_at DESC`,
+          [tenantId, aliases, supervisorCategories]
+        );
+        return res.rows;
+      };
 
-      // Sync any new pending shift_approvals or active quality_holds without creating duplicates
-      const existingTitles = new Set((records || []).map(r => r.title));
-      let syncedAny = false;
+      // Check existing titles across ALL notifications in this tenant so dismissed items aren't re-inserted
+      const existingRes = await pool.query(
+        `SELECT title FROM public.notifications WHERE tenant_id = $1::uuid`,
+        [tenantId]
+      );
+      const existingTitles = new Set<string>(existingRes.rows.map((r: any) => String(r.title)));
 
       // 1. Sync pending/clarification shift_approvals
       try {
@@ -8866,7 +9073,6 @@ export class DashboardsService {
               createdAt: app.createdAt || new Date(),
             });
             existingTitles.add(title);
-            syncedAny = true;
           }
         }
       } catch (e: any) {
@@ -8897,33 +9103,17 @@ export class DashboardsService {
               createdAt: h.holdAt || new Date(),
             });
             existingTitles.add(title);
-            syncedAny = true;
           }
         }
       } catch (e: any) {
         console.warn("Sync quality_holds error:", e.message);
       }
 
-      if (syncedAny) {
-        // Re-query after syncing new items
-        records = await db
-          .select()
-          .from(notifications)
-          .where(
-            and(
-              eq(notifications.tenantId, tenantId),
-              or(
-                eq(notifications.targetRole, "SUPERVISOR"),
-                inArray(notifications.category, supervisorCategories)
-              )
-            )
-          )
-          .orderBy(desc(notifications.createdAt));
-      }
+      const records = await fetchSupervisorRows();
 
-      return records.map((n) => {
+      return records.map((n: any) => {
         const now = Date.now();
-        const created = n.createdAt ? new Date(n.createdAt).getTime() : now;
+        const created = n.created_at ? new Date(n.created_at).getTime() : now;
         const diffMinutes = Math.max(1, Math.round((now - created) / 60000));
         let timeStr = `${diffMinutes} min ago`;
         if (diffMinutes >= 1440) {
@@ -8943,14 +9133,14 @@ export class DashboardsService {
         return {
           id: n.id,
           type,
-          read: n.isRead,
+          read: Boolean(n.is_read),
           title: n.title,
           msg: n.message,
           category: n.category,
           severity: n.severity,
           time: timeStr,
-          path: n.linkUrl || "/supervisor",
-          createdAt: n.createdAt,
+          path: n.link_url || "/supervisor",
+          createdAt: n.created_at,
         };
       });
     } catch (err) {
@@ -8959,113 +9149,137 @@ export class DashboardsService {
     }
   }
 
-  async markSupervisorNotificationRead(tenantId: string, id: string | number) {
-    try {
-      const idStr = String(id);
-      if (isValidUuid(idStr) && isValidUuid(tenantId)) {
-        await db
-          .update(notifications)
-          .set({ isRead: true })
-          .where(and(eq(notifications.id, idStr), eq(notifications.tenantId, tenantId)));
-      }
-      return {
-        id,
-        read: true,
-        message: "Notification marked as read."
-      };
-    } catch (err) {
-      console.error("[DashboardsService] Error marking notification read:", err);
-      throw err;
+  async markSupervisorNotificationRead(tenantId: string, id: string | number, userId?: string, role: string = "SUPERVISOR") {
+    const validTenant = requireTenantId(tenantId);
+    const validUser = requireValidUserId(userId);
+    const idStr = String(id);
+    if (!isValidUuid(idStr)) {
+      throw new NotFoundError("Notification", idStr);
     }
+    const supervisorCategories = [
+      "Approvals",
+      "Shift Approvals",
+      "Quality Hold",
+      "Production",
+      "Operations",
+      "Supervisor Alert",
+      "Staffing",
+      "Escalations"
+    ];
+    const aliases = roleAliasesForNotifications(role || "SUPERVISOR");
+    const target = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (UPPER(COALESCE(target_role, '')) = ANY($4::text[]) OR category = ANY($5::text[]))
+        LIMIT 1`,
+      [idStr, validTenant, validUser, aliases, supervisorCategories]
+    );
+    if (!target.rows.length) {
+      throw new NotFoundError("Notification", idStr);
+    }
+    await markNotificationReadForUser(validTenant, validUser, idStr);
+    return {
+      id,
+      read: true,
+      message: "Notification marked as read."
+    };
   }
 
-  async deleteSupervisorNotification(tenantId: string, id: string | number) {
-    try {
-      const idStr = String(id);
-      if (isValidUuid(idStr) && isValidUuid(tenantId)) {
-        await db
-          .delete(notifications)
-          .where(and(eq(notifications.id, idStr), eq(notifications.tenantId, tenantId)));
-      }
-      return {
-        id,
-        message: "Notification deleted."
-      };
-    } catch (err) {
-      console.error("[DashboardsService] Error deleting notification:", err);
-      throw err;
+  async deleteSupervisorNotification(tenantId: string, id: string | number, userId?: string, role: string = "SUPERVISOR") {
+    const validTenant = requireTenantId(tenantId);
+    const validUser = requireValidUserId(userId);
+    const idStr = String(id);
+    if (!isValidUuid(idStr)) {
+      throw new NotFoundError("Notification", idStr);
     }
+    const supervisorCategories = [
+      "Approvals",
+      "Shift Approvals",
+      "Quality Hold",
+      "Production",
+      "Operations",
+      "Supervisor Alert",
+      "Staffing",
+      "Escalations"
+    ];
+    const aliases = roleAliasesForNotifications(role || "SUPERVISOR");
+    const target = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE id = $1::uuid AND tenant_id = $2::uuid
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (UPPER(COALESCE(target_role, '')) = ANY($4::text[]) OR category = ANY($5::text[]))
+        LIMIT 1`,
+      [idStr, validTenant, validUser, aliases, supervisorCategories]
+    );
+    if (!target.rows.length) {
+      throw new NotFoundError("Notification", idStr);
+    }
+    await dismissNotificationForUser(validTenant, validUser, idStr);
+    return {
+      id,
+      message: "Notification deleted."
+    };
   }
 
-  async markAllSupervisorNotificationsRead(tenantId: string) {
-    try {
-      if (isValidUuid(tenantId)) {
-        const supervisorCategories = [
-          "Approvals",
-          "Shift Approvals",
-          "Quality Hold",
-          "Production",
-          "Operations",
-          "Supervisor Alert",
-          "Staffing",
-          "Escalations"
-        ];
-        await db
-          .update(notifications)
-          .set({ isRead: true })
-          .where(
-            and(
-              eq(notifications.tenantId, tenantId),
-              or(
-                eq(notifications.targetRole, "SUPERVISOR"),
-                inArray(notifications.category, supervisorCategories)
-              )
-            )
-          );
-      }
-      return {
-        success: true,
-        message: "All supervisor notifications marked as read."
-      };
-    } catch (err) {
-      console.error("[DashboardsService] Error marking all notifications read:", err);
-      throw err;
-    }
+  async markAllSupervisorNotificationsRead(tenantId: string, userId?: string, role: string = "SUPERVISOR") {
+    const validTenant = requireTenantId(tenantId);
+    const validUser = requireValidUserId(userId);
+    const supervisorCategories = [
+      "Approvals",
+      "Shift Approvals",
+      "Quality Hold",
+      "Production",
+      "Operations",
+      "Supervisor Alert",
+      "Staffing",
+      "Escalations"
+    ];
+    const aliases = roleAliasesForNotifications(role || "SUPERVISOR");
+    const res = await pool.query(
+      `SELECT n.id
+         FROM public.notifications n
+         LEFT JOIN public.notification_reads nr
+           ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+        WHERE n.tenant_id = $1::uuid
+          AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+          AND (UPPER(COALESCE(n.target_role, '')) = ANY($3::text[]) OR n.category = ANY($4::text[]))
+          AND nr.dismissed_at IS NULL`,
+      [validTenant, validUser, aliases, supervisorCategories]
+    );
+    await markNotificationsReadForUser(validTenant, validUser, res.rows.map((r: any) => String(r.id)));
+    return {
+      success: true,
+      message: "All supervisor notifications marked as read."
+    };
   }
 
-  async clearAllSupervisorNotifications(tenantId: string) {
-    try {
-      if (isValidUuid(tenantId)) {
-        const supervisorCategories = [
-          "Approvals",
-          "Shift Approvals",
-          "Quality Hold",
-          "Production",
-          "Operations",
-          "Supervisor Alert",
-          "Staffing",
-          "Escalations"
-        ];
-        await db
-          .delete(notifications)
-          .where(
-            and(
-              eq(notifications.tenantId, tenantId),
-              or(
-                eq(notifications.targetRole, "SUPERVISOR"),
-                inArray(notifications.category, supervisorCategories)
-              )
-            )
-          );
-      }
-      return {
-        success: true,
-        message: "All supervisor notifications cleared."
-      };
-    } catch (err) {
-      console.error("[DashboardsService] Error clearing all notifications:", err);
-      throw err;
-    }
+  async clearAllSupervisorNotifications(tenantId: string, userId?: string, role: string = "SUPERVISOR") {
+    const validTenant = requireTenantId(tenantId);
+    const validUser = requireValidUserId(userId);
+    const supervisorCategories = [
+      "Approvals",
+      "Shift Approvals",
+      "Quality Hold",
+      "Production",
+      "Operations",
+      "Supervisor Alert",
+      "Staffing",
+      "Escalations"
+    ];
+    const aliases = roleAliasesForNotifications(role || "SUPERVISOR");
+    const res = await pool.query(
+      `SELECT id FROM public.notifications
+        WHERE tenant_id = $1::uuid
+          AND (user_id IS NULL OR user_id = $2::uuid)
+          AND (UPPER(COALESCE(target_role, '')) = ANY($3::text[]) OR category = ANY($4::text[]))`,
+      [validTenant, validUser, aliases, supervisorCategories]
+    );
+    await dismissNotificationsForUser(validTenant, validUser, res.rows.map((r: any) => String(r.id)));
+    return {
+      success: true,
+      message: "All supervisor notifications cleared."
+    };
   }
 
   async createSupervisorNotification(tenantId: string, payload: {

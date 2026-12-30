@@ -213,9 +213,13 @@ export function QualitySpecsPage() {
 
   const handleDelete = async (id) => {
     if (window.confirm("Are you sure you want to delete this specification?")) {
-      await deleteQualitySpec(id);
-      addToast("Specification removed successfully!", "info");
-      await fetchLiveSpecs();
+      try {
+        await deleteQualitySpec(id);
+        addToast("Specification removed successfully!", "info");
+        await fetchLiveSpecs();
+      } catch (err) {
+        addToast(err?.data?.error?.message || err?.message || "Failed to remove specification.", "error");
+      }
     }
   };
 

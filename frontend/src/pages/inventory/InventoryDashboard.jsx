@@ -43,31 +43,39 @@ export function InventoryDashboard() {
   const rawLots = lots.filter((l) => getSkuCategoryCode(l) === "RAW_MATERIAL").length;
   const fgLots = lots.filter((l) => getSkuCategoryCode(l) === "FINISHED_GOODS").length;
 
-  const handleTransfer = (e) => {
+  const handleTransfer = async (e) => {
     e.preventDefault();
     if (!transferModalLot) return;
-    transferLotLocation(transferModalLot.lotNumber, newTargetLocation);
-    addToast(`Lot ${transferModalLot.lotNumber} transferred to ${newTargetLocation}`);
-    setTransferModalLot(null);
+    try {
+      await transferLotLocation(transferModalLot.lotNumber, newTargetLocation);
+      addToast(`Lot ${transferModalLot.lotNumber} transferred to ${newTargetLocation}`, "success");
+      setTransferModalLot(null);
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || `Failed to transfer lot ${transferModalLot.lotNumber}.`, "error");
+    }
   };
 
-  const handleReceive = (e) => {
+  const handleReceive = async (e) => {
     e.preventDefault();
     if (!recMaterialName.trim()) return;
-    const newL = addLot({
-      materialCode: recMaterialCode,
-      materialName: recMaterialName,
-      category: "Raw Material",
-      quantity: recQty,
-      unit: recUnit,
-      location: "Receiving Quarantine Bay 1",
-      supplier: recSupplier,
-      supplierLot: `SUP-LOT-${Math.floor(1000 + Math.random() * 9000)}`,
-      costPerUnitUSD: 5.50
-    });
-    addToast(`GRN Created: Lot ${newL.lotNumber} received into quarantine!`);
-    setIsReceiveModalOpen(false);
-    setRecMaterialName("");
+    try {
+      const newL = await addLot({
+        materialCode: recMaterialCode,
+        materialName: recMaterialName,
+        category: "Raw Material",
+        quantity: recQty,
+        unit: recUnit,
+        location: "Receiving Quarantine Bay 1",
+        supplier: recSupplier,
+        supplierLot: `SUP-LOT-${Math.floor(1000 + Math.random() * 9000)}`,
+        costPerUnitUSD: 5.50
+      });
+      addToast(`GRN Created: Lot ${newL.lotNumber} received into quarantine!`);
+      setIsReceiveModalOpen(false);
+      setRecMaterialName("");
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || "Failed to receive goods receipt (GRN).", "error");
+    }
   };
 
   const columns = [

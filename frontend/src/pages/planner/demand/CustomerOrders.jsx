@@ -6,6 +6,7 @@ import { useRole } from "../../../context/RoleContext";
 import planningService from "../../../services/planningService";
 import masterDataService from "../../../services/masterDataService";
 import { STANDARD_PLANNING_UOMS, convertQuantity, normalizeUom } from "../../../utils/unitConverter";
+import { getSkuCategoryCode } from "../../../utils/skuCategory";
 import { Card } from "../../../components/common/Card";
 import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
@@ -84,8 +85,8 @@ export function CustomerOrders() {
     if (!skus || !Array.isArray(skus)) return [];
     return skus.filter((s) => {
       const active = s.isActive !== false && s.is_active !== false;
-      const cat = String(s.category || "").toUpperCase();
-      return active && (cat === "FINISHED_GOODS" || cat === "SEMI_FINISHED");
+      const code = getSkuCategoryCode(s);
+      return active && (code === "FINISHED_GOODS" || code === "SEMI_FINISHED");
     });
   }, [skus]);
 
@@ -342,9 +343,8 @@ export function CustomerOrders() {
       addToast(`Customer Demand Order ${order.orderNumber || order.id} deleted from database!`, "success");
       await fetchOrders();
     } catch (err) {
-      console.warn("Delete order error:", err);
-      setOrders((prev) => (prev || []).filter((o) => o.id !== order.id && o.orderNumber !== order.orderNumber));
-      addToast(`Customer Demand Order deleted!`, "info");
+      console.error("Delete order error:", err);
+      addToast(err?.data?.error?.message || err?.message || "Failed to delete demand order in backend.", "error");
     }
   };
 

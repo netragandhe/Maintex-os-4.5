@@ -6,6 +6,7 @@ import { Button } from "../../../components/common/Button";
 import { Badge } from "../../../components/common/Badge";
 import { StatCard } from "../../../components/common/StatCard";
 import planningService from "../../../services/planningService";
+import { getSkuCategoryCode } from "../../../utils/skuCategory";
 import {
   Tag,
   Plus,
@@ -28,8 +29,12 @@ export function PromotionsUplift() {
   const { addToast } = useApp();
 
   const availableSkus = useMemo(() => {
-    const fg = skus.filter((s) => s.category === "Finished Goods" || s.category === "FINISHED_GOODS");
-    return fg.length > 0 ? fg : skus;
+    if (!Array.isArray(skus)) return [];
+    return skus.filter((s) => {
+      const active = s.isActive !== false && s.is_active !== false;
+      const code = getSkuCategoryCode(s);
+      return active && (code === "FINISHED_GOODS" || code === "SEMI_FINISHED");
+    });
   }, [skus]);
 
   const defaultSku = availableSkus[0] || null;

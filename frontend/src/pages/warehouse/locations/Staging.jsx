@@ -33,7 +33,7 @@ import { getSkuCategoryCode, getSkuCategoryLabel, formatSkuUom } from "../../../
 export function Staging() {
   const { addToast } = useApp();
   const navigate = useNavigate();
-  const { lots, transferLotLocation } = useInventory();
+  const { lots, syncWithBackend } = useInventory();
 
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState("");
@@ -153,7 +153,7 @@ export function Staging() {
         destinationBin: targetBin,
         operator: "Warehouse Operator"
       });
-      transferLotLocation(quickPutAwayLot.lotNumber, targetBin);
+      await syncWithBackend?.();
       refreshStaging();
       addToast(res?.message || `Put-Away Complete! Lot ${quickPutAwayLot.lotNumber} transferred to ${targetBin}.`, "success");
       setQuickPutAwayLot(null);

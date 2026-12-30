@@ -284,6 +284,7 @@ export function MasterDataProvider({ children }) {
       return;
     }
     async function fetchLiveMasterData() {
+      if (!apiClient.getToken()) return;
       const requestEpoch = epoch;
       try {
         const [
@@ -1101,19 +1102,15 @@ export function MasterDataProvider({ children }) {
       currentRunningSku: lineData.currentRunningSku || null,
       healthScore: 95,
     };
-    try {
-      const res = await masterDataService.createLine({ ...newRecord, ...lineData });
-      const created = res?.data || res || newRecord;
-      const merged = { ...newRecord, ...created };
-      setLines((prev) => [merged, ...prev.filter((l) => l.id !== merged.id && l.lineCode !== merged.lineCode)]);
-      logAudit({ entityId: merged.lineCode || merged.code, entityType: "Work Centers / Lines", action: "Created", newValue: merged.name });
-      return merged;
-    } catch (err) {
-      console.warn("API createLine fallback:", err.message);
-      setLines((prev) => [newRecord, ...prev.filter((l) => l.id !== newRecord.id && l.lineCode !== newRecord.lineCode)]);
-      logAudit({ entityId: newRecord.lineCode, entityType: "Work Centers / Lines", action: "Created", newValue: newRecord.name });
-      return newRecord;
+    const res = await masterDataService.createLine({ ...newRecord, ...lineData });
+    const created = res?.data || res;
+    if (!created?.id && !created?.lineCode) {
+      throw new Error("The server did not confirm the production line.");
     }
+    const merged = { ...newRecord, ...created };
+    setLines((prev) => [merged, ...prev.filter((l) => l.id !== merged.id && l.lineCode !== merged.lineCode)]);
+    logAudit({ entityId: merged.lineCode || merged.code, entityType: "Work Centers / Lines", action: "Created", newValue: merged.name });
+    return merged;
   };
 
   const updateLine = async (lineId, updated) => {
@@ -1132,14 +1129,10 @@ export function MasterDataProvider({ children }) {
   const toggleLineStatus = async (lineId) => {
     const current = lines.find((l) => l.lineId === lineId || l.id === lineId || l.lineCode === lineId || l.code === lineId);
     const next = current?.status === "Active" ? "Inactive" : "Active";
-    try {
-      await masterDataService.updateLine(lineId, { status: next });
-      setLines((prev) =>
-        prev.map((l) => (l.lineId === lineId || l.id === lineId || l.lineCode === lineId || l.code === lineId ? { ...l, status: next } : l))
-      );
-    } catch (err) {
-      console.warn("API toggleLineStatus:", err.message);
-    }
+    await masterDataService.updateLine(lineId, { status: next });
+    setLines((prev) =>
+      prev.map((l) => (l.lineId === lineId || l.id === lineId || l.lineCode === lineId || l.code === lineId ? { ...l, status: next } : l))
+    );
   };
 
   const deleteLine = async (lineId) => {
@@ -1567,40 +1560,36 @@ export function MasterDataProvider({ children }) {
   // ============================================================================
   const addQualitySpec = async (specData) => {
     const selectedSku = skus.find((s) => s.skuId === specData.skuId || s.id === specData.skuId);
-    let createdRecord = null;
-    try {
-      const res = await masterDataService.createQualitySpec({
-        ...specData,
-        skuId: specData.skuId || selectedSku?.id || selectedSku?.skuId || "",
-      });
-      createdRecord = res?.data !== undefined ? res.data : res;
-    } catch (err) {
-      console.warn("API createQualitySpec fallback:", err.message);
+    const res = await masterDataService.createQualitySpec({
+      ...specData,
+      skuId: specData.skuId || selectedSku?.id || selectedSku?.skuId || "",
+    });
+    const createdRecord = res?.data !== undefined ? res.data : res;
+    if (!createdRecord?.id && !createdRecord?.specId) {
+      throw new Error("The server did not confirm the quality specification.");
     }
 
     const newRecord = {
-      id: createdRecord?.id || `QSP-${Date.now().toString().slice(-4)}`,
-      specId: createdRecord?.specId || createdRecord?.id || `QSP-${Date.now().toString().slice(-4)}`,
       skuId: specData.skuId || selectedSku?.id || selectedSku?.skuId || "",
-      skuCode: specData.skuCode || selectedSku?.skuCode || selectedSku?.code || "SKU",
+      skuCode: specData.skuCode || selectedSku?.skuCode || selectedSku?.code || "",
       skuName: specData.skuName || selectedSku?.name || "",
       specificationTitle: specData.specificationTitle || specData.parameter || "Quality Parameter",
       parameter: specData.parameter || specData.specificationTitle || "",
-      target: String(specData.target || "0"),
-      min: String(specData.min || "0"),
-      max: String(specData.max || "0"),
+      target: specData.target != null ? String(specData.target) : "",
+      min: specData.min != null ? String(specData.min) : "",
+      max: specData.max != null ? String(specData.max) : "",
       uom: specData.uom || "",
-      revision: "R1",
-      status: "Active",
-      approvalStatus: "Approved",
+      revision: createdRecord.revision || "R1",
+      status: createdRecord.status || "Active",
+      approvalStatus: createdRecord.approvalStatus || "Approved",
       criticality: specData.criticality || (specData.isCCP ? "Critical CCP (HACCP-1)" : "Quality Spec"),
       isCCP: Boolean(specData.isCCP || (specData.criticality || "").toLowerCase().includes("ccp")),
       criticalLimit: specData.criticalLimit || "",
       testMethod: specData.testMethod || "",
       effectiveFrom: specData.effectiveFrom || new Date().toISOString().substring(0, 10),
-      effectiveTo: "2030-12-31",
+      effectiveTo: createdRecord.effectiveTo || "2030-12-31",
       revisionHistory: [],
-      ...(createdRecord || {})
+      ...createdRecord,
     };
     setQualitySpecs((prev) => [newRecord, ...prev.filter((q) => q.id !== newRecord.id && q.specId !== newRecord.specId)]);
     logAudit({ entityId: newRecord.specId || newRecord.id, entityType: "Quality Specs", action: "Created", newValue: `${newRecord.parameter} for ${newRecord.skuCode || newRecord.skuId}` });

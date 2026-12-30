@@ -881,7 +881,7 @@ export function BatchesPage() {
     addToast(`Material Lot ${lotNo} barcode scanned & verified!`, "success");
   };
 
-  const handleAdvanceStep = () => {
+  const handleAdvanceStep = async () => {
     if (executionStep === 1) {
       const lots = getBatchLots(selectedBatchForExecution);
       if (lots.length > 0) {
@@ -907,11 +907,15 @@ export function BatchesPage() {
       setExecutionStep(5);
       addToast("Step 4 Complete: CCP Pasteurization passed. Initiating high-speed packaging.", "success");
     } else if (executionStep === 5) {
-      setExecutionStep(6);
       if (advanceBatchStep && selectedBatchForExecution) {
-        advanceBatchStep(selectedBatchForExecution.id, "Completed — Awaiting QA Disposition", 100);
+        try {
+          await advanceBatchStep(selectedBatchForExecution.id, "Completed — Awaiting QA Disposition", 100);
+          setExecutionStep(6);
+          addToast(`Batch ${selectedBatchForExecution?.id} Execution COMPLETE! Submitting to QA Release Queue.`, "success");
+        } catch (err) {
+          addToast(err?.data?.error?.message || err?.message || "Failed to complete batch step.", "error");
+        }
       }
-      addToast(`Batch ${selectedBatchForExecution?.id} Execution COMPLETE! Submitting to QA Release Queue.`, "success");
     }
   };
 

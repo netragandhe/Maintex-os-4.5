@@ -484,17 +484,17 @@ export class QualityController {
   }
 
   async getNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const data = await qualityService.listNotifications(request.user.tenantId);
+    const data = await qualityService.listNotifications(request.user.tenantId, request.user.userId);
     return reply.send(formatSuccess(data));
   }
 
   async markNotificationRead(request: FastifyRequest, reply: FastifyReply) {
-    const data = await qualityService.markNotificationRead(request.user.tenantId, request.body);
+    const data = await qualityService.markNotificationRead(request.user.tenantId, request.body, request.user.userId);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async clearNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const data = await qualityService.clearNotifications(request.user.tenantId, request.body);
+    const data = await qualityService.clearNotifications(request.user.tenantId, request.body, request.user.userId);
     return reply.send(formatSuccess(data, data.message));
   }
 

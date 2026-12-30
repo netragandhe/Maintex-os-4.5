@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import maintenanceService from "../services/maintenanceService";
 import masterDataService from "../services/masterDataService";
 import iotService from "../services/iotService";
+import apiClient from "../services/apiClient";
 import { INITIAL_ASSETS, ASSET_HIERARCHY_TREE } from "../data/mockAssets";
 import { INITIAL_WORK_ORDERS } from "../data/mockWorkOrders";
 import { INITIAL_PM_SCHEDULES, INITIAL_PM_PLANS } from "../data/mockPMSchedules";
@@ -331,6 +332,7 @@ export function CMMSProvider({ children }) {
   // Synchronize CMMS Work Orders & PM Schedules with Fastify backend
   useEffect(() => {
     async function syncCMMSBackend() {
+      if (!apiClient.getToken()) return;
       try {
         const [remoteWOs, remotePMs, remoteSpares, remoteAssets, remoteBreakdowns, remoteReliability, remoteCalibrations, remoteSolutions, remoteNotifs, remoteProf, remoteTemplates, remoteFailureCodes] = await Promise.allSettled([
           maintenanceService.getWorkOrders(),
@@ -969,35 +971,19 @@ export function CMMSProvider({ children }) {
   };
 
   const updatePMSchedule = async (schedId, updateData) => {
-    try {
-      const res = await maintenanceService.updatePMSchedule(schedId, updateData);
-      await refreshPMSchedules();
-      return res?.data || res;
-    } catch (err) {
-      console.warn("Backend updatePMSchedule failed, using local fallback:", err.message);
-      setPmSchedules((prev) =>
-        prev.map((s) => (s.id === schedId || s.dbId === schedId || s.scheduleCode === schedId ? { ...s, ...updateData } : s))
-      );
-    }
+    const res = await maintenanceService.updatePMSchedule(schedId, updateData);
+    await refreshPMSchedules();
+    return res?.data || res;
   };
 
   const deletePMSchedule = async (schedId) => {
-    try {
-      await maintenanceService.deletePMSchedule(schedId);
-      await refreshPMSchedules();
-      return true;
-    } catch (err) {
-      console.warn("Backend deletePMSchedule failed, using local fallback:", err.message);
-      setPmSchedules((prev) => prev.filter((s) => s.id !== schedId && s.dbId !== schedId && s.scheduleCode !== schedId));
-    }
+    await maintenanceService.deletePMSchedule(schedId);
+    await refreshPMSchedules();
+    return true;
   };
 
   const updatePMScheduleStatus = async (schedId, newStatus, activeWoId = null) => {
-    try {
-      await maintenanceService.updatePMSchedule(schedId, { status: newStatus });
-    } catch (err) {
-      console.warn("Backend updatePMScheduleStatus sync failed:", err.message);
-    }
+    const res = await maintenanceService.updatePMSchedule(schedId, { status: newStatus });
     setPmSchedules((prev) =>
       prev.map((s) => {
         if (s.id === schedId || s.dbId === schedId || s.scheduleCode === schedId) {
@@ -1008,6 +994,7 @@ export function CMMSProvider({ children }) {
         return s;
       })
     );
+    return res?.data || res;
   };
 
   const addCalibrationRecord = async (recordData) => {

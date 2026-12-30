@@ -62,6 +62,10 @@ export const qualityService = {
     return apiClient.get(`/quality/release/review/${batchId}`);
   },
 
+  async getReleaseApprovals(batchId) {
+    return apiClient.get(`/quality/release/approvals/${batchId}`);
+  },
+
   async authorizeRelease(releaseData) {
     return apiClient.post("/quality/release/authorize", releaseData);
   },

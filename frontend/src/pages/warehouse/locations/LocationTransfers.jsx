@@ -9,7 +9,7 @@ import warehouseService from "../../../services/warehouseService";
 
 export function LocationTransfers() {
   const { addToast } = useApp();
-  const { transferLotLocation } = useInventory();
+  const { syncWithBackend } = useInventory();
 
   const [lot, setLot] = useState("");
   const [fromLoc, setFromLoc] = useState("");
@@ -91,7 +91,7 @@ export function LocationTransfers() {
       });
       const data = res?.data || res;
       addToast(data?.message || `Material lot ${lot} successfully transferred to ${toLoc}.`, "success");
-      transferLotLocation(lot, toLoc);
+      await syncWithBackend?.();
       setLot("");
       setFromLoc("");
       setToLoc("");

@@ -143,7 +143,7 @@ describe("Client Fixes Batch 2 (Backend)", () => {
          ($1::uuid, $4::uuid, $5::uuid, 'B2-SHIFT-A', 'Shift A (Day)', '06:00', '14:00', true),
          ($2::uuid, $4::uuid, $5::uuid, 'B2-SHIFT-B', 'Shift B (Afternoon)', '14:00', '22:00', true),
          ($3::uuid, $4::uuid, $5::uuid, 'B2-SHIFT-C', 'Shift C (Night)', '22:00', '06:00', true)
-       ON CONFLICT (id) DO UPDATE SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time`,
+       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time`,
       [SHIFT_A, SHIFT_B, SHIFT_C, TENANT_A, PLANT_A]
     );
 
@@ -302,8 +302,22 @@ describe("Client Fixes Batch 2 (Backend)", () => {
     );
     expect(okHandoff.handoffId || okHandoff.id).toBeTruthy();
 
-    const updated = await dashboardsService.updateSupervisorStaffing(TENANT_A, SHIFT_A, { shiftName: "Shift A Updated" });
+    const roster = await dashboardsService.addSupervisorStaffing(TENANT_A, {
+      plantId: PLANT_A,
+      shiftId: SHIFT_A,
+      shiftName: "Shift A (Day)",
+      line: "Line 1",
+      supervisor: "Supervisor",
+      plannedHeadcount: 4,
+      actualHeadcount: 4,
+    });
+    const updated = await dashboardsService.updateSupervisorStaffing(TENANT_A, roster.id, { shiftName: "Shift A Updated" });
     expect(updated.shiftTiming).toBe("06:00 - 14:00");
+    await dashboardsService.deleteSupervisorStaffing(TENANT_A, roster.id);
+
+    // Shift definition in public.shifts stays untouched
+    const defRes = await pool.query(`SELECT name, start_time, end_time FROM public.shifts WHERE id = $1::uuid`, [SHIFT_A]);
+    expect(defRes.rows[0]).toMatchObject({ name: "Shift A (Day)", start_time: "06:00", end_time: "14:00" });
   });
 
   it("F19/F20: failure codes filter by category, reject mismatch, enforce maintenance role, and only Critical stops asset", async () => {

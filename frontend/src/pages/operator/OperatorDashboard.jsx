@@ -125,7 +125,6 @@ export function OperatorDashboard() {
         status: newStatus,
         reason: reasonText,
       });
-      updateOrderStatus(activeOrder.id, newStatus);
       addToast(
         res?.message ||
           `Job ${activeOrder.orderNumber} is now ${newStatus}${reasonText ? ` (${reasonText})` : ""}.`,
@@ -167,7 +166,6 @@ export function OperatorDashboard() {
         assetId: startAssetId || undefined,
         operatorPin: startPin.trim(),
       });
-      updateOrderStatus(activeOrder.id, "Running");
       addToast(res?.message || `Job ${activeOrder.orderNumber} started.`, "success");
       setIsStartModalOpen(false);
       await fetchDashboardData();

@@ -384,7 +384,7 @@ export function LandingPage() {
           <div>
             <div className="saas-pill-badge">
               <Sparkles size={13} color="#B27E33" />
-              <span>ALL-IN-ONE SMART MANUFACTURING CLOUD</span>
+              <span>{CLIENT_BRANDING.companyName.toUpperCase()} • {CLIENT_BRANDING.tagline.toUpperCase()}</span>
             </div>
 
             <h1 className="saas-hero-title">

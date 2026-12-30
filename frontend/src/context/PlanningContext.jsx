@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from "react";
 import planningService from "../services/planningService";
+import apiClient from "../services/apiClient";
 import { useMasterData } from "./MasterDataContext";
 import { useProduction } from "./ProductionContext";
 import { useApp } from "./AppContext";
@@ -54,6 +55,7 @@ export function PlanningProvider({ children }) {
 
   // Synchronize Planning & Demand with Fastify backend on mount
   const refreshDemandOrders = useCallback(async () => {
+    if (!apiClient.getToken()) return;
     try {
       const res = await planningService.getDemandOrders();
       const items = res?.data || res;
@@ -67,6 +69,7 @@ export function PlanningProvider({ children }) {
 
   useEffect(() => {
     async function syncPlanningBackend() {
+      if (!apiClient.getToken()) return;
       try {
         const [remoteDemand, remoteForecasts, remoteSchedules] = await Promise.allSettled([
           planningService.getDemandOrders(),
@@ -164,6 +167,7 @@ export function PlanningProvider({ children }) {
       localStorage.removeItem("flowstate_planning_reservations");
     };
     window.addEventListener("maintenx:tenant_changed", handleTenantChanged);
+    return () => window.removeEventListener("maintenx:tenant_changed", handleTenantChanged);
   }, []);
 
   // ==========================================
@@ -239,11 +243,25 @@ export function PlanningProvider({ children }) {
     const targetOrder = demandOrders.find((o) => o.id === id || o.orderNumber === id);
     const identifier = targetOrder?.id || targetOrder?.orderNumber || id;
 
+    const updatedDb = await planningService.updateDemandOrder(identifier, {
+      customerName: updatedFields.customerName || updatedFields.customer,
+      customer: updatedFields.customer || updatedFields.customerName,
+      skuId: updatedFields.skuId,
+      productCode: updatedFields.productCode,
+      quantity: updatedFields.quantity,
+      priority: updatedFields.priority,
+      status: updatedFields.status,
+      requestedDate: updatedFields.requestedShipDate,
+      requestedShipDate: updatedFields.requestedShipDate,
+      deliveryAddress: updatedFields.notes,
+      notes: updatedFields.notes,
+    });
+
     setDemandOrders((prev) =>
       prev.map((o) => {
-        if (o.id === id || o.orderNumber === id) {
-          const updated = { ...o, ...updatedFields };
-          if (updatedFields.skuId) {
+        if (o.id === id || o.orderNumber === id || (updatedDb?.id && o.id === updatedDb.id)) {
+          const updated = { ...o, ...updatedFields, ...(updatedDb && typeof updatedDb === "object" ? updatedDb : {}) };
+          if (updatedFields.skuId && !updatedDb?.productCode) {
             const s = skus.find((item) => item.skuId === updatedFields.skuId || item.id === updatedFields.skuId || item.skuCode === updatedFields.skuId);
             if (s) {
               updated.productCode = s.skuCode;
@@ -256,51 +274,17 @@ export function PlanningProvider({ children }) {
         return o;
       })
     );
-
-    try {
-      const updatedDb = await planningService.updateDemandOrder(identifier, {
-        customerName: updatedFields.customerName || updatedFields.customer,
-        customer: updatedFields.customer || updatedFields.customerName,
-        skuId: updatedFields.skuId,
-        productCode: updatedFields.productCode,
-        quantity: updatedFields.quantity,
-        priority: updatedFields.priority,
-        status: updatedFields.status,
-        requestedDate: updatedFields.requestedShipDate,
-        requestedShipDate: updatedFields.requestedShipDate,
-        deliveryAddress: updatedFields.notes,
-        notes: updatedFields.notes,
-      });
-
-      if (updatedDb && updatedDb.id) {
-        setDemandOrders((prev) =>
-          prev.map((o) =>
-            o.id === id || o.orderNumber === id || o.id === updatedDb.id
-              ? { ...o, ...updatedDb }
-              : o
-          )
-        );
-      }
-      return updatedDb;
-    } catch (err) {
-      console.warn("Backend updateDemandOrder error:", err.message);
-      throw err;
-    }
+    return updatedDb;
   };
 
   const cancelDemandOrder = async (id, reason = "Cancelled by Planner") => {
-    setDemandOrders((prev) =>
-      prev.map((o) => ((o.id === id || o.orderNumber === id) ? { ...o, status: "Cancelled", notes: `${o.notes || ""} [Cancelled: ${reason}]` } : o))
-    );
-
     const targetOrder = demandOrders.find((o) => o.id === id || o.orderNumber === id);
     const identifier = targetOrder?.id || targetOrder?.orderNumber || id;
 
-    try {
-      await planningService.updateDemandOrder(identifier, { status: "Cancelled" });
-    } catch (err) {
-      console.warn("Backend cancelDemandOrder fallback:", err.message);
-    }
+    await planningService.updateDemandOrder(identifier, { status: "Cancelled" });
+    setDemandOrders((prev) =>
+      prev.map((o) => ((o.id === id || o.orderNumber === id) ? { ...o, status: "Cancelled", notes: `${o.notes || ""} [Cancelled: ${reason}]` } : o))
+    );
 
     if (logAudit) {
       logAudit({
@@ -318,22 +302,17 @@ export function PlanningProvider({ children }) {
     const targetOrder = demandOrders.find((o) => o.id === id || o.orderNumber === id);
     const identifier = targetOrder?.id || targetOrder?.orderNumber || id;
 
+    await planningService.deleteDemandOrder(identifier);
     setDemandOrders((prev) => prev.filter((o) => o.id !== id && o.orderNumber !== id));
 
-    try {
-      await planningService.deleteDemandOrder(identifier);
-
-      if (logAudit) {
-        logAudit({
-          entityId: id,
-          entityType: "Demand Order",
-          action: "Deleted",
-          newValue: "Deleted",
-          notes: "Customer Demand Order permanently deleted from DB"
-        });
-      }
-    } catch (err) {
-      console.warn("Backend deleteDemandOrder fallback:", err.message);
+    if (logAudit) {
+      logAudit({
+        entityId: id,
+        entityType: "Demand Order",
+        action: "Deleted",
+        newValue: "Deleted",
+        notes: "Customer Demand Order permanently deleted from DB"
+      });
     }
   };
 
@@ -441,20 +420,16 @@ export function PlanningProvider({ children }) {
   };
 
   const deleteForecast = async (id) => {
+    await planningService.deleteForecast(id);
     setForecasts((prev) => prev.filter((f) => f.id !== id));
-    try {
-      await planningService.deleteForecast(id);
-      if (logAudit) {
-        logAudit({
-          entityId: id,
-          entityType: "Forecast",
-          action: "Deleted",
-          newValue: "Deleted",
-          notes: "Forecast record deleted from database"
-        });
-      }
-    } catch (err) {
-      console.warn("Backend deleteForecast fallback:", err.message);
+    if (logAudit) {
+      logAudit({
+        entityId: id,
+        entityType: "Forecast",
+        action: "Deleted",
+        newValue: "Deleted",
+        notes: "Forecast record deleted from database"
+      });
     }
   };
 

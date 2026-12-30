@@ -1,6 +1,7 @@
-import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, numeric, integer } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, boolean, jsonb, numeric, integer, date, primaryKey } from "drizzle-orm/pg-core";
 import { tenants, plants } from "./tenants";
 import { users } from "./users";
+import { shifts } from "./masterData";
 
 export const notifications = pgTable("notifications", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -15,6 +16,37 @@ export const notifications = pgTable("notifications", {
   isRead: boolean("is_read").default(false).notNull(),
   linkUrl: text("link_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const notificationReads = pgTable("notification_reads", {
+  notificationId: uuid("notification_id").references(() => notifications.id, { onDelete: "cascade" }).notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.notificationId, table.userId] }),
+}));
+
+export const staffingRosters = pgTable("staffing_rosters", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  plantId: uuid("plant_id").references(() => plants.id, { onDelete: "set null" }),
+  shiftId: uuid("shift_id").references(() => shifts.id, { onDelete: "set null" }),
+  shiftCode: varchar("shift_code", { length: 60 }),
+  shiftName: varchar("shift_name", { length: 120 }).notNull(),
+  shiftTiming: varchar("shift_timing", { length: 60 }),
+  rosterDate: date("roster_date").defaultNow().notNull(),
+  line: varchar("line", { length: 255 }),
+  supervisor: varchar("supervisor", { length: 255 }),
+  operators: text("operators").array().default([]).notNull(),
+  plannedHeadcount: integer("planned_headcount").default(1).notNull(),
+  actualHeadcount: integer("actual_headcount").default(0).notNull(),
+  shiftStatus: varchar("shift_status", { length: 50 }).default("Scheduled").notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const exceptions = pgTable("exceptions", {

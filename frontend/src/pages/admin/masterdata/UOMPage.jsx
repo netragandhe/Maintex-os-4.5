@@ -118,35 +118,34 @@ export function UOMPage() {
       conversionFactor: Number(newUOM.conversionFactor) || 1.0
     };
 
-    let created = null;
     try {
       setIsSubmitting(true);
       const res = await masterDataService.createUom(payload);
-      created = res?.data !== undefined ? res.data : res;
+      const created = res?.data !== undefined ? res.data : res;
       addToast(`Unit "${codeVal}" registered in database!`, "success");
       await fetchUoms();
+      setIsModalOpen(false);
+      setNewUOM({
+        uomCode: "",
+        name: "",
+        baseUom: "UNITS",
+        conversionFactor: 1.0,
+        type: "Packaging",
+        effectiveFrom: new Date().toISOString().substring(0, 10),
+        effectiveTo: "2030-12-31"
+      });
+      if (quickCreateCtx) {
+        completeQuickCreateAndReturn(navigate, {
+          id: created?.id || codeVal,
+          code: codeVal,
+          name: payload.name,
+        });
+      }
     } catch (err) {
-      console.warn("Add UOM error:", err);
-      created = addUOM(payload);
+      console.error("Add UOM error:", err);
+      addToast(err?.data?.error?.message || err?.message || `Failed to register unit "${codeVal}".`, "error");
     } finally {
       setIsSubmitting(false);
-    }
-    setIsModalOpen(false);
-    setNewUOM({
-      uomCode: "",
-      name: "",
-      baseUom: "UNITS",
-      conversionFactor: 1.0,
-      type: "Packaging",
-      effectiveFrom: new Date().toISOString().substring(0, 10),
-      effectiveTo: "2030-12-31"
-    });
-    if (quickCreateCtx) {
-      completeQuickCreateAndReturn(navigate, {
-        id: created?.id || codeVal,
-        code: codeVal,
-        name: payload.name,
-      });
     }
   };
 
@@ -169,11 +168,11 @@ export function UOMPage() {
       await masterDataService.updateUom(targetId, payload);
       addToast(`UOM "${payload.uomCode}" updated in database!`, "success");
       await fetchUoms();
+      setEditingUOM(null);
     } catch (err) {
-      console.warn("Update UOM error:", err);
-      updateUOM(targetId, payload);
+      console.error("Update UOM error:", err);
+      addToast(err?.data?.error?.message || err?.message || `Failed to update unit "${payload.uomCode}".`, "error");
     }
-    setEditingUOM(null);
   };
 
   const handleDelete = async (uomId, code) => {
@@ -181,13 +180,11 @@ export function UOMPage() {
       const targetId = uomId || code;
       try {
         await masterDataService.deleteUom(targetId);
-        if (typeof deleteUOM === "function") deleteUOM(targetId);
         addToast(`UOM "${code}" deleted from database.`, "info");
         await fetchUoms();
       } catch (err) {
-        console.warn("Delete UOM error:", err);
-        if (typeof deleteUOM === "function") deleteUOM(targetId);
-        addToast(`UOM "${code}" deleted.`, "info");
+        console.error("Delete UOM error:", err);
+        addToast(err?.data?.error?.message || err?.message || `Failed to delete unit "${code}".`, "error");
       }
       if (viewingUOM && (viewingUOM.uomId === uomId || viewingUOM.id === uomId || viewingUOM.uomCode === code || viewingUOM.code === code)) {
         setViewingUOM(null);

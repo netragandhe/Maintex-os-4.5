@@ -19,10 +19,14 @@ export function PlansPricing() {
     fetchPlans?.();
   }, [fetchPlans]);
 
-  const toggleStatus = (id, currentStatus) => {
+  const toggleStatus = async (id, currentStatus) => {
     const newStatus = currentStatus === "Active" ? "Inactive" : "Active";
-    updatePlanStatus(id, newStatus);
-    addToast(`Plan ${newStatus === "Active" ? "activated" : "deactivated"}`, "success");
+    try {
+      await updatePlanStatus(id, newStatus);
+      addToast(`Plan ${newStatus === "Active" ? "activated" : "deactivated"}`, "success");
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || "Failed to update plan status", "error");
+    }
   };
 
   const handleRemovePlan = async (id, name) => {

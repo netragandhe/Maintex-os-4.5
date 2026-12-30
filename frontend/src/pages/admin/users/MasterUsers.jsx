@@ -28,19 +28,27 @@ export function MasterUsers() {
     return matchesSearch && matchesStatus;
   });
 
-  const handleSuspend = (user) => {
-    updateUserStatus(user.id, "Suspended");
-    addToast(`${user.name} has been suspended`, "warning");
-    if (selectedUser && selectedUser.id === user.id) {
-      setSelectedUser({ ...selectedUser, status: "Suspended" });
+  const handleSuspend = async (user) => {
+    try {
+      await updateUserStatus(user.id, "Suspended");
+      addToast(`${user.name} has been suspended`, "warning");
+      if (selectedUser && selectedUser.id === user.id) {
+        setSelectedUser({ ...selectedUser, status: "Suspended" });
+      }
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || `Failed to suspend ${user.name}.`, "error");
     }
   };
 
-  const handleActivate = (user) => {
-    updateUserStatus(user.id, "Active");
-    addToast(`${user.name} has been activated`, "success");
-    if (selectedUser && selectedUser.id === user.id) {
-      setSelectedUser({ ...selectedUser, status: "Active" });
+  const handleActivate = async (user) => {
+    try {
+      await updateUserStatus(user.id, "Active");
+      addToast(`${user.name} has been activated`, "success");
+      if (selectedUser && selectedUser.id === user.id) {
+        setSelectedUser({ ...selectedUser, status: "Active" });
+      }
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || `Failed to activate ${user.name}.`, "error");
     }
   };
 

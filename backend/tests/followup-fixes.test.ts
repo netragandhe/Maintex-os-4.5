@@ -105,6 +105,7 @@ describe("Follow-up Fixes (Items 2, 3, 4)", () => {
   afterAll(async () => {
     const tids = `'${TENANT_A}'::uuid, '${TENANT_B}'::uuid`;
     for (const sid of createdShiftIds) {
+      await pool.query(`DELETE FROM public.staffing_rosters WHERE id = $1::uuid`, [sid]).catch(() => {});
       await pool.query(`DELETE FROM public.shifts WHERE id = $1::uuid`, [sid]).catch(() => {});
     }
     await pool.query(`DELETE FROM public.digital_signatures WHERE tenant_id IN (${tids})`).catch(() => {});

@@ -142,9 +142,10 @@ export function WarehouseInventoryPage() {
     if (!window.confirm(`Are you sure you want to delete Lot "${lotId}"?`)) return;
 
     try {
-      await warehouseService.deleteLot(identifier);
       if (removeLot) {
         await removeLot(identifier);
+      } else {
+        await warehouseService.deleteLot(identifier);
       }
       if (setLots) {
         setLots((prev) => prev.filter((l) => getLotId(l) !== lotId && l.id !== identifier));
@@ -152,12 +153,7 @@ export function WarehouseInventoryPage() {
       addToast(`Material Lot ${lotId} successfully deleted from database.`, "success");
     } catch (err) {
       console.error("Failed to delete lot:", err);
-      if (removeLot) {
-        removeLot(identifier);
-      } else if (setLots) {
-        setLots((prev) => prev.filter((l) => getLotId(l) !== lotId && l.id !== identifier));
-      }
-      addToast(`Material Lot ${lotId} deleted.`, "info");
+      addToast(err?.data?.error?.message || err?.message || `Failed to delete Material Lot ${lotId}.`, "error");
     }
   };
 
