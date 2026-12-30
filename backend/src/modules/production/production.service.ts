@@ -1381,8 +1381,8 @@ export class ProductionService {
                initial_quantity = initial_quantity + $1,
                status = 'QUARANTINED',
                updated_at = NOW()
-           WHERE id = $2;`,
-          [qtyToReceive, lotId]
+           WHERE id = $2 AND tenant_id = $3;`,
+          [qtyToReceive, lotId, tenantId]
         );
       } else {
         const insLot = await client.query(
@@ -1433,8 +1433,8 @@ export class ProductionService {
         await client.query(
           `UPDATE public.finished_goods
            SET quantity = $1, qa_status = 'Pending QA Release', shipment_status = 'Hold - Awaiting QA', updated_at = NOW()
-           WHERE id = $2;`,
-          [`${newQty} ${canonicalUom}`, fgExists.rows[0].id]
+           WHERE id = $2 AND tenant_id = $3;`,
+          [`${newQty} ${canonicalUom}`, fgExists.rows[0].id, tenantId]
         );
       } else {
         await client.query(

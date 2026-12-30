@@ -3442,7 +3442,7 @@ export class DashboardsService {
         try {
           const batchRes = await db.execute(sql`
             SELECT batch_number FROM public.batches
-            WHERE production_order_id = ${row.id}::uuid
+            WHERE production_order_id = ${row.id}::uuid AND tenant_id = ${validTenant}::uuid
             ORDER BY created_at DESC LIMIT 1
           `);
           const batchRow = ((batchRes as any)?.rows || [])[0];
@@ -3834,19 +3834,17 @@ export class DashboardsService {
     }
 
     let orderNumber = jobId;
+    if (!validTenant) {
+      const err: any = new Error("Organization context is required to start a job.");
+      err.statusCode = 403;
+      throw err;
+    }
     try {
-      const targetRes = validTenant
-        ? await db.execute(sql`
+      const targetRes = await db.execute(sql`
             SELECT id, order_number, line_id, status, actual_start
             FROM production_orders
             WHERE tenant_id = ${validTenant}::uuid
               AND (id::text = ${jobId} OR order_number = ${jobId})
-            LIMIT 1
-          `)
-        : await db.execute(sql`
-            SELECT id, order_number, line_id, status, actual_start
-            FROM production_orders
-            WHERE (id::text = ${jobId} OR order_number = ${jobId})
             LIMIT 1
           `);
 
@@ -3861,17 +3859,10 @@ export class DashboardsService {
       // Require SOP acknowledgment only when starting a job for the first time (not when resuming a PAUSED job)
       const isResumingPaused = String(targetRow.status || "").toUpperCase().startsWith("PAUSE") || Boolean(targetRow.actual_start);
       if (!isResumingPaused) {
-        const sopRes = validTenant
-          ? await db.execute(sql`
+        const sopRes = await db.execute(sql`
               SELECT id FROM public.digital_signatures
               WHERE tenant_id = ${validTenant}::uuid
                 AND entity_type = 'WORK_INSTRUCTION_SOP'
-                AND (comments ILIKE ${'%' + orderNumber + '%'} OR entity_id = ${orderNumber})
-              LIMIT 1
-            `)
-          : await db.execute(sql`
-              SELECT id FROM public.digital_signatures
-              WHERE entity_type = 'WORK_INSTRUCTION_SOP'
                 AND (comments ILIKE ${'%' + orderNumber + '%'} OR entity_id = ${orderNumber})
               LIMIT 1
             `);
@@ -3882,12 +3873,13 @@ export class DashboardsService {
         }
       }
 
-      // Pause any other currently RUNNING job on the same line so two jobs don't run simultaneously on one line
+      // Pause any other currently RUNNING job on the same line within the same tenant
       if (targetRow.line_id) {
         await db.execute(sql`
           UPDATE production_orders
           SET status = 'PAUSED', updated_at = NOW()
-          WHERE line_id = ${targetRow.line_id}::uuid
+          WHERE tenant_id = ${validTenant}::uuid
+            AND line_id = ${targetRow.line_id}::uuid
             AND id <> ${targetRow.id}::uuid
             AND UPPER(status) = 'RUNNING'
         `);
@@ -3904,7 +3896,7 @@ export class DashboardsService {
               ELSE notes || ' | ' || ${assetNote}
             END,
             updated_at = NOW()
-        WHERE id = ${targetRow.id}::uuid
+        WHERE id = ${targetRow.id}::uuid AND tenant_id = ${validTenant}::uuid
       `);
     } catch (e: any) {
       console.warn("startOperatorJob DB error:", e.message);
@@ -3927,18 +3919,11 @@ export class DashboardsService {
       err.statusCode = 403;
       throw err;
     }
-    const result = validTenant
-      ? await db.execute(sql`
+    const result = await db.execute(sql`
           UPDATE production_orders
           SET status = 'COMPLETED', actual_end = NOW(), updated_at = NOW()
           WHERE tenant_id = ${validTenant}::uuid
             AND (id::text = ${jobId} OR order_number = ${jobId})
-          RETURNING id, order_number, status
-        `)
-      : await db.execute(sql`
-          UPDATE production_orders
-          SET status = 'COMPLETED', actual_end = NOW(), updated_at = NOW()
-          WHERE (id::text = ${jobId} OR order_number = ${jobId})
           RETURNING id, order_number, status
         `);
 
@@ -4152,7 +4137,7 @@ export class DashboardsService {
     try {
       const uRes = resolvedUserId
         ? await db.execute(sql`
-            SELECT id, first_name, last_name FROM public.users WHERE id = ${resolvedUserId}::uuid LIMIT 1
+            SELECT id, first_name, last_name FROM public.users WHERE id = ${resolvedUserId}::uuid AND tenant_id = ${validTenant}::uuid LIMIT 1
           `)
         : await db.execute(sql`
             SELECT id, first_name, last_name FROM public.users WHERE tenant_id = ${validTenant}::uuid LIMIT 1

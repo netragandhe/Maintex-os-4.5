@@ -4268,14 +4268,15 @@ export class PlanningService {
   }
 
   async resolveConstraint(id: string, tenantId?: string) {
+    const validTenant = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
       const res = await client.query(
         `UPDATE pm_planning_constraints
          SET status = 'Resolved', resolved_at = NOW(), updated_at = NOW()
-         WHERE id = $1 AND ($2::uuid IS NULL OR tenant_id = $2::uuid)
+         WHERE id = $1 AND tenant_id = $2::uuid
          RETURNING id, status;`,
-        [id, tenantId || null]
+        [id, validTenant]
       );
       if (res.rows.length === 0) throw new NotFoundError(`Constraint ${id} not found.`);
       return res.rows[0];

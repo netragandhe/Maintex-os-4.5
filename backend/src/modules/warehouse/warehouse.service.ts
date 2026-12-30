@@ -5173,10 +5173,10 @@ export class WarehouseService {
     const batch = await this.findTenantBatch(tenantId, idOrBatch);
     // Food-safety records (CCP checks, QA releases, holds) must be retained: a batch that has any cannot be deleted.
     const evidence = await pool.query(
-      `SELECT (SELECT count(*) FROM public.ccp_checks WHERE batch_id = $1)
-            + (SELECT count(*) FROM public.qa_releases WHERE batch_id = $1)
-            + (SELECT count(*) FROM public.quality_holds WHERE batch_id = $1) AS n`,
-      [batch.id]
+      `SELECT (SELECT count(*) FROM public.ccp_checks WHERE batch_id = $1 AND tenant_id = $2::uuid)
+            + (SELECT count(*) FROM public.qa_releases WHERE batch_id = $1 AND tenant_id = $2::uuid)
+            + (SELECT count(*) FROM public.quality_holds WHERE batch_id = $1 AND tenant_id = $2::uuid) AS n`,
+      [batch.id, tenantId]
     );
     if (Number(evidence.rows[0]?.n || 0) > 0) {
       throw new BusinessRuleError(`Batch ${batch.batchNumber} has CCP / QA records and cannot be deleted.`);

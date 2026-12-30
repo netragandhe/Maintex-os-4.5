@@ -42,6 +42,7 @@ export class IoTController {
         userId: user.userId,
         email: user.email || "",
         tenantId: user.tenantId,
+        plantId: user.plantId || null,
         role: user.role || "",
         permissions: Array.isArray(user.permissions) ? user.permissions : [],
       },
@@ -56,6 +57,8 @@ export class IoTController {
       throw new ForbiddenError(`Origin ${origin} is not allowed by CORS policy`);
     }
 
+    let subscriberTenantId = "";
+    let subscriberPlantId: string | null = null;
     const queryToken = (request.query as any)?.token as string | undefined;
     if (queryToken) {
       try {
@@ -63,12 +66,20 @@ export class IoTController {
         if (!decoded?.tenantId) {
           throw new UnauthorizedError("Invalid stream token.");
         }
+        subscriberTenantId = String(decoded.tenantId);
+        subscriberPlantId = decoded.plantId ? String(decoded.plantId) : null;
       } catch {
         throw new UnauthorizedError("Invalid or expired IoT stream token.");
       }
     } else {
       try {
         await request.jwtVerify();
+        const user = (request as any).user;
+        if (!user?.tenantId) {
+          throw new UnauthorizedError("Organization context is required for telemetry stream.");
+        }
+        subscriberTenantId = String(user.tenantId);
+        subscriberPlantId = user.plantId ? String(user.plantId) : null;
       } catch {
         throw new UnauthorizedError("Authentication or valid stream token is required for telemetry stream.");
       }
@@ -87,7 +98,7 @@ export class IoTController {
     reply.raw.setHeader("Connection", "keep-alive");
     reply.raw.setHeader("X-Accel-Buffering", "no");
 
-    machineDataService.addSseSubscriber(reply);
+    machineDataService.addSseSubscriber(reply, subscriberTenantId, subscriberPlantId);
   }
 
   async startSimulator(_request: FastifyRequest, reply: FastifyReply) {

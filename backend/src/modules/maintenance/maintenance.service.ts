@@ -212,7 +212,7 @@ export class MaintenanceService {
 
     let allLosses: any[] = [];
     try {
-      allLosses = await db.select().from(ciLosses);
+      allLosses = await db.select().from(ciLosses).where(eq(ciLosses.tenantId, tenantId));
     } catch {}
 
     const results: any[] = [];
@@ -1430,14 +1430,19 @@ export class MaintenanceService {
   }
 
   async updatePMSchedule(tenantId: string, id: string, input: any) {
+    const tId = requireTenantId(tenantId);
     const isUuid = isValidUuid(id);
     const condition = isUuid
-      ? or(eq(pmSchedules.id, id), eq(pmSchedules.scheduleCode, id))
-      : eq(pmSchedules.scheduleCode, id);
+      ? and(eq(pmSchedules.tenantId, tId), or(eq(pmSchedules.id, id), eq(pmSchedules.scheduleCode, id)))
+      : and(eq(pmSchedules.tenantId, tId), eq(pmSchedules.scheduleCode, id));
 
     let [existing] = await db.select().from(pmSchedules).where(condition).limit(1);
     if (!existing) {
-      const fallback = await db.select().from(pmSchedules).where(or(ilike(pmSchedules.scheduleCode, id), ilike(pmSchedules.title, id))).limit(1);
+      const fallback = await db
+        .select()
+        .from(pmSchedules)
+        .where(and(eq(pmSchedules.tenantId, tId), or(ilike(pmSchedules.scheduleCode, id), ilike(pmSchedules.title, id))))
+        .limit(1);
       existing = fallback[0];
     }
     if (!existing) {
@@ -1634,29 +1639,28 @@ export class MaintenanceService {
     const draftId = `DRAFT-PM-${Date.now()}`;
     const tId = requireTenantId(tenantId);
 
-    // Find schedule
+    // Find schedule (strictly tenant-scoped; never fall back to another company's schedule)
     let existingSchedule: any = null;
     if (input.scheduleId || input.id) {
       const isUuid = isValidUuid(input.scheduleId || input.id);
       const [s] = isUuid
-        ? await db.select().from(pmSchedules).where(or(eq(pmSchedules.id, input.scheduleId || input.id), eq(pmSchedules.scheduleCode, input.scheduleId || input.id))).limit(1)
-        : await db.select().from(pmSchedules).where(eq(pmSchedules.scheduleCode, input.scheduleId || input.id)).limit(1);
+        ? await db.select().from(pmSchedules).where(and(eq(pmSchedules.tenantId, tId), or(eq(pmSchedules.id, input.scheduleId || input.id), eq(pmSchedules.scheduleCode, input.scheduleId || input.id)))).limit(1)
+        : await db.select().from(pmSchedules).where(and(eq(pmSchedules.tenantId, tId), eq(pmSchedules.scheduleCode, input.scheduleId || input.id))).limit(1);
       existingSchedule = s;
     }
 
     if (!existingSchedule && input.assetId) {
       const [a] = isValidUuid(input.assetId)
-        ? await db.select().from(assets).where(eq(assets.id, input.assetId)).limit(1)
-        : await db.select().from(assets).where(or(eq(assets.assetCode, input.assetId), eq(assets.name, input.assetId))).limit(1);
+        ? await db.select().from(assets).where(and(eq(assets.tenantId, tId), eq(assets.id, input.assetId))).limit(1)
+        : await db.select().from(assets).where(and(eq(assets.tenantId, tId), or(eq(assets.assetCode, input.assetId), eq(assets.name, input.assetId)))).limit(1);
       if (a) {
-        const [s] = await db.select().from(pmSchedules).where(eq(pmSchedules.assetId, a.id)).limit(1);
+        const [s] = await db.select().from(pmSchedules).where(and(eq(pmSchedules.tenantId, tId), eq(pmSchedules.assetId, a.id))).limit(1);
         existingSchedule = s;
       }
     }
 
     if (!existingSchedule) {
-      const [fallback] = await db.select().from(pmSchedules).limit(1);
-      existingSchedule = fallback;
+      throw new NotFoundError("PM Schedule", `No PM schedule found for this company matching "${input.scheduleId || input.assetId || ""}".`);
     }
 
     if (existingSchedule) {
@@ -3132,9 +3136,8 @@ export class MaintenanceService {
   }
 
   async listReports(tenantId?: string) {
-    const condition = tenantId && isValidUuid(tenantId)
-      ? and(eq(maintenanceReports.tenantId, tenantId), ne(maintenanceReports.category, "PM_CHECKLIST_TEMPLATE"))
-      : ne(maintenanceReports.category, "PM_CHECKLIST_TEMPLATE");
+    const tId = requireTenantId(tenantId);
+    const condition = and(eq(maintenanceReports.tenantId, tId), ne(maintenanceReports.category, "PM_CHECKLIST_TEMPLATE"));
 
     const rows = await db
       .select()
@@ -3142,12 +3145,12 @@ export class MaintenanceService {
       .where(condition)
       .orderBy(desc(maintenanceReports.createdAt));
 
-    // Calculate live data points counts from respective DB tables
-    const [assetsCount] = await db.select({ count: sql<number>`count(*)::int` }).from(assets);
-    const [pmCount] = await db.select({ count: sql<number>`count(*)::int` }).from(pmSchedules);
-    const [woCount] = await db.select({ count: sql<number>`count(*)::int` }).from(workOrders);
-    const [spCount] = await db.select({ count: sql<number>`count(*)::int` }).from(spareParts);
-    const [calCount] = await db.select({ count: sql<number>`count(*)::int` }).from(calibrations);
+    // Calculate live data points counts strictly scoped to this tenant
+    const [assetsCount] = await db.select({ count: sql<number>`count(*)::int` }).from(assets).where(eq(assets.tenantId, tId));
+    const [pmCount] = await db.select({ count: sql<number>`count(*)::int` }).from(pmSchedules).where(eq(pmSchedules.tenantId, tId));
+    const [woCount] = await db.select({ count: sql<number>`count(*)::int` }).from(workOrders).where(eq(workOrders.tenantId, tId));
+    const [spCount] = await db.select({ count: sql<number>`count(*)::int` }).from(spareParts).where(eq(spareParts.tenantId, tId));
+    const [calCount] = await db.select({ count: sql<number>`count(*)::int` }).from(calibrations).where(eq(calibrations.tenantId, tId));
 
     const countMap: Record<string, number> = {
       assets: assetsCount?.count ?? 0,
@@ -3165,9 +3168,8 @@ export class MaintenanceService {
   }
 
   async getReportsSummary(tenantId?: string) {
-    const condition = tenantId && isValidUuid(tenantId)
-      ? and(eq(maintenanceReports.tenantId, tenantId), ne(maintenanceReports.category, "PM_CHECKLIST_TEMPLATE"))
-      : ne(maintenanceReports.category, "PM_CHECKLIST_TEMPLATE");
+    const tId = requireTenantId(tenantId);
+    const condition = and(eq(maintenanceReports.tenantId, tId), ne(maintenanceReports.category, "PM_CHECKLIST_TEMPLATE"));
 
     const reports = await db
       .select()
@@ -3178,8 +3180,8 @@ export class MaintenanceService {
     const totalReports = reports.length;
     const latestExport = reports.find((r) => r.lastGeneratedAt !== null);
 
-    let lastExportDisplay = "Today, 06:00";
-    let lastExportSub = "Shift A";
+    let lastExportDisplay = "No exports yet";
+    let lastExportSub = "—";
     if (latestExport && latestExport.lastGeneratedAt) {
       const d = new Date(latestExport.lastGeneratedAt);
       const isToday = d.toDateString() === new Date().toDateString();
@@ -3188,21 +3190,25 @@ export class MaintenanceService {
       lastExportSub = `${latestExport.lastExportFormat || "CSV"} Exported`;
     }
 
-    // Live Compliance Rate
-    const allCalibrations = await db.select().from(calibrations);
-    let complianceRate = "100%";
+    // Live Compliance Rate (tenant-scoped)
+    const allCalibrations = await db.select().from(calibrations).where(eq(calibrations.tenantId, tId));
+    let complianceRate = allCalibrations.length === 0 ? "—" : "100%";
     if (allCalibrations.length > 0) {
       const valid = allCalibrations.filter((c) => c.status === "VALID").length;
       complianceRate = `${Math.round((valid / allCalibrations.length) * 100)}%`;
     }
 
-    // Live Data Integrity from Asset Health Scores
-    const allAssets = await db.select({ healthPercent: assets.healthPercent }).from(assets);
-    let dataIntegrity = "99.9%";
+    // Live Data Integrity from tenant Asset Health Scores
+    const allAssets = await db.select({ healthPercent: assets.healthPercent }).from(assets).where(eq(assets.tenantId, tId));
+    let dataIntegrity = allAssets.length === 0 ? "—" : "99.9%";
     if (allAssets.length > 0) {
-      const validScores = allAssets.map((a) => Number(a.healthPercent) || 98).filter((v) => !isNaN(v));
-      const avg = validScores.reduce((acc, curr) => acc + curr, 0) / validScores.length;
-      dataIntegrity = `${avg.toFixed(1)}%`;
+      const validScores = allAssets.map((a) => Number(a.healthPercent)).filter((v) => Number.isFinite(v) && v > 0);
+      if (validScores.length > 0) {
+        const avg = validScores.reduce((acc, curr) => acc + curr, 0) / validScores.length;
+        dataIntegrity = `${avg.toFixed(1)}%`;
+      } else {
+        dataIntegrity = "—";
+      }
     }
 
     return {
@@ -3213,21 +3219,23 @@ export class MaintenanceService {
       },
       regulatoryCompliance: {
         value: complianceRate,
-        subtext: "All signatures recorded",
+        subtext: allCalibrations.length > 0 ? "All signatures recorded" : "No calibrations recorded",
       },
       dataIntegrity: {
         value: dataIntegrity,
-        subtext: "Zero telemetry drops",
+        subtext: allAssets.length > 0 ? "Tenant asset telemetry health" : "No assets configured",
       },
     };
   }
 
   async createReport(tenantId: string | undefined, input: any, userId?: string) {
+    const tId = requireTenantId(tenantId);
     let reportCode = input.reportCode?.trim();
     if (!reportCode) {
       const [latest] = await db
         .select({ reportCode: maintenanceReports.reportCode })
         .from(maintenanceReports)
+        .where(eq(maintenanceReports.tenantId, tId))
         .orderBy(desc(maintenanceReports.createdAt))
         .limit(1);
       const nextNum = latest?.reportCode?.startsWith("RPT-")
@@ -3235,8 +3243,6 @@ export class MaintenanceService {
         : 0;
       reportCode = `RPT-${String(nextNum).padStart(3, "0")}`;
     }
-
-    const tId = tenantId && isValidUuid(tenantId) ? tenantId : null;
 
     const [inserted] = await db
       .insert(maintenanceReports)

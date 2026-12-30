@@ -16,7 +16,7 @@ export class MachineDataService {
   private simulatorAdapter: SimulatorAdapter;
 
   private latestTelemetryByAsset: Map<string, NormalizedMachineEvent> = new Map();
-  private sseSubscribers: Set<FastifyReply> = new Set();
+  private sseSubscribers: Set<{ reply: FastifyReply; tenantId: string; plantId: string | null }> = new Set();
   private isSimulatorRunning = false;
   private dbIngestPaused = false;
   private lastDiskWarnTime = 0;
@@ -202,32 +202,55 @@ export class MachineDataService {
       return records;
     } catch (err: any) {
       console.warn("Failed to read telemetry history:", err.message);
-      // Fallback from cache
-      const latest = this.latestTelemetryByAsset.get(assetCode);
+      // Fallback from tenant-scoped cache only
+      const key = tenantId ? `${tenantId}:${assetCode}` : "";
+      const latest = key ? this.latestTelemetryByAsset.get(key) : undefined;
       return latest ? [latest] : [];
     }
   }
 
-  // --- Real-time SSE Live Streaming ---
-  addSseSubscriber(reply: FastifyReply) {
-    this.sseSubscribers.add(reply);
+  // --- Real-time SSE Live Streaming (strictly tenant & plant scoped) ---
+  addSseSubscriber(reply: FastifyReply, tenantId: string, plantId: string | null = null) {
+    if (!tenantId) {
+      throw new ForbiddenError("Organization context is required to subscribe to telemetry events.");
+    }
+    const sub = { reply, tenantId, plantId };
+    this.sseSubscribers.add(sub);
 
-    // Send immediate snapshot of latest telemetry
-    const snapshot = Array.from(this.latestTelemetryByAsset.values());
+    // Send immediate snapshot containing ONLY authorized tenant (and plant, if scoped) telemetry
+    const snapshot = Array.from(this.latestTelemetryByAsset.values()).filter((e: any) => {
+      if (e?.tenantId !== tenantId) return false;
+      if (plantId && e?.plantId && /^[0-9a-f-]{36}$/i.test(plantId) && /^[0-9a-f-]{36}$/i.test(String(e.plantId))) {
+        return String(e.plantId) === plantId;
+      }
+      return true;
+    });
     reply.raw.write(`data: ${JSON.stringify({ type: "SNAPSHOT", data: snapshot })}\n\n`);
 
     reply.raw.on("close", () => {
-      this.sseSubscribers.delete(reply);
+      this.sseSubscribers.delete(sub);
     });
   }
 
   private broadcastEvent(event: NormalizedMachineEvent) {
     if (this.sseSubscribers.size === 0) return;
+    const eventTenantId = (event as any)?.tenantId;
+    if (!eventTenantId) return; // Never broadcast unscoped events across tenants
 
     const message = `data: ${JSON.stringify({ type: "TELEMETRY_UPDATE", data: event })}\n\n`;
     for (const sub of this.sseSubscribers) {
+      if (sub.tenantId !== eventTenantId) continue;
+      if (
+        sub.plantId &&
+        event.plantId &&
+        /^[0-9a-f-]{36}$/i.test(sub.plantId) &&
+        /^[0-9a-f-]{36}$/i.test(String(event.plantId)) &&
+        String(event.plantId) !== sub.plantId
+      ) {
+        continue;
+      }
       try {
-        sub.raw.write(message);
+        sub.reply.raw.write(message);
       } catch {
         this.sseSubscribers.delete(sub);
       }
