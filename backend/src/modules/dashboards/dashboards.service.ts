@@ -6060,10 +6060,13 @@ export class DashboardsService {
       const results: any[] = [];
       const linesCovered = new Set<string>();
 
+      const tenantShifts = await db.select().from(shifts).where(eq(shifts.tenantId, validTenant)).catch(() => []);
+      const shiftMap = new Map<string, string>(tenantShifts.map((s: any) => [String(s.id), s.name || s.code]));
+
       // First add all real production orders stored in DB
       for (const ord of dbOrders) {
         const ln = ord.lineId ? lineMap.get(ord.lineId) : undefined;
-        const shiftPart = ord.notes?.split("•")[0]?.trim() || "Shift A (Day)";
+        const shiftPart = (ord.shiftId && shiftMap.get(String(ord.shiftId))) || ord.notes?.split("•")[0]?.trim() || "Unassigned Shift";
         results.push({
           id: ord.id,
           orderId: ord.id,

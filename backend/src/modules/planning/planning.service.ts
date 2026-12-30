@@ -7,6 +7,7 @@ import { plants } from "../../db/schema/tenants.js";
 import { inventoryLots, shipmentOrders, rawMaterialReservations } from "../../db/schema/warehouse.js";
 import { eq, and, or, sql, inArray, desc } from "drizzle-orm";
 import { BusinessRuleError, ConflictError, ValidationError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { workforceService } from "../workforce/workforce.service.js";
 import {
   CreateCustomerOrderInput,
   UpdateCustomerOrderInput,
@@ -2076,34 +2077,58 @@ export class PlanningService {
   }
 
   async getWorkCenters(tenantId: string, plantId?: string) {
-    return [
-      {
-        lineId: "LIN-01",
-        lineCode: "LINE-1",
-        name: "Line 1 - Smokehouse & Grinder Line",
-        plantFacility: "Plant 1 - Meat Processing & Smokehouse Facility",
-        ratedCapacity: "2,500 LBS/HR",
-        assignedAssetsCount: 4,
-        assetDescription: "4 Machines (Weiler Grinder, Ruhle Injector, Smokehouse 3, Multivac R535)",
-        scheduledLoadHours: 0,
-        utilizationPercent: 0,
-        availableCapacityHours: 120,
-        status: "RUNNING"
-      },
-      {
-        lineId: "LIN-02",
-        lineCode: "LINE-2",
-        name: "Line 2 Packaging & Sealing",
-        plantFacility: "Main Processing Plant",
-        ratedCapacity: "—",
-        assignedAssetsCount: 5,
-        assetDescription: "5 Machines (Depalletizer, Rinser, Seamer, Retort)",
-        scheduledLoadHours: 0,
-        utilizationPercent: 0,
-        availableCapacityHours: 120,
-        status: "RUNNING"
-      }
-    ];
+    const validTenant = requireTenantId(tenantId);
+    const params: any[] = [validTenant];
+    let plantFilter = "";
+    if (plantId && isValidUuid(plantId)) {
+      params.push(plantId);
+      plantFilter = `AND pl.plant_id = $${params.length}::uuid`;
+    }
+
+    const res = await pool.query(
+      `SELECT pl.id AS "lineId",
+              pl.code AS "lineCode",
+              pl.name,
+              COALESCE(p.name, p.code, 'Unassigned Site') AS "plantFacility",
+              pl.nominal_speed_bpm AS "nominalSpeedBpm",
+              pl.status,
+              COUNT(DISTINCT a.id)::int AS "assignedAssetsCount",
+              COALESCE(STRING_AGG(DISTINCT a.name, ', '), '') AS "assetNames",
+              COALESCE(sched.scheduled_hours, 0) AS "scheduledLoadHours"
+         FROM public.production_lines pl
+         LEFT JOIN public.plants p ON p.id = pl.plant_id
+         LEFT JOIN public.assets a ON a.line_id = pl.id AND a.tenant_id = pl.tenant_id
+         LEFT JOIN (
+           SELECT line_id,
+                  SUM(GREATEST(0, EXTRACT(EPOCH FROM (end_time - start_time)) / 3600.0)) AS scheduled_hours
+             FROM public.aps_schedules
+            WHERE tenant_id = $1::uuid AND UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'COMPLETED')
+            GROUP BY line_id
+         ) sched ON sched.line_id = pl.id
+        WHERE pl.tenant_id = $1::uuid
+          ${plantFilter}
+        GROUP BY pl.id, p.name, p.code, sched.scheduled_hours
+        ORDER BY pl.code ASC`,
+      params
+    );
+
+    return res.rows.map((r: any) => {
+      const scheduledLoadHours = Number(Number(r.scheduledLoadHours || 0).toFixed(2));
+      const weeklyCap = 120;
+      return {
+        lineId: r.lineId,
+        lineCode: r.lineCode,
+        name: r.name,
+        plantFacility: r.plantFacility,
+        ratedCapacity: r.nominalSpeedBpm ? `${Number(r.nominalSpeedBpm)} BPM` : "—",
+        assignedAssetsCount: Number(r.assignedAssetsCount || 0),
+        assetDescription: r.assignedAssetsCount > 0 ? `${r.assignedAssetsCount} Asset(s): ${r.assetNames}` : "No mapped assets",
+        scheduledLoadHours,
+        utilizationPercent: weeklyCap > 0 ? Math.min(100, Number(((scheduledLoadHours / weeklyCap) * 100).toFixed(1))) : 0,
+        availableCapacityHours: Math.max(0, Number((weeklyCap - scheduledLoadHours).toFixed(2))),
+        status: r.status || "ACTIVE",
+      };
+    });
   }
 
   // ============================================================
@@ -3464,6 +3489,17 @@ export class PlanningService {
         scheduleIds: activeDbSchedules.map((s) => s.id),
         ordersCount: activeOrdersCount,
         totalPlannedHours: computedPlannedHours,
+        capturedAt: new Date().toISOString(),
+        snapshot: activeDbSchedules.map((s: any) => ({
+          id: s.id,
+          lineId: s.lineId,
+          skuId: s.skuId,
+          orderNumber: s.orderNumber,
+          quantity: Number(s.quantity || 0),
+          startTime: s.startTime,
+          endTime: s.endTime,
+          status: s.status,
+        })),
       },
     };
 
@@ -3506,8 +3542,52 @@ export class PlanningService {
 
     const mrpData = await this.runMrpExplosion(tenantId).catch(() => []);
     const capacityData = await this.getCapacityCalculations(tenantId).catch(() => ({ conflictsCount: 0 }));
+    const staffingForecast = await workforceService.getShiftStaffingForecast(tenantId).catch(() => ({
+      shifts: [],
+      hasShortage: false,
+      understaffedShifts: [],
+    }));
+
+    // R17: Detect overlapping schedules on the same production line
+    const lineOverlapConflicts: Array<{ lineId: string; orderA: string; orderB: string }> = [];
+    const byLine = new Map<string, any[]>();
+    for (const s of schedules) {
+      const lid = String(s.lineId || "");
+      if (!lid) continue;
+      const list = byLine.get(lid) || [];
+      list.push(s);
+      byLine.set(lid, list);
+    }
+    for (const [lid, list] of byLine.entries()) {
+      list.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+      for (let i = 0; i < list.length - 1; i++) {
+        const aEnd = new Date(list[i].endTime).getTime();
+        const bStart = new Date(list[i + 1].startTime).getTime();
+        if (Number.isFinite(aEnd) && Number.isFinite(bStart) && bStart < aEnd) {
+          lineOverlapConflicts.push({
+            lineId: lid,
+            orderA: list[i].orderNumber || list[i].id,
+            orderB: list[i + 1].orderNumber || list[i + 1].id,
+          });
+        }
+      }
+    }
+
+    // R17: Detect scheduled production lines with equipment currently under BREAKDOWN or MAINTENANCE
+    const downAssetsRes = await pool.query(
+      `SELECT id, asset_code AS "assetCode", name, line_id AS "lineId", status
+         FROM public.assets
+        WHERE tenant_id = $1::uuid
+          AND line_id IS NOT NULL
+          AND UPPER(COALESCE(status, '')) IN ('DOWN', 'BREAKDOWN', 'MAINTENANCE', 'UNDER_REPAIR')`,
+      [tenantId]
+    ).catch(() => ({ rows: [] }));
+    const scheduledLineIds = new Set(schedules.map((s: any) => String(s.lineId || "")).filter(Boolean));
+    const maintenanceConflicts = (downAssetsRes.rows || []).filter((a: any) => scheduledLineIds.has(String(a.lineId)));
+
     const hasShortages = mrpData.some((m: any) => m.netShortage > 0);
-    const hasConflicts = (capacityData?.conflictsCount || 0) > 0;
+    const hasConflicts = (capacityData?.conflictsCount || 0) > 0 || lineOverlapConflicts.length > 0 || maintenanceConflicts.length > 0;
+    const hasStaffingShortage = Boolean(staffingForecast.hasShortage);
 
     const checks = [
       {
@@ -3517,10 +3597,33 @@ export class PlanningService {
         status: "PASS"
       },
       {
-        rule: "Finite Line Capacity Boundaries",
+        rule: "Finite Line Capacity & Overlap Boundaries",
         type: "Capacity Utilization",
-        message: hasConflicts ? "One or more production lines exceed 100% capacity." : "All production lines operating within 100% capacity limit.",
-        status: hasConflicts ? "ERROR" : "PASS"
+        message: lineOverlapConflicts.length > 0
+          ? `${lineOverlapConflicts.length} overlapping schedule conflict(s) detected on production lines.`
+          : hasConflicts
+            ? "One or more production lines exceed capacity or have conflicting constraints."
+            : "All production lines operating within capacity with zero overlaps.",
+        status: hasConflicts ? "ERROR" : "PASS",
+        conflicts: lineOverlapConflicts,
+      },
+      {
+        rule: "Equipment Maintenance Availability",
+        type: "Asset Readiness",
+        message: maintenanceConflicts.length > 0
+          ? `${maintenanceConflicts.length} scheduled line(s) have equipment under BREAKDOWN/MAINTENANCE.`
+          : "All scheduled line assets are operational.",
+        status: maintenanceConflicts.length > 0 ? "ERROR" : "PASS",
+        conflicts: maintenanceConflicts,
+      },
+      {
+        rule: "Shift Staffing Capacity Forecast (R39)",
+        type: "Labour Staffing",
+        message: hasStaffingShortage
+          ? `Mandatory shift staffing unmet on ${staffingForecast.understaffedShifts.length} shift(s).`
+          : "All shifts with scheduled orders meet staffing hour requirements.",
+        status: hasStaffingShortage ? "ERROR" : "PASS",
+        understaffedShifts: staffingForecast.understaffedShifts,
       },
       {
         rule: "BOM Material Availability",
@@ -3542,24 +3645,32 @@ export class PlanningService {
       passCount,
       warningCount,
       errorCount,
+      lineOverlapConflicts,
+      maintenanceConflicts,
+      staffingForecast,
       checks,
       validatedAt: new Date().toISOString()
     };
   }
 
   async getPublishSchedule(tenantId: string) {
-    const versions = await this.listScheduleVersions(tenantId);
-    const validation = await this.validateSchedule(tenantId);
-    const activeVersion = versions.find((v: any) => v.status === "Validated")?.versionId || versions[0]?.versionId || "V4.3-DRAFT";
+    const validTenant = requireTenantId(tenantId);
+    const versions = await this.listScheduleVersions(validTenant);
+    const validation = await this.validateSchedule(validTenant);
+    const activeLines = await db
+      .select({ id: productionLines.id })
+      .from(productionLines)
+      .where(eq(productionLines.tenantId, validTenant));
+    const activeVersion = versions.find((v: any) => v.status === "Validated")?.versionId || versions[0]?.versionId || null;
 
     return {
       scheduleVersions: versions,
       selectedVersion: activeVersion,
       validationData: validation,
       isPublishable: validation.isPublishable,
-      activePublishedVersion: versions.find((v: any) => v.status === "Published")?.versionId || "V4.2",
-      terminalsCount: 3,
-      linesCount: 2
+      activePublishedVersion: versions.find((v: any) => v.status === "Published")?.versionId || null,
+      terminalsCount: activeLines.length,
+      linesCount: activeLines.length
     };
   }
 
@@ -3572,22 +3683,55 @@ export class PlanningService {
     if (!versionRef) {
       throw new ValidationError("versionId is required to publish a schedule version.");
     }
-    const updRes = await db.execute(sql`
-      UPDATE public.pm_schedule_versions
-      SET status = 'Published', updated_at = NOW()
-      WHERE (version_id = ${versionRef} OR id::text = ${versionRef}) AND tenant_id = ${validTenant}::uuid
-      RETURNING id, version_id
-    `);
-    if (!updRes?.rows?.length) {
-      throw new NotFoundError(`Schedule version ${versionRef} not found.`);
+
+    // R39: Block publishing when mandatory shift staffing requirements are unmet
+    const staffing = await workforceService.getShiftStaffingForecast(validTenant).catch(() => ({
+      shifts: [],
+      hasShortage: false,
+      understaffedShifts: [],
+    }));
+    if (staffing.hasShortage) {
+      const names = staffing.understaffedShifts.map((s: any) => `${s.shiftName} (short ${s.shortageHours}h)`).join(", ");
+      throw new BusinessRuleError(
+        `Cannot publish schedule (R39): mandatory staffing requirements are unmet for shift(s): ${names}.`
+      );
     }
+
+    // R19: Supersede prior 'Published' versions atomically when publishing the new version
+    const publishedRow = await db.transaction(async (tx) => {
+      const targetRes = await tx.execute(sql`
+        SELECT id, version_id FROM public.pm_schedule_versions
+         WHERE (version_id = ${versionRef} OR id::text = ${versionRef}) AND tenant_id = ${validTenant}::uuid
+         LIMIT 1
+      `);
+      if (!targetRes?.rows?.length) {
+        throw new NotFoundError(`Schedule version ${versionRef} not found.`);
+      }
+      const targetId = targetRes.rows[0].id;
+
+      await tx.execute(sql`
+        UPDATE public.pm_schedule_versions
+           SET status = 'Superseded', updated_at = NOW()
+         WHERE tenant_id = ${validTenant}::uuid
+           AND UPPER(status) = 'PUBLISHED'
+           AND id <> ${targetId}::uuid
+      `);
+
+      const updRes = await tx.execute(sql`
+        UPDATE public.pm_schedule_versions
+           SET status = 'Published', updated_at = NOW()
+         WHERE id = ${targetId}::uuid AND tenant_id = ${validTenant}::uuid
+         RETURNING id, version_id
+      `);
+      return updRes.rows[0];
+    });
 
     const activeLines = await db.select({ id: productionLines.id }).from(productionLines).where(eq(productionLines.tenantId, validTenant));
 
     await notifyHandoff({
       tenantId: validTenant,
-      title: `Production Schedule Published — ${input.versionId}`,
-      message: `Master schedule ${input.versionId} published by ${input.publishedBy || "Planner"}. Ready for shop-floor execution.`,
+      title: `Production Schedule Published — ${publishedRow.version_id}`,
+      message: `Master schedule ${publishedRow.version_id} published by ${input.publishedBy || "Planner"}. Ready for shop-floor execution.`,
       category: "PLANNING",
       severity: "INFO",
       targetRole: "SUPERVISOR",
@@ -3596,12 +3740,12 @@ export class PlanningService {
 
     return {
       success: true,
-      versionId: input.versionId,
+      versionId: publishedRow.version_id,
       status: "PUBLISHED",
       publishedBy: input.publishedBy || null,
       publishedAt: new Date().toISOString(),
       dispatchedTerminalsCount: activeLines.length,
-      message: `Master schedule ${input.versionId} published to ${activeLines.length} production line(s).`
+      message: `Master schedule ${publishedRow.version_id} published to ${activeLines.length} production line(s).`
     };
   }
 
