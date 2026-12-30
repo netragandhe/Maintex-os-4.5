@@ -10,8 +10,9 @@ import { auditLogs } from "../../db/schema/audit.js";
 import { eq, and, sql } from "drizzle-orm";
 import { CreateProductionOrderInput, UpdateProductionOrderInput, UpdateBatchStepInput, RecordOperatorEntryInput, LogDowntimeInput, RecordScrapLossInput, recordScrapLossSchema, RecordEquipmentUsageInput, recordEquipmentUsageSchema, RecordLabourInput, recordLabourSchema, CompleteBatchInput, completeBatchSchema, EvaluateCcpCheckInput, evaluateCcpCheckSchema, RecordBatchCcpCheckInput, recordBatchCcpCheckSchema } from "./production.schema.js";
 import { NotFoundError, ValidationError, ConflictError, BadRequestError, InsufficientInventoryError, ForbiddenError, BusinessRuleError, UnauthorizedError } from "../../shared/errors/AppError.js";
+import { assertLineSanitationClear } from "../../shared/utils/foodSafetyGates.js";
 import { verifySignature } from "../../shared/services/signature.service.js";
-import { normalizeUom } from "../../shared/utils/unitConverter.js";
+import { normalizeUom, convertQuantity } from "../../shared/utils/unitConverter.js";
 import { validateShiftHandoffTransition } from "../../shared/utils/shiftHandoff.js";
 
 const ORDER_STATUS_TRANSITIONS: Record<string, readonly string[]> = {
@@ -365,6 +366,10 @@ export class ProductionService {
           pl.name as "line",
           po.order_type as "orderType",
           po.bom_id as "bomId",
+          po.bom_snapshot as "bomSnapshot",
+          po.sop_document_id as "sopDocumentId",
+          po.sop_version as "sopVersion",
+          po.shift_id as "shiftId",
           po.recipe_id as "recipeId",
           po.routing_id as "routingId",
           po.recipe,
@@ -443,6 +448,10 @@ export class ProductionService {
           pl.name as "line",
           po.order_type as "orderType",
           po.bom_id as "bomId",
+          po.bom_snapshot as "bomSnapshot",
+          po.sop_document_id as "sopDocumentId",
+          po.sop_version as "sopVersion",
+          po.shift_id as "shiftId",
           po.recipe_id as "recipeId",
           po.routing_id as "routingId",
           po.recipe,
@@ -812,31 +821,109 @@ export class ProductionService {
         throw new ValidationError("planned_end must be greater than planned_start");
       }
 
-      // 12. Creator, Status, Priority
+      // 12. Creator, Status, Priority, Immutable BOM Snapshot (R06), SOP Revision Binding (R07), Shift Assignment (R20)
       const createdBy = input.createdBy || input.created_by || userId || null;
       const status = input.status || "PLANNED";
       const priority = input.priority || "NORMAL";
       const notes = input.notes || null;
+      const shiftId = isValidUuid(input.shiftId || input.shift_id) ? String(input.shiftId || input.shift_id) : null;
 
-      // 13. Insert order into PostgreSQL with parent_production_order_id, aps_schedule_id, bom_id, recipe_id, routing_id, routing_code, recipe, bom
+      // R06: Capture immutable BOM snapshot at order creation so future BOM revisions never mutate historical orders
+      let bomSnapshot: any = null;
+      if (finalBomId && isValidUuid(finalBomId)) {
+        const bomMetaRes = await client.query(
+          `SELECT id, bom_number, name, version, batch_size, batch_uom, yield_percent, approval_status
+             FROM public.boms WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+          [finalBomId, tenantId]
+        );
+        if (bomMetaRes.rows[0]) {
+          const bMeta = bomMetaRes.rows[0];
+          const bItemsRes = await client.query(
+            `SELECT bi.component_sku_id, s.sku_code, s.name AS component_name, bi.quantity, bi.uom, bi.scrap_percentage, bi.sequence
+               FROM public.bom_items bi
+               LEFT JOIN public.skus s ON s.id = bi.component_sku_id
+              WHERE bi.bom_id = $1::uuid
+              ORDER BY bi.sequence ASC`,
+            [finalBomId]
+          );
+          bomSnapshot = {
+            bomId: bMeta.id,
+            bomNumber: bMeta.bom_number,
+            name: bMeta.name,
+            version: bMeta.version || "v1.0",
+            batchSize: Number(bMeta.batch_size || 1),
+            batchUom: bMeta.batch_uom || uom,
+            yieldPercent: Number(bMeta.yield_percent || 100),
+            approvalStatus: bMeta.approval_status || "Draft",
+            capturedAt: new Date().toISOString(),
+            items: bItemsRes.rows.map((it: any) => {
+              const rawQty = Number(it.quantity || 0);
+              const rawUom = it.uom || "KG";
+              const kgQty = convertQuantity(rawQty, rawUom, "KG");
+              return {
+                componentSkuId: it.component_sku_id,
+                skuCode: it.sku_code,
+                componentName: it.component_name,
+                quantity: rawQty,
+                uom: rawUom,
+                quantityKg: kgQty.compatible ? Number(kgQty.convertedQuantity.toFixed(6)) : null,
+                scrapPercentage: Number(it.scrap_percentage || 0),
+                sequence: it.sequence,
+              };
+            }),
+          };
+        }
+      }
+
+      // R07: Pin effective PUBLISHED SOP document revision onto this production order
+      let sopDocumentId: string | null = null;
+      let sopVersion: string | null = null;
+      const requestedSopId = input.sopDocumentId || input.sop_document_id;
+      const requestedSopCode = input.sopCode || input.sop_code;
+      if (requestedSopId && isValidUuid(requestedSopId)) {
+        const docRes = await client.query(
+          `SELECT id, version, status FROM public.documents WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1`,
+          [requestedSopId, tenantId]
+        );
+        if (docRes.rows[0]) {
+          sopDocumentId = docRes.rows[0].id;
+          sopVersion = docRes.rows[0].version;
+        }
+      } else if (requestedSopCode) {
+        const docRes = await client.query(
+          `SELECT id, version FROM public.documents
+            WHERE tenant_id = $1::uuid AND LOWER(doc_code) = LOWER($2) AND UPPER(status) = 'PUBLISHED'
+            ORDER BY revision_number DESC LIMIT 1`,
+          [tenantId, String(requestedSopCode).trim()]
+        );
+        if (docRes.rows[0]) {
+          sopDocumentId = docRes.rows[0].id;
+          sopVersion = docRes.rows[0].version;
+        }
+      }
+
+      // 13. Insert order into PostgreSQL with immutable bom_snapshot, sop_document_id, sop_version, and shift_id
       const insertRes = await client.query(`
         INSERT INTO public.production_orders (
           tenant_id, company_id, plant_id, parent_production_order_id, aps_schedule_id, order_number, sku_id,
-          bom_id, recipe_id, routing_id, recipe, bom, routing_code, line_id,
+          bom_id, bom_snapshot, sop_document_id, sop_version, shift_id,
+          recipe_id, routing_id, recipe, bom, routing_code, line_id,
           order_type, uom, target_quantity, produced_quantity, scrap_quantity,
           status, priority, planned_start, planned_end, created_by, notes,
           created_at, updated_at
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7,
-          $8, $9, $10, $11, $12, $13, $14,
-          $15, $16, $17, '0.00', '0.00',
-          $18, $19, $20, $21, $22, $23,
+          $8, $9::jsonb, $10, $11, $12,
+          $13, $14, $15, $16, $17, $18,
+          $19, $20, $21, '0.00', '0.00',
+          $22, $23, $24, $25, $26, $27,
           NOW(), NOW()
         )
         RETURNING id;
       `, [
         tenantId, companyId, resolvedPlantId, resolvedParentId, resolvedApsScheduleId, orderNumber, skuId,
-        finalBomId, finalRecipeId, finalRoutingId, finalRecipe, finalBom, finalRoutingCode, lineId,
+        finalBomId, bomSnapshot ? JSON.stringify(bomSnapshot) : null, sopDocumentId, sopVersion, shiftId,
+        finalRecipeId, finalRoutingId, finalRecipe, finalBom, finalRoutingCode, lineId,
         orderType, uom, String(qty),
         status, priority, plannedStart.toISOString(), plannedEnd.toISOString(), createdBy, notes
       ]);
@@ -1011,6 +1098,30 @@ export class ProductionService {
             throw new ConflictError(
               `Invalid production order status transition from ${currentStatus} to ${nextStatus}. Allowed: [${allowedNext.join(", ") || "none"}].`
             );
+          }
+          // R21: Sanitation clearance gate before starting production
+          if (["IN_PROGRESS", "RUNNING"].includes(nextStatus)) {
+            const effectiveLineId = input.lineId !== undefined ? input.lineId : existing.line_id;
+            await assertLineSanitationClear(tenantId, { lineId: effectiveLineId });
+          }
+          // R24: Prevent completing an order when mandatory routing steps are incomplete
+          if (["COMPLETED", "QA_PENDING"].includes(nextStatus)) {
+            const incompleteStepsRes = await client.query(
+              `SELECT pbs.step_name, pbs.sequence
+                 FROM public.processing_batch_steps pbs
+                 JOIN public.batches b ON b.id = pbs.processing_batch_id
+                WHERE b.tenant_id = $1::uuid
+                  AND b.production_order_id = $2::uuid
+                  AND UPPER(COALESCE(pbs.status, '')) NOT IN ('COMPLETED', 'DONE')
+                ORDER BY pbs.sequence ASC
+                LIMIT 1`,
+              [tenantId, existing.id]
+            ).catch(() => ({ rows: [] }));
+            if (incompleteStepsRes.rows[0]) {
+              throw new BusinessRuleError(
+                `Cannot complete Production Order '${existing.order_number}' (R24): mandatory routing step '${incompleteStepsRes.rows[0].step_name}' (sequence ${incompleteStepsRes.rows[0].sequence}) is not yet COMPLETED.`
+              );
+            }
           }
         }
         if (nextStatus === "IN_PROGRESS" && currentStatus !== "IN_PROGRESS") {
@@ -1200,19 +1311,42 @@ export class ProductionService {
    * Identifies packaging workflow for an order.
    * Strictly notes that Packaging execution logic is Developer 2's scope.
    */
-  async executePackagingWorkflow(tenantId: string, orderId: string) {
+  async executePackagingWorkflow(
+    tenantId: string,
+    orderId: string,
+    input?: any,
+    userId?: string,
+    plantId?: string
+  ) {
     const order = await this.getOrderById(tenantId, orderId);
     this.assertOrderWorkflow(order, "PACKAGING");
+    const { packagingService } = await import("./packaging.service.js");
+    if (input && (input.packagingRunId || input.packagingMaterialLotId || input.packagingMaterialLotNumber || input.outputCases)) {
+      const exec = await packagingService.executePackagingRun(
+        tenantId,
+        plantId || order.plantId,
+        { ...input, productionOrderId: order.id },
+        userId
+      );
+      return {
+        ...exec,
+        message: `Packaging run executed for order "${order.orderNumber}" (FG lot ${exec.finishedLot.lotNumber}).`,
+        workflow: identifyOrderWorkflow("PACKAGING"),
+        materialFlow: "WIP → Packaging → Finished Goods",
+      };
+    }
+    const runs = await packagingService.listPackagingRuns(tenantId, order.id);
     return {
       success: true,
-      message: `Order "${order.orderNumber}" identified as Packaging order (WIP → Packaging → Finished Goods). Packaging execution is strictly managed under Developer 2 scope.`,
+      message: `Order "${order.orderNumber}" is ready for Packaging execution (WIP → Packaging → Finished Goods).`,
       workflow: identifyOrderWorkflow("PACKAGING"),
       materialFlow: "WIP → Packaging → Finished Goods",
       orderId: order.id,
       orderNumber: order.orderNumber,
       status: order.status,
-      developerScope: "DEVELOPER_2_PACKAGING",
-      executionImplemented: false,
+      executionImplemented: true,
+      packagingRunsCount: runs.length,
+      latestPackagingRun: runs[0] || null,
     };
   }
 
@@ -1418,8 +1552,8 @@ export class ProductionService {
                initial_quantity = initial_quantity + $1,
                status = 'QUARANTINED',
                updated_at = NOW()
-           WHERE id = $2;`,
-          [qtyToReceive, lotId]
+           WHERE id = $2 AND tenant_id = $3;`,
+          [qtyToReceive, lotId, tenantId]
         );
       } else {
         const insLot = await client.query(
@@ -1470,8 +1604,8 @@ export class ProductionService {
         await client.query(
           `UPDATE public.finished_goods
            SET quantity = $1, qa_status = 'Pending QA Release', shipment_status = 'Hold - Awaiting QA', updated_at = NOW()
-           WHERE id = $2;`,
-          [`${newQty} ${canonicalUom}`, fgExists.rows[0].id]
+           WHERE id = $2 AND tenant_id = $3;`,
+          [`${newQty} ${canonicalUom}`, fgExists.rows[0].id, tenantId]
         );
       } else {
         await client.query(
@@ -1682,6 +1816,27 @@ export class ProductionService {
 
     if (["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(toStatus) && !["IN_PROGRESS", "RUNNING", "PARTIAL"].includes(fromStatus)) {
       await this.assertOrderCanStart(validTenant, order.id);
+      await assertLineSanitationClear(validTenant, { lineId: order.lineId });
+    }
+
+    // R24: Prevent skipping mandatory routing steps before order completion
+    if (["COMPLETED", "QA_PENDING"].includes(toStatus) && !["COMPLETED", "QA_PENDING"].includes(fromStatus)) {
+      const incompleteStepsRes = await pool.query(
+        `SELECT pbs.step_name, pbs.sequence
+           FROM public.processing_batch_steps pbs
+           JOIN public.batches b ON b.id = pbs.processing_batch_id
+          WHERE b.tenant_id = $1::uuid
+            AND b.production_order_id = $2::uuid
+            AND UPPER(COALESCE(pbs.status, '')) NOT IN ('COMPLETED', 'DONE')
+          ORDER BY pbs.sequence ASC
+          LIMIT 1`,
+        [validTenant, order.id]
+      ).catch(() => ({ rows: [] }));
+      if (incompleteStepsRes.rows[0]) {
+        throw new BusinessRuleError(
+          `Cannot complete Production Order '${order.orderNumber}' (R24): mandatory routing step '${incompleteStepsRes.rows[0].step_name}' (sequence ${incompleteStepsRes.rows[0].sequence}) is not yet COMPLETED.`
+        );
+      }
     }
 
     const updateData: any = {
@@ -1804,22 +1959,46 @@ export class ProductionService {
     const tid = requireTenantId(tenantId);
     const client = await pool.connect();
     try {
-      const step = Number(input.stepNumber || 1) + 1;
+      const stepNumber = Number(input.stepNumber || 1);
+      const nextStep = stepNumber + 1;
       // Progress tracking only: completing a batch must go through completeProcessingBatch (weighing,
       // steps, timers and CCP evidence are verified there). This endpoint used to mark batches "Completed".
-      if (step >= 6) {
+      if (nextStep >= 6) {
         throw new BusinessRuleError("Use batch completion to complete the batch; it verifies weighings, steps and CCP records.");
       }
-      const progress = Math.min(100, Math.round((step / 6) * 100));
+      const progress = Math.min(100, Math.round((nextStep / 6) * 100));
       const res = await client.query(`
         UPDATE batches
         SET current_step = $2, progress_percent = $3, updated_at = NOW()
         WHERE (id::text = $1 OR batch_number = $1) AND tenant_id = $4
           AND UPPER(status) IN ('PROCESSING', 'IN_PROGRESS', 'IN_PROCESS')
-        RETURNING status;
-      `, [batchId, step, progress, tid]);
+        RETURNING id, batch_number, status;
+      `, [batchId, nextStep, progress, tid]);
       if (!res.rows[0]) throw new NotFoundError(`Processing batch "${batchId}" (in progress)`);
-      return { id: batchId, currentStep: step, progressPercent: progress, status: res.rows[0].status };
+
+      const resolvedBatchId = res.rows[0].id;
+      const stepName = String(input.stepName || input.name || `Step ${stepNumber}`).trim();
+      const paramsJson = input.parameters && typeof input.parameters === "object" ? input.parameters : {};
+      const operatorUuid = isValidUuid(input.operatorId) ? input.operatorId : (isValidUuid(userId) ? userId : null);
+      const startedAt = input.startedAt ? new Date(input.startedAt) : new Date();
+      const completedAt = input.completedAt ? new Date(input.completedAt) : new Date();
+
+      const stepRes = await client.query(
+        `INSERT INTO public.batch_steps (
+           batch_id, step_number, step_name, status, operator_id, parameters, started_at, completed_at, notes
+         ) VALUES ($1::uuid, $2, $3, 'COMPLETED', $4::uuid, $5::jsonb, $6, $7, $8)
+         RETURNING id, step_number, step_name, status, operator_id, parameters, started_at, completed_at, notes`,
+        [resolvedBatchId, stepNumber, stepName, operatorUuid, JSON.stringify(paramsJson), startedAt, completedAt, input.notes || null]
+      );
+
+      return {
+        id: resolvedBatchId,
+        batchNumber: res.rows[0].batch_number,
+        currentStep: nextStep,
+        progressPercent: progress,
+        status: res.rows[0].status,
+        recordedStep: stepRes.rows[0],
+      };
     } finally {
       client.release();
     }
@@ -5629,6 +5808,9 @@ export class ProductionService {
 
       const batch = batchRes.rows[0];
 
+      // R21: Enforce sanitation clearance before starting recipe execution
+      await assertLineSanitationClear(tenantId, { batchId: batch.batchId });
+
       // 2. Validate Order Type (Must be PROCESSING batch)
       const orderTypeUpper = String(batch.orderType || "").trim().toUpperCase();
       if (orderTypeUpper !== "PROCESSING") {
@@ -5997,6 +6179,9 @@ export class ProductionService {
       }
 
       const batch = batchRes.rows[0];
+
+      // R21: Enforce sanitation clearance before starting recipe execution
+      await assertLineSanitationClear(tenantId, { batchId: batch.batchId });
 
       // 2. Validate Order Type (Must be PROCESSING batch)
       const orderTypeUpper = String(batch.orderType || "").trim().toUpperCase();
@@ -7354,6 +7539,23 @@ export class ProductionService {
         throw new NotFoundError(`Processing Batch Step "${trimmedStepId}" does not exist`);
       }
 
+      // R24: Enforce mandatory sequential routing steps — cannot skip prior incomplete step(s)
+      const priorIncompleteRes = await client.query(
+        `SELECT step_name, sequence, status
+           FROM public.processing_batch_steps
+          WHERE processing_batch_id = $1::uuid
+            AND sequence < $2
+            AND UPPER(COALESCE(status, '')) NOT IN ('COMPLETED', 'DONE')
+          ORDER BY sequence ASC
+          LIMIT 1`,
+        [batch.batchId, Number(stepRes.rows[0].sequence || 0)]
+      );
+      if (priorIncompleteRes.rows[0]) {
+        throw new BusinessRuleError(
+          `Cannot skip mandatory routing step (R24): step '${priorIncompleteRes.rows[0].step_name}' (sequence ${priorIncompleteRes.rows[0].sequence}) must be COMPLETED before recording parameters for '${stepRes.rows[0].stepName}'.`
+        );
+      }
+
       const step = stepRes.rows[0];
       if (String(step.processingBatchId) !== String(batch.batchId)) {
         throw new ValidationError(
@@ -7781,6 +7983,9 @@ export class ProductionService {
 
       const batch = batchRes.rows[0];
 
+      // R21: Enforce sanitation clearance before starting batch step processing
+      await assertLineSanitationClear(tenantId, { batchId: batch.batchId });
+
       // 2. Validate Order Type (Must be PROCESSING)
       const orderTypeUpper = String(batch.orderType || "").trim().toUpperCase();
       if (orderTypeUpper !== "PROCESSING") {
@@ -7840,6 +8045,23 @@ export class ProductionService {
       }
       if (step.plantId && effectivePlantId && String(step.plantId) !== String(effectivePlantId)) {
         throw new ValidationError("Plant mismatch on batch step");
+      }
+
+      // R24: Enforce mandatory sequential routing steps — cannot start step N while step < N is incomplete
+      const priorIncompleteStepRes = await client.query(
+        `SELECT step_name, sequence, status
+           FROM public.processing_batch_steps
+          WHERE processing_batch_id = $1::uuid
+            AND sequence < $2
+            AND UPPER(COALESCE(status, '')) NOT IN ('COMPLETED', 'DONE')
+          ORDER BY sequence ASC
+          LIMIT 1`,
+        [batch.batchId, Number(step.sequence || 0)]
+      );
+      if (priorIncompleteStepRes.rows[0]) {
+        throw new BusinessRuleError(
+          `Cannot skip mandatory routing step (R24): step '${priorIncompleteStepRes.rows[0].step_name}' (sequence ${priorIncompleteStepRes.rows[0].sequence}) must be COMPLETED before starting '${step.stepName}'.`
+        );
       }
 
       // 5. Prevent duplicate active timing record for this step
@@ -9192,6 +9414,26 @@ export class ProductionService {
         };
       }
 
+      // 8b. R29 Mass-Balance Guard: reject scrap that makes output + total scrap exceed batch input
+      const existingScrapRes = await client.query(
+        `SELECT quantity, uom FROM public.batch_scrap_loss_records WHERE processing_batch_id = $1`,
+        [batch.batchId]
+      );
+      let existingScrapInBatchUom = 0;
+      for (const sr of existingScrapRes.rows) {
+        const c = convertQuantity(Number(sr.quantity || 0), String(sr.uom || batchUom), batchUom);
+        existingScrapInBatchUom += c.compatible ? c.convertedQuantity : Number(sr.quantity || 0);
+      }
+      const newScrapConv = convertQuantity(quantity, scrapUom, batchUom);
+      const newScrapInBatchUom = newScrapConv.compatible ? newScrapConv.convertedQuantity : quantity;
+      const batchInputCap = Number(batch.targetVolume || 0);
+      const batchOutputQty = Number(batch.actualVolume || 0);
+      if (batchInputCap > 0 && batchOutputQty + existingScrapInBatchUom + newScrapInBatchUom > batchInputCap + 1e-6) {
+        throw new BusinessRuleError(
+          `Mass-balance violation (R29): output (${batchOutputQty}) + total scrap (${Number((existingScrapInBatchUom + newScrapInBatchUom).toFixed(4))}) exceeds batch input (${batchInputCap} ${batchUom}).`
+        );
+      }
+
       // 9. Persist Scrap / Loss Record
       const recordedBy = userContext?.userName || userContext?.email || userContext?.userId || "Unknown user";
       const recordedAt = validated.recordedAt ? new Date(validated.recordedAt) : new Date();
@@ -9424,21 +9666,12 @@ export class ProductionService {
       distinctReasonsRes.rows.forEach(r => { if (r.reason) reasonsSet.add(r.reason); });
       defaultReasons.forEach(re => reasonsSet.add(re));
 
-      // 6. Aggregate total scrap quantity normalized to batch UOM
+      // 6. Aggregate total scrap quantity normalized to the batch's actual UOM (R29: do not force non-KG batches to KG)
+      const targetBatchUom = String(batch.batchUom || "KG").trim();
       let totalScrapQuantity = 0;
       records.forEach(r => {
-        const u = (r.uom || "").trim().toUpperCase();
-        if (["G", "GRAM", "GRAMS"].includes(u)) {
-          totalScrapQuantity += r.quantity * 0.001;
-        } else if (["MG"].includes(u)) {
-          totalScrapQuantity += r.quantity * 0.000001;
-        } else if (["TON", "TONS", "MT"].includes(u)) {
-          totalScrapQuantity += r.quantity * 1000;
-        } else if (["LB", "LBS"].includes(u)) {
-          totalScrapQuantity += r.quantity * 0.453592;
-        } else {
-          totalScrapQuantity += r.quantity;
-        }
+        const conv = convertQuantity(Number(r.quantity || 0), String(r.uom || targetBatchUom), targetBatchUom);
+        totalScrapQuantity += conv.compatible ? conv.convertedQuantity : Number(r.quantity || 0);
       });
       totalScrapQuantity = Math.round(totalScrapQuantity * 10000) / 10000;
 
@@ -9446,7 +9679,7 @@ export class ProductionService {
         success: true,
         batchId: batch.batchId,
         batchNumber: batch.batchNumber,
-        batchUom: batch.batchUom,
+        batchUom: targetBatchUom,
         totalScrapQuantity,
         recordsCount: records.length,
         categories: Array.from(categoriesSet),
@@ -9458,6 +9691,90 @@ export class ProductionService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * R29: Mass-Balance Reconciliation for a Batch:
+   * Input = Good Output + Waste/Scrap + Process Loss + Remaining WIP (all normalized to batch UOM).
+   */
+  async reconcileBatchMassBalance(tenantId: string, batchIdOrNumber: string) {
+    const tId = requireTenantId(tenantId);
+    const ref = String(batchIdOrNumber || "").trim();
+    if (!ref) throw new ValidationError("batchId or batchNumber is required.");
+
+    const batchRes = await pool.query(
+      `SELECT b.id, b.batch_number, b.production_order_id, b.status, b.uom,
+              b.target_volume, b.actual_volume, po.order_number
+         FROM public.batches b
+         LEFT JOIN public.production_orders po ON po.id = b.production_order_id
+        WHERE b.tenant_id = $1::uuid AND (b.id::text = $2 OR LOWER(b.batch_number) = LOWER($2))
+        LIMIT 1`,
+      [tId, ref]
+    );
+    const batch = batchRes.rows[0];
+    if (!batch) throw new NotFoundError("Batch", `Batch '${ref}' not found.`);
+
+    const batchUom = String(batch.uom || "KG").trim();
+
+    // 1. Sum net issued input (CONSUMPTION/ISSUE minus RETURN) for this batch/order in batch UOM
+    const txRes = await pool.query(
+      `SELECT type, quantity, uom
+         FROM public.inventory_transactions
+        WHERE tenant_id = $1::uuid
+          AND (reference_id = $2 OR reference_id = $3 OR reference_id = $4 OR reference_id LIKE $5)`,
+      [tId, batch.id, batch.batch_number, batch.production_order_id || "", `%${batch.batch_number}%`]
+    );
+    let ledgerInput = 0;
+    for (const tx of txRes.rows) {
+      const t = String(tx.type || "").toUpperCase();
+      const conv = convertQuantity(Number(tx.quantity || 0), String(tx.uom || batchUom), batchUom);
+      const q = conv.compatible ? conv.convertedQuantity : Number(tx.quantity || 0);
+      if (t === "CONSUMPTION" || t === "ISSUE") ledgerInput += q;
+      else if (t === "RETURN") ledgerInput -= q;
+    }
+
+    const totalInput = Number((ledgerInput > 0 ? ledgerInput : Number(batch.target_volume || 0)).toFixed(4));
+    const goodOutput = Number(Number(batch.actual_volume || 0).toFixed(4));
+
+    // 2. Sum waste/scrap in batch UOM
+    const scrapRes = await pool.query(
+      `SELECT quantity, uom FROM public.batch_scrap_loss_records
+        WHERE tenant_id = $1::uuid AND processing_batch_id = $2::uuid`,
+      [tId, batch.id]
+    ).catch(() => ({ rows: [] }));
+    let totalWaste = 0;
+    for (const sr of scrapRes.rows) {
+      const conv = convertQuantity(Number(sr.quantity || 0), String(sr.uom || batchUom), batchUom);
+      totalWaste += conv.compatible ? conv.convertedQuantity : Number(sr.quantity || 0);
+    }
+    totalWaste = Number(totalWaste.toFixed(4));
+
+    const remainingWip = ["COMPLETED", "RELEASED", "CLOSED"].includes(String(batch.status || "").toUpperCase())
+      ? 0
+      : Number(Math.max(0, totalInput - goodOutput - totalWaste).toFixed(4));
+    const processLoss = ["COMPLETED", "RELEASED", "CLOSED"].includes(String(batch.status || "").toUpperCase())
+      ? Number(Math.max(0, totalInput - goodOutput - totalWaste).toFixed(4))
+      : 0;
+    const balanceVariance = Number((totalInput - (goodOutput + totalWaste + processLoss + remainingWip)).toFixed(4));
+    const isImpossible = totalInput > 0 && (goodOutput + totalWaste) > totalInput + 1e-6;
+    const yieldPercent = totalInput > 0 ? Number(((goodOutput / totalInput) * 100).toFixed(2)) : null;
+
+    return {
+      batchId: batch.id,
+      batchNumber: batch.batch_number,
+      orderNumber: batch.order_number || null,
+      status: batch.status,
+      uom: batchUom,
+      totalInput,
+      goodOutput,
+      totalWaste,
+      processLoss,
+      remainingWip,
+      balanceVariance,
+      reconciled: !isImpossible && Math.abs(balanceVariance) <= 1e-4,
+      isImpossible,
+      yieldPercent,
+    };
   }
 
   /**

@@ -1049,16 +1049,15 @@ export class AdminService {
     let mappedDbLogs: any[] = [];
     try {
       const isTenantUuid = typeof tenantId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId);
-      const dbLogs = isTenantUuid
-        ? await db
-            .select()
-            .from(auditLogs)
-            .where(eq(auditLogs.tenantId, tenantId))
-            .orderBy(sql`${auditLogs.createdAt} DESC`)
-            .limit(100)
-        : [];
+      if (!isTenantUuid) return [];
+      const dbLogs = await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.tenantId, tenantId))
+        .orderBy(sql`${auditLogs.createdAt} DESC`)
+        .limit(100);
 
-      const userList = isTenantUuid ? await db.select().from(users).where(eq(users.tenantId, tenantId as string)) : [];
+      const userList = await db.select().from(users).where(eq(users.tenantId, tenantId));
 
       mappedDbLogs = dbLogs.map((log, index) => {
         const user = userList.find((u) => u.id === log.userId);
@@ -1153,36 +1152,9 @@ export class AdminService {
     };
   }
 
-  async updateActivityLog(tenantId: string | undefined, logId: string, data: { action?: string; category?: string }) {
-    try {
-      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(logId);
-      let targetId = logId;
-      if (!isUuid) {
-        const indexMatch = logId.match(/ACT-(\d+)/i);
-        if (indexMatch) {
-          const indexNum = parseInt(indexMatch[1], 10) - 801;
-          const logs = isUuidString(tenantId)
-            ? await db.select().from(auditLogs).where(eq(auditLogs.tenantId, tenantId)).orderBy(sql`${auditLogs.createdAt} DESC`).limit(150)
-            : [];
-          if (logs[indexNum]) targetId = logs[indexNum].id;
-        }
-      }
-      if (!isUuidString(tenantId)) throw new ValidationError("Authenticated organization is required.");
-      const updateValues: any = {};
-      if (data.action) updateValues.action = data.action;
-      if (data.category) updateValues.entityType = data.category;
-      const [updated] = await db
-        .update(auditLogs)
-        .set(updateValues)
-        .where(and(eq(auditLogs.id, targetId), eq(auditLogs.tenantId, tenantId)))
-        .returning();
-      if (!updated) throw new NotFoundError(`Audit log ${logId} not found.`);
-      return { success: true, updated };
-    } catch (err: any) {
-      if (err instanceof ValidationError || err instanceof NotFoundError) throw err;
-      console.warn("updateActivityLog error:", err.message);
-      return { success: false, message: err.message };
-    }
+  async updateActivityLog(_tenantId: string | undefined, _logId: string, _data: { action?: string; category?: string }) {
+    // Rule D8 / R05: Audit logs are immutable and must never be altered.
+    throw new ForbiddenError("Audit logs are immutable and cannot be modified.");
   }
 
   async deleteActivityLog(_tenantId: string | undefined, _logId: string) {
@@ -2087,36 +2059,47 @@ export class AdminService {
   }
 
   async scanDataHealth(tenantId?: string) {
+    if (!isUuidString(tenantId)) {
+      return {
+        summary: { completeness: 100, totalAnomalies: 0, missingCount: 0, duplicatesCount: 0, staleCount: 0, invalidReferencesCount: 0, brokenRelationshipsCount: 0, autoFixRules: 0, integrityTarget: 100 },
+        missingData: [], duplicates: [], staleRecords: [], invalidReferences: [], brokenRelationships: []
+      };
+    }
     try {
       const [missingRes, dupRes, invRes, brkRes, stlRes] = await Promise.all([
         db.execute(sql`
           SELECT id, table_name AS "table", record_key AS "recordKey", field_name AS "field",
                  suggestion, status, created_at AS "createdAt"
           FROM public.data_health_missing
+          WHERE tenant_id = ${tenantId}::uuid
           ORDER BY created_at ASC
         `),
         db.execute(sql`
           SELECT id, entity_type AS "entityType", primary_record AS "primaryRecord",
                  duplicate_record AS "duplicateRecord", similarity, status, created_at AS "createdAt"
           FROM public.data_health_duplicates
+          WHERE tenant_id = ${tenantId}::uuid
           ORDER BY created_at ASC
         `),
         db.execute(sql`
           SELECT id, parent_table AS "parentTable", referenced_field AS "referencedField",
                  foreign_id AS "foreignId", issue, status, created_at AS "createdAt"
           FROM public.data_health_invalid_references
+          WHERE tenant_id = ${tenantId}::uuid
           ORDER BY created_at ASC
         `),
         db.execute(sql`
           SELECT id, from_entity AS "fromEntity", to_entity AS "toEntity",
                  relationship, issue, status, created_at AS "createdAt"
           FROM public.data_health_broken_relationships
+          WHERE tenant_id = ${tenantId}::uuid
           ORDER BY created_at ASC
         `),
         db.execute(sql`
           SELECT id, name, table_name AS "table", last_produced AS "lastProduced",
                  inventory_on_hand AS "inventoryOnHand", status, created_at AS "createdAt"
           FROM public.data_health_stale_records
+          WHERE tenant_id = ${tenantId}::uuid
           ORDER BY created_at ASC
         `),
       ]);
@@ -2158,49 +2141,50 @@ export class AdminService {
   }
 
   async createDataHealthRecord(tenantId: string | undefined, category: string, input: any) {
+    const validTenant = requireTenantId(tenantId);
     const cat = category.toLowerCase().replace(/[-_]/g, "");
     if (cat.includes("missing")) {
       const id = input.id || `MD-0${Date.now().toString().slice(-3)}`;
       await db.execute(sql`
-        INSERT INTO public.data_health_missing (id, table_name, record_key, field_name, suggestion, status, created_at, updated_at)
-        VALUES (${id}, ${input.table || input.tableName || "Item Master"}, ${input.recordKey || "SKU-Custom"}, ${input.field || input.fieldName || "Standard Cost"}, ${input.suggestion || "Review attribute"}, ${input.status || "Open"}, NOW(), NOW())
-        ON CONFLICT (id) DO UPDATE SET table_name = EXCLUDED.table_name, record_key = EXCLUDED.record_key, field_name = EXCLUDED.field_name, suggestion = EXCLUDED.suggestion, status = EXCLUDED.status, updated_at = NOW()
+        INSERT INTO public.data_health_missing (id, tenant_id, table_name, record_key, field_name, suggestion, status, created_at, updated_at)
+        VALUES (${id}, ${validTenant}::uuid, ${input.table || input.tableName || "Item Master"}, ${input.recordKey || "SKU-Custom"}, ${input.field || input.fieldName || "Standard Cost"}, ${input.suggestion || "Review attribute"}, ${input.status || "Open"}, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET table_name = EXCLUDED.table_name, record_key = EXCLUDED.record_key, field_name = EXCLUDED.field_name, suggestion = EXCLUDED.suggestion, status = EXCLUDED.status, updated_at = NOW() WHERE public.data_health_missing.tenant_id = ${validTenant}::uuid
       `);
       return { id, table: input.table || input.tableName || "Item Master", recordKey: input.recordKey || "SKU-Custom", field: input.field || input.fieldName || "Standard Cost", suggestion: input.suggestion || "Review attribute", status: input.status || "Open" };
     }
     if (cat.includes("dup")) {
       const id = input.id || `DUP-0${Date.now().toString().slice(-3)}`;
       await db.execute(sql`
-        INSERT INTO public.data_health_duplicates (id, entity_type, primary_record, duplicate_record, similarity, status, created_at, updated_at)
-        VALUES (${id}, ${input.entityType || "Item Master"}, ${input.primaryRecord || "Primary Record"}, ${input.duplicateRecord || "Duplicate Record"}, ${input.similarity || "95% Match"}, ${input.status || "Potential Duplicate"}, NOW(), NOW())
-        ON CONFLICT (id) DO UPDATE SET entity_type = EXCLUDED.entity_type, primary_record = EXCLUDED.primary_record, duplicate_record = EXCLUDED.duplicate_record, similarity = EXCLUDED.similarity, status = EXCLUDED.status, updated_at = NOW()
+        INSERT INTO public.data_health_duplicates (id, tenant_id, entity_type, primary_record, duplicate_record, similarity, status, created_at, updated_at)
+        VALUES (${id}, ${validTenant}::uuid, ${input.entityType || "Item Master"}, ${input.primaryRecord || "Primary Record"}, ${input.duplicateRecord || "Duplicate Record"}, ${input.similarity || "95% Match"}, ${input.status || "Potential Duplicate"}, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET entity_type = EXCLUDED.entity_type, primary_record = EXCLUDED.primary_record, duplicate_record = EXCLUDED.duplicate_record, similarity = EXCLUDED.similarity, status = EXCLUDED.status, updated_at = NOW() WHERE public.data_health_duplicates.tenant_id = ${validTenant}::uuid
       `);
       return { id, entityType: input.entityType || "Item Master", primaryRecord: input.primaryRecord || "Primary Record", duplicateRecord: input.duplicateRecord || "Duplicate Record", similarity: input.similarity || "95% Match", status: input.status || "Potential Duplicate" };
     }
     if (cat.includes("inv") || cat.includes("ref")) {
       const id = input.id || `REF-0${Date.now().toString().slice(-3)}`;
       await db.execute(sql`
-        INSERT INTO public.data_health_invalid_references (id, parent_table, referenced_field, foreign_id, issue, status, created_at, updated_at)
-        VALUES (${id}, ${input.parentTable || "Parent Table"}, ${input.referencedField || "Foreign Key ID"}, ${input.foreignId || "REF-ID"}, ${input.issue || "Orphaned Reference"}, ${input.status || "Broken Key"}, NOW(), NOW())
-        ON CONFLICT (id) DO UPDATE SET parent_table = EXCLUDED.parent_table, referenced_field = EXCLUDED.referenced_field, foreign_id = EXCLUDED.foreign_id, issue = EXCLUDED.issue, status = EXCLUDED.status, updated_at = NOW()
+        INSERT INTO public.data_health_invalid_references (id, tenant_id, parent_table, referenced_field, foreign_id, issue, status, created_at, updated_at)
+        VALUES (${id}, ${validTenant}::uuid, ${input.parentTable || "Parent Table"}, ${input.referencedField || "Foreign Key ID"}, ${input.foreignId || "REF-ID"}, ${input.issue || "Orphaned Reference"}, ${input.status || "Broken Key"}, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET parent_table = EXCLUDED.parent_table, referenced_field = EXCLUDED.referenced_field, foreign_id = EXCLUDED.foreign_id, issue = EXCLUDED.issue, status = EXCLUDED.status, updated_at = NOW() WHERE public.data_health_invalid_references.tenant_id = ${validTenant}::uuid
       `);
       return { id, parentTable: input.parentTable || "Parent Table", referencedField: input.referencedField || "Foreign Key ID", foreignId: input.foreignId || "REF-ID", issue: input.issue || "Orphaned Reference", status: input.status || "Broken Key" };
     }
     if (cat.includes("brok") || cat.includes("rel")) {
       const id = input.id || `REL-0${Date.now().toString().slice(-3)}`;
       await db.execute(sql`
-        INSERT INTO public.data_health_broken_relationships (id, from_entity, to_entity, relationship, issue, status, created_at, updated_at)
-        VALUES (${id}, ${input.fromEntity || "From Entity"}, ${input.toEntity || "To Entity"}, ${input.relationship || "Operational Flow"}, ${input.issue || "Unlinked Flow"}, ${input.status || "Unlinked"}, NOW(), NOW())
-        ON CONFLICT (id) DO UPDATE SET from_entity = EXCLUDED.from_entity, to_entity = EXCLUDED.to_entity, relationship = EXCLUDED.relationship, issue = EXCLUDED.issue, status = EXCLUDED.status, updated_at = NOW()
+        INSERT INTO public.data_health_broken_relationships (id, tenant_id, from_entity, to_entity, relationship, issue, status, created_at, updated_at)
+        VALUES (${id}, ${validTenant}::uuid, ${input.fromEntity || "From Entity"}, ${input.toEntity || "To Entity"}, ${input.relationship || "Operational Flow"}, ${input.issue || "Unlinked Flow"}, ${input.status || "Unlinked"}, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET from_entity = EXCLUDED.from_entity, to_entity = EXCLUDED.to_entity, relationship = EXCLUDED.relationship, issue = EXCLUDED.issue, status = EXCLUDED.status, updated_at = NOW() WHERE public.data_health_broken_relationships.tenant_id = ${validTenant}::uuid
       `);
       return { id, fromEntity: input.fromEntity || "From Entity", toEntity: input.toEntity || "To Entity", relationship: input.relationship || "Operational Flow", issue: input.issue || "Unlinked Flow", status: input.status || "Unlinked" };
     }
     if (cat.includes("stal")) {
       const id = input.id || `STL-0${Date.now().toString().slice(-3)}`;
       await db.execute(sql`
-        INSERT INTO public.data_health_stale_records (id, name, table_name, last_produced, inventory_on_hand, status, created_at, updated_at)
-        VALUES (${id}, ${input.name || "Stale Record"}, ${input.table || input.tableName || "Item Master"}, ${input.lastProduced || "90+ Days Ago"}, ${input.inventoryOnHand || "0"}, ${input.status || "Stale / Obsolete"}, NOW(), NOW())
-        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, table_name = EXCLUDED.table_name, last_produced = EXCLUDED.last_produced, inventory_on_hand = EXCLUDED.inventory_on_hand, status = EXCLUDED.status, updated_at = NOW()
+        INSERT INTO public.data_health_stale_records (id, tenant_id, name, table_name, last_produced, inventory_on_hand, status, created_at, updated_at)
+        VALUES (${id}, ${validTenant}::uuid, ${input.name || "Stale Record"}, ${input.table || input.tableName || "Item Master"}, ${input.lastProduced || "90+ Days Ago"}, ${input.inventoryOnHand || "0"}, ${input.status || "Stale / Obsolete"}, NOW(), NOW())
+        ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, table_name = EXCLUDED.table_name, last_produced = EXCLUDED.last_produced, inventory_on_hand = EXCLUDED.inventory_on_hand, status = EXCLUDED.status, updated_at = NOW() WHERE public.data_health_stale_records.tenant_id = ${validTenant}::uuid
       `);
       return { id, name: input.name || "Stale Record", table: input.table || input.tableName || "Item Master", lastProduced: input.lastProduced || "90+ Days Ago", inventoryOnHand: input.inventoryOnHand || "0", status: input.status || "Stale / Obsolete" };
     }
@@ -2423,6 +2407,7 @@ export class AdminService {
   // 10. Audit Logs Management
   // ==========================================
   async getAuditLogs(tenantId?: string, query?: string) {
+    if (!isUuidString(tenantId)) return [];
     let logs: any[] = [];
     // Audit trail is strictly per company: no tenant, no rows.
     if (!isUuidString(tenantId)) return [];
@@ -2520,28 +2505,9 @@ export class AdminService {
     }
   }
 
-  async updateAuditLog(tenantId: string | undefined, id: string, data: any) {
-    try {
-      const updatePayload: any = {};
-      if (data.action) updatePayload.action = data.action.toUpperCase();
-      if (data.entityType) updatePayload.entityType = data.entityType;
-      if (data.entityId) updatePayload.entityId = data.entityId;
-      if (data.oldValue !== undefined) updatePayload.oldValues = data.oldValue;
-      if (data.newValue !== undefined) updatePayload.newValues = data.newValue;
-      if (data.notes !== undefined) updatePayload.userAgent = data.notes;
-
-      if (!isUuidString(tenantId)) throw new ValidationError("Authenticated organization is required.");
-      const updated = await db
-        .update(auditLogs)
-        .set(updatePayload)
-        .where(and(eq(auditLogs.tenantId, tenantId), sql`(${auditLogs.id}::text = ${id} OR ${auditLogs.entityId} = ${id})`))
-        .returning();
-      if (updated.length === 0) throw new NotFoundError(`Audit log ${id} not found.`);
-      return { success: true, id, ...data };
-    } catch (e: any) {
-      console.error("updateAuditLog DB error:", e.message);
-      throw e;
-    }
+  async updateAuditLog(_tenantId: string | undefined, _id: string, _data: any) {
+    // Rule D8 / R05: Audit logs are immutable and must never be altered.
+    throw new ForbiddenError("Audit logs are immutable and cannot be modified.");
   }
 
   async deleteAuditLog(_tenantId: string | undefined, _id: string) {
@@ -2553,6 +2519,7 @@ export class AdminService {
   // 7. Data Remediation Execution & Logs
   // ==========================================
   async getRemediationLog(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT 
@@ -2565,6 +2532,7 @@ export class AdminService {
           details,
           created_at AS "createdAt"
         FROM public.data_health_remediations
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY created_at DESC
       `);
       return Array.isArray(res?.rows) ? res.rows : [];
@@ -2575,6 +2543,7 @@ export class AdminService {
   }
 
   async createRemediationLog(tenantId: string | undefined, data: any) {
+    const validTenant = requireTenantId(tenantId);
     const id = data.id || `REM-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
     const rule = data.rule || "Automated Data Health Heuristic";
     const affectedTable = data.affectedTable || data.targetTable || "Item Master";
@@ -2584,8 +2553,8 @@ export class AdminService {
     const details = data.details || "Heuristic remediation applied and verified in DB";
 
     await db.execute(sql`
-      INSERT INTO public.data_health_remediations (id, rule, affected_table, records_healed, status, execution_timestamp, details, created_at, updated_at)
-      VALUES (${id}, ${rule}, ${affectedTable}, ${recordsHealed}, ${status}, ${timestamp}, ${details}, NOW(), NOW())
+      INSERT INTO public.data_health_remediations (id, tenant_id, rule, affected_table, records_healed, status, execution_timestamp, details, created_at, updated_at)
+      VALUES (${id}, ${validTenant}::uuid, ${rule}, ${affectedTable}, ${recordsHealed}, ${status}, ${timestamp}, ${details}, NOW(), NOW())
       ON CONFLICT (id) DO UPDATE SET
         rule = EXCLUDED.rule,
         affected_table = EXCLUDED.affected_table,
@@ -2671,8 +2640,12 @@ export class AdminService {
   // 11. Data Migration Batches (public.data_migration_batches)
   // ==========================================
   async getMigrationBatches(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
-      const rows = await db.select().from(dataMigrationBatches)
+      const rows = await db
+        .select()
+        .from(dataMigrationBatches)
+        .where(eq(dataMigrationBatches.tenantId, tenantId))
         .orderBy(sql`${dataMigrationBatches.createdAt} DESC`);
 
       if (rows && rows.length > 0) {
@@ -2751,65 +2724,121 @@ export class AdminService {
   }
 
   async executeMigrationBatch(tenantId: string | undefined, batchData: any) {
-    let activeTenantId = tenantId;
-    const batchRunId = `RUN-${new Date().toISOString().substring(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
-    try {
-      // No fallback to another company: the caller's tenant is required.
-      activeTenantId = requireTenantId(activeTenantId);
-
-      if (activeTenantId && Array.isArray(batchData?.records) && batchData.records.length > 0) {
-        for (const item of batchData.records) {
-          await db.insert(skus).values({
-            tenantId: activeTenantId,
-            skuCode: item.skuCode || `SKU-MIG-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
-            name: item.name || "Migrated SKU",
-            category: item.category ? item.category.toUpperCase().replace(/\s+/g, "_") : "FINISHED_GOODS",
-            uom: item.uom || "Units",
-            standardCost: item.stdCost ? String(item.stdCost).replace(/[^0-9.]/g, "") : "0.50",
-            isActive: true,
-          }).onConflictDoNothing();
-        }
-      }
-
-
-      const totalRows = batchData?.records?.length || 1420;
-      await db.insert(dataMigrationBatches).values({
-        id: batchRunId,
-        tenantId: activeTenantId || null,
-        target: batchData?.target || "Item & SKU Master Tables",
-        connector: batchData?.connector || "FlowState ERP Legacy Import",
-        transferred: batchData?.recordsTransferred || `${totalRows} / ${totalRows} rows`,
-        conformity: "99.4%",
-        status: "Committed & Verified",
-        recordsCount: totalRows,
-        details: { records: batchData?.records || [] },
-      }).onConflictDoNothing();
-
-      if (activeTenantId) {
-        await db.insert(auditLogs).values({
-          tenantId: activeTenantId,
-          action: "MIGRATION_BATCH_INGESTED",
-          entityType: "DataMigration",
-          entityId: batchRunId,
-          newValues: {
-            batchRunId,
-            datasetTarget: batchData?.target || "Item & SKU Master Tables",
-            sourceConnector: batchData?.connector || "FlowState ERP Legacy Import",
-            recordsTransferred: batchData?.recordsTransferred || `${totalRows} rows`,
-            conformity: "99.4%",
-            status: "Committed & Verified",
-          },
-          ipAddress: "192.168.1.10",
-        });
-      }
-    } catch (e: any) {
-      console.warn("executeMigrationBatch DB error:", e.message);
+    const activeTenantId = requireTenantId(tenantId);
+    const records = Array.isArray(batchData?.records) ? batchData.records : null;
+    if (!records || records.length === 0) {
+      throw new ValidationError("Migration batch requires a non-empty 'records' array (R44).");
     }
+
+    const batchRunId = `RUN-${new Date().toISOString().substring(0, 10).replace(/-/g, "")}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+
+    // Load existing SKU codes for this tenant to detect duplicates accurately
+    const existingRows = await db
+      .select({ skuCode: skus.skuCode })
+      .from(skus)
+      .where(eq(skus.tenantId, activeTenantId));
+    const existingCodes = new Set(existingRows.map((r) => String(r.skuCode || "").trim().toUpperCase()));
+    const seenInBatch = new Set<string>();
+
+    let importedCount = 0;
+    const rejectedRecords: Array<{ index: number; skuCode: string | null; reason: string }> = [];
+
+    for (let i = 0; i < records.length; i++) {
+      const item = records[i];
+      const rawCode = String(item?.skuCode || "").trim();
+      const rawName = String(item?.name || "").trim();
+      if (!rawCode) {
+        rejectedRecords.push({ index: i, skuCode: null, reason: "Missing required skuCode" });
+        continue;
+      }
+      if (!rawName) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: "Missing required name" });
+        continue;
+      }
+      const normCode = rawCode.toUpperCase();
+      if (existingCodes.has(normCode) || seenInBatch.has(normCode)) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: "Duplicate SKU code" });
+        continue;
+      }
+      const rawCost = item.stdCost !== undefined && item.stdCost !== null ? String(item.stdCost).replace(/[^0-9.-]/g, "") : "0";
+      const parsedCost = Number(rawCost);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: "Invalid negative or non-numeric stdCost" });
+        continue;
+      }
+
+      try {
+        await db.insert(skus).values({
+          tenantId: activeTenantId,
+          skuCode: rawCode,
+          name: rawName,
+          category: item.category ? String(item.category).toUpperCase().replace(/\s+/g, "_") : "FINISHED_GOODS",
+          uom: item.uom || "Units",
+          standardCost: parsedCost.toFixed(2),
+          shelfLifeDays: Number(item.shelfLifeDays) > 0 ? Number(item.shelfLifeDays) : 30,
+          isActive: true,
+        });
+        seenInBatch.add(normCode);
+        existingCodes.add(normCode);
+        importedCount += 1;
+      } catch (insErr: any) {
+        rejectedRecords.push({ index: i, skuCode: rawCode, reason: insErr?.message || "Insert rejected" });
+      }
+    }
+
+    const totalCount = records.length;
+    const rejectedCount = rejectedRecords.length;
+    const conformity = `${((importedCount / totalCount) * 100).toFixed(1)}%`;
+    const batchStatus = importedCount === totalCount
+      ? "Committed & Verified"
+      : importedCount > 0
+        ? "Completed With Rejections"
+        : "Rejected";
+
+    await db.insert(dataMigrationBatches).values({
+      id: batchRunId,
+      tenantId: activeTenantId,
+      target: batchData?.target || "Item & SKU Master Tables",
+      connector: batchData?.connector || "CSV / JSON Import",
+      transferred: `${importedCount} / ${totalCount} rows`,
+      conformity,
+      status: batchStatus,
+      recordsCount: importedCount,
+      details: {
+        totalCount,
+        importedCount,
+        rejectedCount,
+        rejectedRecords,
+      },
+    }).onConflictDoNothing();
+
+    await db.insert(auditLogs).values({
+      tenantId: activeTenantId,
+      action: "MIGRATION_BATCH_INGESTED",
+      entityType: "DataMigration",
+      entityId: batchRunId,
+      newValues: {
+        batchRunId,
+        datasetTarget: batchData?.target || "Item & SKU Master Tables",
+        sourceConnector: batchData?.connector || "CSV / JSON Import",
+        totalCount,
+        importedCount,
+        rejectedCount,
+        conformity,
+        status: batchStatus,
+      },
+    });
 
     return {
       success: true,
       batchRunId,
-      message: `Batch ${batchRunId} ingested and committed to database successfully.`,
+      totalCount,
+      importedCount,
+      rejectedCount,
+      conformity,
+      status: batchStatus,
+      rejectedRecords,
+      message: `Batch ${batchRunId}: ${importedCount}/${totalCount} imported (${rejectedCount} rejected).`,
     };
   }
 
@@ -2855,7 +2884,9 @@ export class AdminService {
     const auditCountRes: any = await db.execute(sql`SELECT count(*) as cnt FROM audit_logs WHERE tenant_id = ${scopedTenantId}::uuid`);
     const auditEventCount = Number(auditCountRes?.rows?.[0]?.cnt || 0);
 
-    const uptimeSec = Math.floor(process.uptime());
+    const { getObservabilityMetrics } = await import("../../shared/utils/observability.js");
+    const obs = getObservabilityMetrics();
+    const uptimeSec = obs.uptimeSeconds;
     const days = Math.floor(uptimeSec / 86400);
     const hours = Math.floor((uptimeSec % 86400) / 3600);
     const minutes = Math.floor((uptimeSec % 3600) / 60);
@@ -2864,14 +2895,21 @@ export class AdminService {
     const reportsList = await this.getSystemGovernanceReports(scopedTenantId);
 
     return {
+      uptimeSeconds: uptimeSec,
       uptime: serverUptime,
       uptimeStatus: "Server uptime since last restart",
       uptimeTarget: null,
       dbStorage: dbSize,
       dbStorageLimit: null,
       dbStorageUtilization: null,
-      apiLatencyMs: dbLatencyMs,
-      apiLatencyP99: null,
+      dbLatencyMs,
+      apiLatencyMs: obs.latencyMs.avg ?? dbLatencyMs,
+      apiLatencyP50Ms: obs.latencyMs.p50,
+      apiLatencyP95Ms: obs.latencyMs.p95,
+      apiLatencyP99: obs.latencyMs.p99 !== null ? `${obs.latencyMs.p99} ms` : null,
+      totalRequests: obs.totalRequests,
+      serverErrorCount: obs.serverErrorCount,
+      errorRatePercent: obs.errorRatePercent,
       seatLicensesUsed: totalUsers,
       seatLicensesTotal: seatLimit,
       seatLicensesAvailable: seatLimit !== null ? Math.max(0, seatLimit - totalUsers) : null,
@@ -3004,12 +3042,14 @@ export class AdminService {
 
   // 1. INDUSTRIAL IOT GATEWAYS (public.iot_gateways)
   async getIoTGateways(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT id, name, protocol, endpoint_url AS "endpointUrl", connected_nodes AS "connectedNodes",
                telemetry_rate AS "telemetryRate", status, last_ping_at AS "lastPingAt",
                created_at AS "createdAt", updated_at AS "updatedAt"
         FROM public.iot_gateways
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY created_at ASC
       `);
       if (Array.isArray(res?.rows) && res.rows.length > 0) {
@@ -3033,6 +3073,7 @@ export class AdminService {
   }
 
   async createIoTGateway(tenantId: string | undefined, input: any) {
+    const validTenant = requireTenantId(tenantId);
     const rawId = input.id || `IOT-0${Date.now().toString().slice(-3)}`;
     const nameVal = String(input.name || "").trim();
     const protoVal = String(input.protocol || "").trim();
@@ -3040,28 +3081,25 @@ export class AdminService {
     if (!protoVal) throw new ValidationError("Gateway protocol is required.");
     const epVal = input.endpointUrl || "";
     const nodesVal = input.connectedNodes !== undefined ? Number(input.connectedNodes) : 0;
-    const rateVal = input.telemetryRate || null;
+    const rateVal = input.telemetryRate || "10 Hz";
     const statVal = input.status || "Configured";
 
-    try {
-      await db.execute(sql`
-        INSERT INTO public.iot_gateways (
-          id, name, protocol, endpoint_url, connected_nodes, telemetry_rate, status, last_ping_at, created_at, updated_at
-        ) VALUES (
-          ${rawId}, ${nameVal}, ${protoVal}, ${epVal}, ${nodesVal}, ${rateVal}, ${statVal}, NOW(), NOW(), NOW()
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          protocol = EXCLUDED.protocol,
-          endpoint_url = EXCLUDED.endpoint_url,
-          connected_nodes = EXCLUDED.connected_nodes,
-          telemetry_rate = EXCLUDED.telemetry_rate,
-          status = EXCLUDED.status,
-          updated_at = NOW()
-      `);
-    } catch (err: any) {
-      console.warn("DB createIoTGateway error:", err.message);
-    }
+    await db.execute(sql`
+      INSERT INTO public.iot_gateways (
+        id, tenant_id, name, protocol, endpoint_url, connected_nodes, telemetry_rate, status, last_ping_at, created_at, updated_at
+      ) VALUES (
+        ${rawId}, ${validTenant}::uuid, ${nameVal}, ${protoVal}, ${epVal}, ${nodesVal}, ${rateVal}, ${statVal}, NOW(), NOW(), NOW()
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name,
+        protocol = EXCLUDED.protocol,
+        endpoint_url = EXCLUDED.endpoint_url,
+        connected_nodes = EXCLUDED.connected_nodes,
+        telemetry_rate = EXCLUDED.telemetry_rate,
+        status = EXCLUDED.status,
+        updated_at = NOW()
+      WHERE public.iot_gateways.tenant_id = ${validTenant}::uuid
+    `);
 
     return {
       id: rawId,
@@ -3222,11 +3260,13 @@ export class AdminService {
   }
 
   async getERPEvents(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT id, time, event_type AS "type", entity_scope AS "scope",
                records_processed AS "count", status, created_at AS "createdAt"
         FROM public.erp_sync_events
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY created_at DESC
       `);
       if (Array.isArray(res?.rows) && res.rows.length > 0) {
@@ -3259,11 +3299,13 @@ export class AdminService {
 
   // 3. BARCODE SYMBOLOGIES (public.barcode_formats)
   async getBarcodeFormats(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT id, standard, use_case AS "useCase", ai_app_prefix AS "aiAppPrefix",
                status, created_at AS "createdAt", updated_at AS "updatedAt"
         FROM public.barcode_formats
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY created_at ASC
       `);
       if (Array.isArray(res?.rows) && res.rows.length > 0) {
@@ -3284,6 +3326,7 @@ export class AdminService {
   }
 
   async createBarcodeFormat(tenantId: string | undefined, input: any) {
+    const validTenant = requireTenantId(tenantId);
     const rawId = input.id || `BC-0${Date.now().toString().slice(-3)}`;
     const stdVal = input.standard || "GS1-128 (UCC/EAN-128)";
     const ucVal = input.useCase || "Packaging & Pallet Logistics";
@@ -3293,9 +3336,9 @@ export class AdminService {
     try {
       await db.execute(sql`
         INSERT INTO public.barcode_formats (
-          id, standard, use_case, ai_app_prefix, status, created_at, updated_at
+          id, tenant_id, standard, use_case, ai_app_prefix, status, created_at, updated_at
         ) VALUES (
-          ${rawId}, ${stdVal}, ${ucVal}, ${aiVal}, ${statVal}, NOW(), NOW()
+          ${rawId}, ${validTenant}::uuid, ${stdVal}, ${ucVal}, ${aiVal}, ${statVal}, NOW(), NOW()
         )
         ON CONFLICT (id) DO UPDATE SET
           standard = EXCLUDED.standard,
@@ -3303,6 +3346,7 @@ export class AdminService {
           ai_app_prefix = EXCLUDED.ai_app_prefix,
           status = EXCLUDED.status,
           updated_at = NOW()
+        WHERE public.barcode_formats.tenant_id = ${validTenant}::uuid
       `);
     } catch (err: any) {
       console.warn("DB createBarcodeFormat error:", err.message);
@@ -3350,11 +3394,13 @@ export class AdminService {
 
   // 4. REST API KEYS (public.api_keys)
   async getApiKeys(tenantId?: string) {
+    if (!isUuidString(tenantId)) return [];
     try {
       const res = await db.execute(sql`
         SELECT id, name, key_masked AS "keyMasked", rate_limit AS "rateLimit",
                status, created_at AS "created", updated_at AS "updatedAt"
         FROM public.api_keys
+        WHERE tenant_id = ${tenantId}::uuid
         ORDER BY created_at ASC
       `);
       if (Array.isArray(res?.rows) && res.rows.length > 0) {
@@ -3375,28 +3421,26 @@ export class AdminService {
   }
 
   async createApiKey(tenantId: string | undefined, input: any) {
+    const validTenant = requireTenantId(tenantId);
     const rawId = input.id || `KEY-0${Date.now().toString().slice(-3)}`;
     const nameVal = input.name || "Enterprise Integration Key";
     const keyVal = `mfg_live_${crypto.randomUUID().slice(0, 8)}••••••••••••••••`;
     const rateVal = input.rateLimit || "500 req/min";
     const statVal = input.status || "Active";
 
-    try {
-      await db.execute(sql`
-        INSERT INTO public.api_keys (
-          id, name, key_masked, rate_limit, status, created_at, updated_at
-        ) VALUES (
-          ${rawId}, ${nameVal}, ${keyVal}, ${rateVal}, ${statVal}, NOW(), NOW()
-        )
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          rate_limit = EXCLUDED.rate_limit,
-          status = EXCLUDED.status,
-          updated_at = NOW()
-      `);
-    } catch (err: any) {
-      console.warn("DB createApiKey error:", err.message);
-    }
+    await db.execute(sql`
+      INSERT INTO public.api_keys (
+        id, tenant_id, name, key_masked, rate_limit, status, created_at, updated_at
+      ) VALUES (
+        ${rawId}, ${validTenant}::uuid, ${nameVal}, ${keyVal}, ${rateVal}, ${statVal}, NOW(), NOW()
+      )
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name,
+        rate_limit = EXCLUDED.rate_limit,
+        status = EXCLUDED.status,
+        updated_at = NOW()
+      WHERE public.api_keys.tenant_id = ${validTenant}::uuid
+    `);
 
     return {
       id: rawId,

@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import crypto from "crypto";
+import bcrypt from "bcryptjs";
 import { buildApp } from "../src/app.js";
 import { db, pool } from "../src/config/database.js";
 import { seedDemoCompany, DEMO_PASSWORD, DEMO_PIN } from "../src/scripts/seed-demo-company.js";
 import { eq, and } from "drizzle-orm";
-import { inventoryLots, batches, qaReleases, qualityHolds, deviations, workOrders, productionOrders } from "../src/db/schema/index.js";
+import { inventoryLots, batches, qaReleases, qualityHolds, deviations, workOrders, productionOrders, users, roles } from "../src/db/schema/index.js";
 
 describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
@@ -322,7 +323,9 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
     });
     expect([200, 201]).toContain(ccpRecheckRes.statusCode);
 
-    const qaReleaseRes = await app.inject({
+    // R31: Dual-signature QA release rule — 1st QA signature records PENDING_SECOND_APPROVAL;
+    // same signer cannot sign twice (409); 2nd distinct authorized QA signer finalizes RELEASED.
+    const qaRelease1Res = await app.inject({
       method: "POST",
       url: "/api/v1/quality/release/authorize",
       headers: { authorization: `Bearer ${tokens.quality}` },
@@ -330,7 +333,66 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
         batchId: createdBatch.id,
         disposition: "RELEASED",
         signaturePin: DEMO_PIN,
-        comments: "All CCPs verified and deviation closed.",
+        comments: "1st QA review: all CCPs verified and deviation closed.",
+      },
+    });
+    expect(qaRelease1Res.statusCode).toBe(200);
+    const [pendingBatch] = await db
+      .select()
+      .from(batches)
+      .where(and(eq(batches.id, createdBatch.id), eq(batches.tenantId, seed.tenantId)));
+    expect(pendingBatch.status).toBe("PENDING_SECOND_APPROVAL");
+
+    // Same signer attempting 2nd signature must be rejected (409)
+    const qaDupRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/quality/release/authorize",
+      headers: { authorization: `Bearer ${tokens.quality}` },
+      payload: {
+        batchId: createdBatch.id,
+        disposition: "RELEASED",
+        signaturePin: DEMO_PIN,
+        comments: "Duplicate same-signer attempt",
+      },
+    });
+    expect(qaDupRes.statusCode).toBe(409);
+
+    // Ensure a 2nd distinct authorized QA signer exists for Demo Meats and sign final release
+    const [qaRole] = await db
+      .select()
+      .from(roles)
+      .where(and(eq(roles.tenantId, seed.tenantId), eq(roles.code, "quality")))
+      .limit(1);
+    const qa2Email = "qa-lead-2@demomeats.local";
+    let [qa2User] = await db.select().from(users).where(eq(users.email, qa2Email)).limit(1);
+    if (!qa2User) {
+      const [insertedQa2] = await db
+        .insert(users)
+        .values({
+          tenantId: seed.tenantId,
+          plantId: seed.plantId,
+          roleId: qaRole!.id,
+          email: qa2Email,
+          passwordHash: await bcrypt.hash(DEMO_PASSWORD, 10),
+          digitalSignaturePinHash: await bcrypt.hash(DEMO_PIN, 10),
+          firstName: "QA",
+          lastName: "SecondApprover",
+          status: "ACTIVE",
+        })
+        .returning();
+      qa2User = insertedQa2;
+    }
+    const qa2Token = await loginAs(qa2Email);
+
+    const qaReleaseRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/quality/release/authorize",
+      headers: { authorization: `Bearer ${qa2Token}` },
+      payload: {
+        batchId: createdBatch.id,
+        disposition: "RELEASED",
+        signaturePin: DEMO_PIN,
+        comments: "2nd independent QA approval: all CCPs verified and deviation closed.",
       },
     });
     expect(qaReleaseRes.statusCode).toBe(200);
@@ -346,6 +408,9 @@ describe("Task 9: End-to-End Business Flow (Demo Meats Pvt Ltd)", () => {
       .from(qaReleases)
       .where(and(eq(qaReleases.batchId, createdBatch.id), eq(qaReleases.tenantId, seed.tenantId)));
     expect(qaRelRow).toBeTruthy();
+    expect(qaRelRow.firstApprovedBy).toBeTruthy();
+    expect(qaRelRow.secondApprovedBy).toBe(qa2User.id);
+    expect(qaRelRow.firstApprovedBy).not.toBe(qaRelRow.secondApprovedBy);
 
     // 5. WAREHOUSE (FG Dispatch + Expired Refusal):
     const fgLotNum = `LOT-FG-E2E-${runTag}`;

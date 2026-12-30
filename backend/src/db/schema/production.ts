@@ -15,6 +15,10 @@ export const productionOrders = pgTable("production_orders", {
   orderNumber: varchar("order_number", { length: 100 }).notNull(), // "PO-2026-001"
   skuId: uuid("sku_id").references(() => skus.id, { onDelete: "restrict" }).notNull(),
   bomId: uuid("bom_id").references(() => boms.id, { onDelete: "set null" }),
+  bomSnapshot: jsonb("bom_snapshot"),
+  sopDocumentId: uuid("sop_document_id"),
+  sopVersion: varchar("sop_version", { length: 50 }),
+  shiftId: uuid("shift_id"),
   recipeId: uuid("recipe_id"),
   routingId: uuid("routing_id").references(() => routings.id, { onDelete: "set null" }),
   recipe: varchar("recipe", { length: 255 }),

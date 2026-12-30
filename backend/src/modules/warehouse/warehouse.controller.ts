@@ -132,7 +132,11 @@ export class WarehouseController {
   }
 
   async createPurchaseOrder(request: FastifyRequest, reply: FastifyReply) {
-    const data = await warehouseService.createPurchaseOrder(request.user.tenantId, request.body || {});
+    const body = (request.body as Record<string, any>) || {};
+    const data = await warehouseService.createPurchaseOrder(request.user.tenantId, {
+      ...body,
+      buyer: body.buyer || request.user.email || request.user.userId,
+    });
     return reply.status(201).send(formatSuccess(data, `Purchase Order ${data.poNumber} created & issued`));
   }
 
@@ -142,7 +146,11 @@ export class WarehouseController {
   }
 
   async approvePurchaseOrder(request: FastifyRequest<{ Params: { poNumber: string } }>, reply: FastifyReply) {
-    const data = await warehouseService.approvePurchaseOrder(request.user.tenantId, request.params.poNumber);
+    const data = await warehouseService.approvePurchaseOrder(request.user.tenantId, request.params.poNumber, {
+      userId: request.user.userId,
+      email: request.user.email,
+      role: request.user.role,
+    });
     return reply.send(formatSuccess(data, `Purchase Order ${request.params.poNumber} confirmed & approved`));
   }
 
@@ -365,7 +373,7 @@ export class WarehouseController {
   }
 
   async recordOpsCycleCount(request: FastifyRequest, reply: FastifyReply) {
-    const data = await warehouseService.recordOpsCycleCount(request.user.tenantId, request.body || {}, request.user.userId);
+    const data = await warehouseService.recordOpsCycleCount(request.user.tenantId, request.body || {}, request.user.userId, request.user.role);
     return reply.status(201).send(formatSuccess(data, data.message));
   }
 

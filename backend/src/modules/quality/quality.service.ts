@@ -6,7 +6,7 @@ import { batches, productionOrders } from "../../db/schema/production.js";
 import { users } from "../../db/schema/users.js";
 import { eq, and, or, desc, asc, isNull, sql } from "drizzle-orm";
 import { RecordCcpCheckInput, QaBatchReleaseInput, CreateQualityHoldInput } from "./quality.schema.js";
-import { NotFoundError, UnauthorizedError, BusinessRuleError, ValidationError, ForbiddenError } from "../../shared/errors/AppError.js";
+import { NotFoundError, UnauthorizedError, BusinessRuleError, ValidationError, ForbiddenError, ConflictError } from "../../shared/errors/AppError.js";
 import { authService } from "../auth/auth.service.js";
 import { verifySignature } from "../../shared/services/signature.service.js";
 import { evaluateCcpAgainstTenantSpecs } from "../../shared/services/ccpEvaluator.service.js";
@@ -1112,7 +1112,7 @@ export class QualityService {
       // 3. Release gate — evidence must support the release.
       if (disposition === "RELEASED") {
         const blockers: string[] = [];
-        if (!["COMPLETED", "QA_PENDING"].includes(batchStatus)) {
+        if (!["COMPLETED", "QA_PENDING", "PENDING_SECOND_APPROVAL"].includes(batchStatus)) {
           blockers.push(`batch is ${batch.status}; only completed batches can be released`);
         }
         const ccp = await client.query(
@@ -1171,9 +1171,129 @@ export class QualityService {
 
       await client.query("BEGIN");
       const batchPlant = batch.plant_id || plantId;
+      const signer = await this.resolveAuthenticatedSigner(client, tenantId, userId);
       let release: any = null;
 
-      if (disposition === "RELEASED" || disposition === "REJECTED") {
+      // R31: Dual-signature QA release rule — RELEASED requires two distinct authorized QA signers.
+      if (disposition === "RELEASED") {
+        const existingApprovalsRes = await client.query(
+          `SELECT id, approver_id, approver_name, approval_order, approved_at
+             FROM public.qa_release_approvals
+            WHERE tenant_id = $1::uuid AND batch_id = $2::uuid AND UPPER(disposition) = 'RELEASED'
+            ORDER BY approval_order ASC
+            FOR UPDATE`,
+          [tenantId, batch.id]
+        );
+        const existingApprovals = existingApprovalsRes.rows;
+
+        if (existingApprovals.some((a: any) => String(a.approver_id) === String(userId))) {
+          await client.query("ROLLBACK");
+          throw new ConflictError(
+            `Dual-signature QA release rule (R31): QA user '${signer.fullName}' has already signed batch ${batch.batch_number}. A second distinct authorized QA signer is required.`
+          );
+        }
+
+        if (existingApprovals.length === 0) {
+          await this.recordDigitalSignature(client, {
+            tenantId,
+            plantId: batchPlant,
+            userId: signer.id,
+            entityType: "QA_BATCH_RELEASE",
+            entityId: String(batch.id),
+            meaning: "QA_DISPOSITION_RELEASED_FIRST_APPROVAL",
+            comments: input.comments || `First QA release approval for batch ${batch.batch_number}`,
+          });
+
+          await client.query(
+            `INSERT INTO public.qa_release_approvals
+               (tenant_id, plant_id, batch_id, approver_id, approver_name, approver_role, approval_order, disposition, comments, signature_id)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, 1, 'RELEASED', $7, NULL)`,
+            [tenantId, isValidUuid(batchPlant) ? batchPlant : null, batch.id, signer.id, signer.fullName, userRole || "quality", input.comments || null]
+          );
+
+          await client.query(
+            `UPDATE public.batches SET status = 'PENDING_SECOND_APPROVAL', updated_at = NOW() WHERE id = $1 AND tenant_id = $2`,
+            [batch.id, tenantId]
+          );
+          await client.query(
+            `UPDATE public.qa_release_queue SET status = 'PENDING_SECOND_APPROVAL', updated_at = NOW() WHERE tenant_id = $1 AND batch_number = $2`,
+            [tenantId, batch.batch_number]
+          );
+
+          await client.query("COMMIT");
+          committed = true;
+
+          await logAuditTrail({
+            tenantId,
+            plantId: batchPlant,
+            userId,
+            action: "QA_BATCH_RELEASE_FIRST_APPROVAL",
+            entityType: "Batch",
+            entityId: batch.batch_number,
+            newValues: {
+              status: "PENDING_SECOND_APPROVAL",
+              approvalsCount: 1,
+              approvalsRequired: 2,
+              firstApprovedBy: signer.id,
+              firstApprovedByName: signer.fullName,
+              comments: input.comments || null,
+            },
+            ipAddress,
+          });
+          await this.appendQaAudit(tenantId, batchPlant, {
+            userName: signer.fullName,
+            actionText: `First QA release approval recorded for batch ${batch.batch_number} (1/2 signatures; awaiting second distinct QA signer)`,
+            entityType: "RELEASE",
+            entityId: batch.batch_number,
+          });
+
+          return {
+            status: "PENDING_SECOND_APPROVAL",
+            disposition: "PENDING_SECOND_APPROVAL",
+            approvalsCount: 1,
+            approvalsRequired: 2,
+            firstApprovedBy: signer.id,
+            firstApprovedByName: signer.fullName,
+            batchId: batch.id,
+            batchNumber: batch.batch_number,
+            message: `First QA release signature recorded for ${batch.batch_number}. A second distinct authorized QA signer is required to finalize release.`,
+          };
+        }
+
+        // Second distinct QA signer — finalize release!
+        const firstApprover = existingApprovals[0];
+        await this.recordDigitalSignature(client, {
+          tenantId,
+          plantId: batchPlant,
+          userId: signer.id,
+          entityType: "QA_BATCH_RELEASE",
+          entityId: String(batch.id),
+          meaning: "QA_DISPOSITION_RELEASED_FINAL_APPROVAL",
+          comments: input.comments || `Second/final QA release approval for batch ${batch.batch_number}`,
+        });
+
+        await client.query(
+          `INSERT INTO public.qa_release_approvals
+             (tenant_id, plant_id, batch_id, approver_id, approver_name, approver_role, approval_order, disposition, comments, signature_id)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, 2, 'RELEASED', $7, NULL)`,
+          [tenantId, isValidUuid(batchPlant) ? batchPlant : null, batch.id, signer.id, signer.fullName, userRole || "quality", input.comments || null]
+        );
+
+        const rel = await client.query(
+          `INSERT INTO public.qa_releases
+             (tenant_id, plant_id, batch_id, disposition, disposition_by, first_approved_by, second_approved_by, digital_signature_pin_used, certificate_of_analysis_url, comments)
+           VALUES ($1, $2, $3, 'RELEASED', $4, $5, $4, true, NULL, $6)
+           RETURNING *`,
+          [tenantId, batchPlant, batch.id, userId, firstApprover.approver_id, input.comments || null]
+        );
+        release = {
+          ...rel.rows[0],
+          approvalsCount: 2,
+          approvalsRequired: 2,
+          firstApprovedBy: firstApprover.approver_id,
+          secondApprovedBy: userId,
+        };
+      } else if (disposition === "REJECTED") {
         const rel = await client.query(
           `INSERT INTO public.qa_releases (tenant_id, plant_id, batch_id, disposition, disposition_by, digital_signature_pin_used, certificate_of_analysis_url, comments)
            VALUES ($1, $2, $3, $4, $5, true, NULL, $6)
@@ -1204,26 +1324,65 @@ export class QualityService {
       );
 
       if (disposition === "RELEASED") {
-        // 4. Finished goods are created from the actual batch output — no invented quantities, SKUs or locations.
+        // 4. Finished goods: release any existing QUARANTINED/HOLD FG lot created by packaging for this batch
+        //    to prevent double-counting inventory; otherwise create the FG lot from actual batch output.
         const qty = Number(batch.actual_volume);
         const uom = batch.uom || "KG";
         const today = new Date();
         const expiry = Number(batch.shelf_life_days) > 0
           ? new Date(today.getTime() + Number(batch.shelf_life_days) * 86400000).toISOString().slice(0, 10)
           : null;
-        const fgLot = `FG-${batch.batch_number}`;
-        const lotRes = await client.query(
-          `INSERT INTO public.inventory_lots (tenant_id, plant_id, sku_id, lot_number, lot_type, initial_quantity, current_quantity, reserved_quantity, uom, mfg_date, expiry_date, status)
-           VALUES ($1, $2, $3, $4, 'FINISHED_GOOD', $5, $5, 0, $6, NOW(), $7, 'RELEASED')
-           RETURNING id`,
-          [tenantId, batchPlant, batch.sku_id, fgLot, qty, uom, expiry]
+
+        const existingFgRes = await client.query(
+          `SELECT il.id, il.lot_number, il.current_quantity
+             FROM public.inventory_lots il
+            WHERE il.tenant_id = $1::uuid
+              AND UPPER(COALESCE(il.lot_type, '')) IN ('FINISHED_GOOD', 'FINISHED_GOODS', 'FG')
+              AND (
+                il.lot_number = $3
+                OR EXISTS (
+                  SELECT 1 FROM public.lot_genealogies lg
+                   WHERE lg.tenant_id = $1::uuid AND lg.batch_id = $2::uuid AND lg.child_lot_id = il.id
+                )
+              )
+            ORDER BY il.created_at DESC
+            LIMIT 1`,
+          [tenantId, batch.id, `FG-${batch.batch_number}`]
         );
-        await client.query(
-          `INSERT INTO public.inventory_transactions (tenant_id, plant_id, lot_id, sku_id, type, quantity, uom, reference_type, reference_id, notes, performed_by)
-           VALUES ($1, $2, $3, $4, 'RECEIPT', $5, $6, 'QA_RELEASE', $7, $8, $9)`,
-          [tenantId, batchPlant, lotRes.rows[0].id, batch.sku_id, qty, uom, `QAREL:${batch.batch_number}`,
-           `Finished goods from QA-released batch ${batch.batch_number}`, userId]
-        );
+
+        let fgLot = `FG-${batch.batch_number}`;
+        let fgLotId: string;
+        if (existingFgRes.rows[0]) {
+          fgLotId = existingFgRes.rows[0].id;
+          fgLot = existingFgRes.rows[0].lot_number;
+          await client.query(
+            `UPDATE public.inventory_lots
+                SET status = 'RELEASED', updated_at = NOW()
+              WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+            [fgLotId, tenantId]
+          );
+          await client.query(
+            `INSERT INTO public.inventory_transactions (tenant_id, plant_id, lot_id, sku_id, type, quantity, uom, reference_type, reference_id, notes, performed_by)
+             VALUES ($1, $2, $3, $4, 'QA_RELEASE', $5, $6, 'QA_RELEASE', $7, $8, $9)
+             ON CONFLICT DO NOTHING`,
+            [tenantId, batchPlant, fgLotId, batch.sku_id, Number(existingFgRes.rows[0].current_quantity || qty), uom, `QAREL:${batch.batch_number}`,
+             `Existing FG lot ${fgLot} released by dual-signature QA approval for batch ${batch.batch_number}`, userId]
+          );
+        } else {
+          const lotRes = await client.query(
+            `INSERT INTO public.inventory_lots (tenant_id, plant_id, sku_id, lot_number, lot_type, initial_quantity, current_quantity, reserved_quantity, uom, mfg_date, expiry_date, status)
+             VALUES ($1, $2, $3, $4, 'FINISHED_GOOD', $5, $5, 0, $6, NOW(), $7, 'RELEASED')
+             RETURNING id`,
+            [tenantId, batchPlant, batch.sku_id, fgLot, qty, uom, expiry]
+          );
+          fgLotId = lotRes.rows[0].id;
+          await client.query(
+            `INSERT INTO public.inventory_transactions (tenant_id, plant_id, lot_id, sku_id, type, quantity, uom, reference_type, reference_id, notes, performed_by)
+             VALUES ($1, $2, $3, $4, 'RECEIPT', $5, $6, 'QA_RELEASE', $7, $8, $9)`,
+            [tenantId, batchPlant, fgLotId, batch.sku_id, qty, uom, `QAREL:${batch.batch_number}`,
+             `Finished goods from QA-released batch ${batch.batch_number}`, userId]
+          );
+        }
         await client.query(
           `INSERT INTO public.finished_goods (tenant_id, plant_id, sku, product_name, finished_lot, batch_number, quantity, storage_location,
                                               production_date, expiry_date, qa_status, shipment_status, notes)
@@ -1248,17 +1407,17 @@ export class QualityService {
         );
       }
 
-      const signer = await this.resolveAuthenticatedSigner(client, tenantId, userId);
-
-      await this.recordDigitalSignature(client, {
-        tenantId,
-        plantId: batchPlant,
-        userId: signer.id,
-        entityType: "QA_BATCH_RELEASE",
-        entityId: String(batch.id),
-        meaning: `QA_DISPOSITION_${disposition}`,
-        comments: input.comments || `Batch ${batch.batch_number} disposition: ${disposition}`,
-      });
+      if (disposition !== "RELEASED") {
+        await this.recordDigitalSignature(client, {
+          tenantId,
+          plantId: batchPlant,
+          userId: signer.id,
+          entityType: "QA_BATCH_RELEASE",
+          entityId: String(batch.id),
+          meaning: `QA_DISPOSITION_${disposition}`,
+          comments: input.comments || `Batch ${batch.batch_number} disposition: ${disposition}`,
+        });
+      }
 
       await client.query("COMMIT");
       committed = true;
@@ -1491,12 +1650,21 @@ export class QualityService {
     }
 
     const devNumber = input.deviationNumber || `DEV-${randomUUID().slice(0, 8).toUpperCase()}`;
+    let resolvedBatchId: string | null = isValidUuid(input.batchId) ? input.batchId : null;
+    if (!resolvedBatchId && input.batchNumber && isValidUuid(tenantId)) {
+      const bRes = await pool.query(
+        `SELECT id FROM public.batches WHERE tenant_id = $1::uuid AND LOWER(batch_number) = LOWER($2) LIMIT 1`,
+        [tenantId, String(input.batchNumber).trim()]
+      );
+      resolvedBatchId = bRes.rows[0]?.id || null;
+    }
 
     const [dev] = await db
       .insert(deviations)
       .values({
         tenantId: isValidUuid(tenantId) ? tenantId : null,
         plantId: isValidUuid(plantId) ? plantId : null,
+        batchId: resolvedBatchId,
         deviationNumber: devNumber,
         title: input.title || "Process Quality Deviation",
         description: input.description || "Process Excursion logged by QA",
@@ -1504,6 +1672,9 @@ export class QualityService {
         severity: input.severity || "MAJOR",
         status: "Open",
         holdId: input.holdId || "None",
+        owner: input.owner || input.assignedTo || null,
+        disposition: input.disposition || null,
+        rootCause: input.rootCause || input.notes || null,
         reportedBy: resolvedUserId,
         reportedByName: input.reportedByName || null,
       })
@@ -1512,6 +1683,7 @@ export class QualityService {
     return {
       ...dev,
       id: dev.deviationNumber || dev.id,
+      dbId: dev.id,
       deviationNumber: dev.deviationNumber || dev.id,
       holdId: dev.holdId || input.holdId || "None",
       status: "Open"
@@ -2239,7 +2411,45 @@ export class QualityService {
       .catch(() => null);
 
     if (status === "PASS") {
+      await pool.query(
+        `UPDATE public.preop_checks
+            SET passed = true, inspector_name = $2, updated_at = NOW()
+          WHERE tenant_id = $1::uuid
+            AND (line_id = $3::uuid OR LOWER(COALESCE(line_name, '')) = LOWER($4::text))`,
+        [tenantId, signer.fullName, ctx.lineId, ctx.lineName || ""]
+      ).catch(() => null);
       await this.syncLineReadinessStage(tenantId, { lineName: ctx.lineName || undefined, safety: "PASSED", sanitation: "PASSED" });
+      await pool.query(
+        `UPDATE public.line_readiness
+            SET status = 'READY', safety = 'PASSED', sanitation = 'PASSED', last_inspection = 'Just now', updated_at = NOW()
+          WHERE tenant_id = $1::uuid AND LOWER(line) = LOWER($2::text)`,
+        [tenantId, ctx.lineName || ""]
+      ).catch(() => null);
+    } else {
+      // R21: Failed Pre-Op must immediately lock line readiness so production cannot start until cleared.
+      const lrCheck = await pool.query(
+        `SELECT id FROM public.line_readiness WHERE tenant_id = $1::uuid AND LOWER(line) = LOWER($2::text) LIMIT 1`,
+        [tenantId, ctx.lineName || ""]
+      );
+      if (lrCheck.rows[0]) {
+        await pool.query(
+          `UPDATE public.line_readiness
+              SET status = 'BLOCKED', safety = 'FAILED', sanitation = 'FAILED', last_inspection = 'Pre-Op FAILED', updated_at = NOW()
+            WHERE id = $1 AND tenant_id = $2::uuid`,
+          [lrCheck.rows[0].id, tenantId]
+        );
+      } else {
+        const lineMeta = await pool.query(
+          `SELECT code FROM public.production_lines WHERE tenant_id = $1::uuid AND id = $2::uuid LIMIT 1`,
+          [tenantId, ctx.lineId]
+        );
+        await pool.query(
+          `INSERT INTO public.line_readiness
+             (tenant_id, line, line_code, status, safety, sanitation, mechanical, speed_target, last_inspection)
+           VALUES ($1::uuid, $2, $3, 'BLOCKED', 'FAILED', 'FAILED', 'PENDING', '500 BPM', 'Pre-Op FAILED')`,
+          [tenantId, ctx.lineName || "Line", lineMeta.rows[0]?.code || "LINE"]
+        ).catch(() => null);
+      }
     }
 
     await this.appendQaAudit(tenantId, plantId, {
@@ -2784,7 +2994,129 @@ export class QualityService {
     }
   }
 
+  /**
+   * R31: Return full dual-signature QA approval history for a batch (approvals + digital signatures).
+   */
+  async getBatchReleaseApprovals(tenantId: string, batchIdOrNumber: string) {
+    const ref = String(batchIdOrNumber || "").trim();
+    if (!ref) throw new ValidationError("batchId or batchNumber is required.");
+
+    const batchRes = await pool.query(
+      `SELECT id, batch_number, status, actual_volume, uom
+         FROM public.batches
+        WHERE tenant_id = $1::uuid AND (id::text = $2 OR LOWER(batch_number) = LOWER($2))
+        LIMIT 1`,
+      [tenantId, ref]
+    );
+    const batch = batchRes.rows[0];
+    if (!batch) throw new NotFoundError("Batch", `Batch '${ref}' not found.`);
+
+    const approvalsRes = await pool.query(
+      `SELECT id, approver_id, approver_name, approver_role, approval_order, disposition, comments, approved_at
+         FROM public.qa_release_approvals
+        WHERE tenant_id = $1::uuid AND batch_id = $2::uuid
+        ORDER BY approval_order ASC, approved_at ASC`,
+      [tenantId, batch.id]
+    );
+    const sigsRes = await pool.query(
+      `SELECT id, user_id, entity_type, entity_id, meaning, comments, signed_at
+         FROM public.digital_signatures
+        WHERE tenant_id = $1::uuid AND entity_id = $2
+        ORDER BY signed_at ASC`,
+      [tenantId, String(batch.id)]
+    );
+
+    const releaseApprovals = approvalsRes.rows.filter((a: any) => String(a.disposition || "").toUpperCase() === "RELEASED");
+    return {
+      batchId: batch.id,
+      batchNumber: batch.batch_number,
+      batchStatus: batch.status,
+      approvalCount: releaseApprovals.length,
+      dualSignatureComplete: releaseApprovals.length >= 2,
+      requiresSecondSigner: releaseApprovals.length === 1,
+      approvals: approvalsRes.rows,
+      signatures: sigsRes.rows,
+    };
+  }
+
+  /**
+   * R28: Server-side numeric spec evaluation — prevents clients from passing status:'PASS' on out-of-spec values.
+   */
+  private async evaluateCheckAgainstSpecs(
+    tenantId: string,
+    parameterName: string,
+    rawActual: any,
+    targetSpecStr?: string,
+    explicitMin?: number,
+    explicitMax?: number
+  ): Promise<{ evaluated: boolean; inSpec: boolean; reason?: string; minLimit?: number; maxLimit?: number }> {
+    const numMatch = String(rawActual ?? "").match(/-?\d+(\.\d+)?/);
+    if (!numMatch) return { evaluated: false, inSpec: true };
+    const measured = Number(numMatch[0]);
+    if (!Number.isFinite(measured)) return { evaluated: false, inSpec: true };
+
+    let minLim: number | undefined = Number.isFinite(Number(explicitMin)) && explicitMin !== undefined ? Number(explicitMin) : undefined;
+    let maxLim: number | undefined = Number.isFinite(Number(explicitMax)) && explicitMax !== undefined ? Number(explicitMax) : undefined;
+
+    // 1. Check tenant quality_specs table if explicit bounds not supplied
+    if (minLim === undefined && maxLim === undefined && parameterName) {
+      const specRes = await pool.query(
+        `SELECT min_limit, max_limit, target_value FROM public.quality_specs
+          WHERE tenant_id = $1::uuid AND LOWER(parameter_name) = LOWER($2)
+          LIMIT 1`,
+        [tenantId, parameterName]
+      ).catch(() => ({ rows: [] }));
+      if (specRes.rows[0]) {
+        if (specRes.rows[0].min_limit !== null && specRes.rows[0].min_limit !== undefined) minLim = Number(specRes.rows[0].min_limit);
+        if (specRes.rows[0].max_limit !== null && specRes.rows[0].max_limit !== undefined) maxLim = Number(specRes.rows[0].max_limit);
+      }
+    }
+
+    // 2. Parse numeric bounds from targetSpecStr (e.g. "0 - 4 C", "68-74", "<= 4", ">= 72")
+    if (minLim === undefined && maxLim === undefined && targetSpecStr) {
+      const s = String(targetSpecStr).trim();
+      const rangeMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(?:-|to|–)\s*(-?\d+(?:\.\d+)?)/i);
+      const lteMatch = s.match(/(?:<=|≤|max\s*:?)\s*(-?\d+(?:\.\d+)?)/i);
+      const gteMatch = s.match(/(?:>=|≥|min\s*:?)\s*(-?\d+(?:\.\d+)?)/i);
+      if (rangeMatch) {
+        minLim = Number(rangeMatch[1]);
+        maxLim = Number(rangeMatch[2]);
+      } else {
+        if (lteMatch) maxLim = Number(lteMatch[1]);
+        if (gteMatch) minLim = Number(gteMatch[1]);
+      }
+    }
+
+    if (minLim === undefined && maxLim === undefined) {
+      return { evaluated: false, inSpec: true };
+    }
+
+    const belowMin = minLim !== undefined && measured < minLim;
+    const aboveMax = maxLim !== undefined && measured > maxLim;
+    if (belowMin || aboveMax) {
+      return {
+        evaluated: true,
+        inSpec: false,
+        minLimit: minLim,
+        maxLimit: maxLim,
+        reason: `Measured ${measured} is out of specification (${minLim !== undefined ? `min ${minLim}` : ""}${minLim !== undefined && maxLim !== undefined ? ", " : ""}${maxLim !== undefined ? `max ${maxLim}` : ""})`,
+      };
+    }
+    return { evaluated: true, inSpec: true, minLimit: minLim, maxLimit: maxLim };
+  }
+
   async recordProcessCheck(tenantId: string, plantId: string, input: any, userId: string) {
+    const specEval = await this.evaluateCheckAgainstSpecs(
+      tenantId,
+      String(input.parameter || input.name || ""),
+      input.actual,
+      input.target,
+      input.minLimit,
+      input.maxLimit
+    );
+    // R28: Server-side spec evaluation overrides client 'OK' when out of specification
+    const computedStatus = specEval.evaluated ? (specEval.inSpec ? "OK" : "WARNING") : (input.status || "OK");
+
     const client = await pool.connect();
     try {
       const res = await client.query(`
@@ -2798,17 +3130,49 @@ export class QualityService {
         input.name || input.parameter || "In-Process Sensor Verification",
         input.parameter || input.name || "Telemetry Check",
         input.target || "Standard Spec",
-        input.actual || "Verified",
+        String(input.actual ?? "Verified"),
         input.line || "Line 1 - Processing Floor",
-        input.status || "OK",
+        computedStatus,
         input.timestamp || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       ]);
 
       const refreshed = await this.listProcessChecks(tenantId);
-      if ((input.status || "OK") === "WARNING") {
+      let autoHoldId: string | null = null;
+      let autoDeviationId: string | null = null;
+      if (computedStatus === "WARNING" || computedStatus === "FAIL") {
+        const failReason = specEval.reason || `In-process parameter ${input.parameter || input.name} out of target (${input.actual} vs ${input.target})`;
+        if (input.batch || input.lotNumber) {
+          const holdRes = await this.createQualityHold(
+            tenantId,
+            plantId,
+            {
+              lotNumber: input.lotNumber || `LOT-${input.batch}`,
+              batchId: input.batch || undefined,
+              reason: failReason,
+              severity: "HIGH",
+            } as any,
+            userId,
+            { skipLotCheck: !input.lotNumber }
+          ).catch(() => null);
+          autoHoldId = holdRes?.holdId || null;
+        }
+        const devRes = await this.reportDeviation(
+          tenantId,
+          plantId,
+          {
+            title: `Process Spec Breach: ${input.name || input.parameter || "Parameter"}`,
+            description: `${failReason}. Line: ${input.line || "N/A"}.`,
+            category: "PROCESS_SPEC_BREACH",
+            severity: "MAJOR",
+            holdId: autoHoldId || "None",
+          },
+          userId
+        ).catch(() => null);
+        autoDeviationId = (devRes as any)?.deviation?.id || (devRes as any)?.id || null;
+
         await this.pushQaAlert(tenantId, plantId, {
           title: `In-Process Warning — ${input.name || input.parameter || "Process Parameter"}`,
-          msg: `Actual ${input.actual || "—"} out of target ${input.target || "—"} on ${input.line || "Line"}.`,
+          msg: failReason,
           path: "/quality/checks/process",
           severity: "WARNING",
           targetRole: "PRODUCTION",
@@ -2819,7 +3183,11 @@ export class QualityService {
         success: true,
         data: refreshed,
         item: res.rows[0],
-        message: "In-process verification recorded successfully in database"
+        specEvaluated: specEval.evaluated,
+        inSpec: specEval.inSpec,
+        autoHoldId,
+        autoDeviationId,
+        message: `In-process verification recorded (${computedStatus})`,
       };
     } finally {
       client.release();
@@ -2943,16 +3311,28 @@ export class QualityService {
         }
       }
 
+      const specEval = await this.evaluateCheckAgainstSpecs(
+        tenantId,
+        String(input.type || existingRecord?.checkType || ""),
+        input.actual ?? existingRecord?.measuredValue,
+        input.target ?? existingRecord?.targetSpec,
+        input.minLimit,
+        input.maxLimit
+      );
+      // R28: Server-side spec evaluation overrides client 'PASS' if measured value breaches spec
+      const computedProductStatus = specEval.evaluated
+        ? (specEval.inSpec ? "PASS" : "FAIL")
+        : (input.status || existingRecord?.status || "PASS");
+
       let savedRecord;
       if (existingRecord) {
-        const updateData: any = {};
-        if (input.status !== undefined) updateData.status = input.status;
+        const updateData: any = { status: computedProductStatus };
         if (input.type !== undefined) updateData.checkType = input.type;
         if (input.batch !== undefined) updateData.batchNumber = input.batch;
         if (input.sku !== undefined) updateData.skuName = input.sku;
         if (input.line !== undefined) updateData.lineName = input.line;
         if (input.target !== undefined) updateData.targetSpec = input.target;
-        if (input.actual !== undefined) updateData.measuredValue = input.actual;
+        if (input.actual !== undefined) updateData.measuredValue = String(input.actual);
         if (input.notes !== undefined) updateData.notes = input.notes;
 
         const [updated] = await db
@@ -2974,8 +3354,8 @@ export class QualityService {
             skuName: input.sku || "Finished Goods SKU",
             lineName: input.line || "",
             targetSpec: input.target || "Spec Range",
-            measuredValue: input.actual || "Verified",
-            status: input.status || "PASS",
+            measuredValue: String(input.actual ?? "Verified"),
+            status: computedProductStatus,
             notes: input.notes || null,
             checkedAt: new Date()
           })
@@ -5062,24 +5442,86 @@ export class QualityService {
   }
 
   async deleteDeviation(tenantId: string, id: string) {
-    const deleted = isValidUuid(id)
-      ? await db.delete(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).returning()
-      : await db.delete(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).returning();
+    const existingRows = isValidUuid(id)
+      ? await db.select().from(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).limit(1)
+      : await db.select().from(deviations).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).limit(1);
+    const existing = existingRows[0];
+    if (!existing) {
+      throw new NotFoundError(`Deviation ${id} not found.`);
+    }
+
+    // R30: Never allow deleting a deviation while a linked quality hold is still active.
+    if (existing.holdId && existing.holdId !== "None") {
+      const activeHold = await pool.query(
+        `SELECT hold_id FROM public.quality_holds
+          WHERE tenant_id = $1::uuid
+            AND (hold_id = $2 OR id::text = $2)
+            AND UPPER(COALESCE(status, '')) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+          LIMIT 1`,
+        [tenantId, existing.holdId]
+      );
+      if (activeHold.rows[0]) {
+        throw new ConflictError(
+          `Cannot delete deviation ${existing.deviationNumber}: linked quality hold ${activeHold.rows[0].hold_id} is still active. Disposition or release the hold through QA first.`
+        );
+      }
+    }
+
+    const deleted = await db
+      .delete(deviations)
+      .where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, existing.id)))
+      .returning();
     if (deleted.length === 0) {
       throw new NotFoundError(`Deviation ${id} not found.`);
     }
     return { success: true, message: `Deviation ${id} deleted successfully` };
   }
 
-  async updateDeviationStatus(tenantId: string, id: string, status: string, notes?: string) {
+  async updateDeviationStatus(
+    tenantId: string,
+    id: string,
+    status: string,
+    notes?: string,
+    extra?: { owner?: string; disposition?: string }
+  ) {
     const cleanStatus = String(status || "").trim().toUpperCase();
+    const patch: Record<string, any> = {
+      status: cleanStatus,
+      updatedAt: new Date(),
+    };
+    if (notes) patch.rootCause = notes;
+    if (extra?.owner !== undefined) patch.owner = extra.owner;
+    if (extra?.disposition !== undefined) patch.disposition = extra.disposition;
+
     const updated = isValidUuid(id)
-      ? await db.update(deviations).set({ status: cleanStatus, ...(notes ? { rootCause: notes } : {}), updatedAt: new Date() }).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).returning()
-      : await db.update(deviations).set({ status: cleanStatus, ...(notes ? { rootCause: notes } : {}), updatedAt: new Date() }).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).returning();
+      ? await db.update(deviations).set(patch).where(and(eq(deviations.tenantId, tenantId), eq(deviations.id, id))).returning()
+      : await db.update(deviations).set(patch).where(and(eq(deviations.tenantId, tenantId), eq(deviations.deviationNumber, id))).returning();
     if (updated.length === 0) {
       throw new NotFoundError(`Deviation ${id} not found.`);
     }
-    return { success: true, data: updated[0], message: `Deviation ${id} updated to ${cleanStatus}` };
+
+    // R30: Cancelling a deviation MUST NOT lift or alter any linked active quality hold.
+    let activeHoldRetained = false;
+    if (cleanStatus === "CANCELLED" && updated[0].holdId && updated[0].holdId !== "None") {
+      const holdCheck = await pool.query(
+        `SELECT hold_id, status FROM public.quality_holds
+          WHERE tenant_id = $1::uuid
+            AND (hold_id = $2 OR id::text = $2)
+            AND UPPER(COALESCE(status, '')) NOT IN ('RELEASED', 'DESTROYED', 'CLOSED')
+          LIMIT 1`,
+        [tenantId, updated[0].holdId]
+      );
+      activeHoldRetained = holdCheck.rows.length > 0;
+    }
+
+    return {
+      success: true,
+      data: updated[0],
+      activeHoldRetained,
+      message: activeHoldRetained
+        ? `Deviation ${id} marked ${cleanStatus}; linked quality hold remains ACTIVE until QA explicitly dispositions it.`
+        : `Deviation ${id} updated to ${cleanStatus}`,
+    };
   }
 
   async getDeviationCategories(tenantId: string) {

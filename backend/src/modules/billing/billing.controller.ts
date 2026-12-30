@@ -12,8 +12,10 @@ export class BillingController {
   }
 
   private requireTenantAdmin(request: FastifyRequest) {
-    const role = String((request.user as any)?.role || "").toLowerCase();
-    if (role !== "admin") {
+    const user = (request.user as any) || {};
+    const role = String(user.role || "").toLowerCase();
+    const allowedAdminRoles = ["admin", "company_admin", "system_admin", "super_admin", "master_admin"];
+    if (!user.isMasterAdmin && !allowedAdminRoles.includes(role)) {
       throw new ForbiddenError("Only company administrators can manage billing and plan upgrades.");
     }
   }

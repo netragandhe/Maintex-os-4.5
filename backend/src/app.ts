@@ -5,6 +5,8 @@ import jwtPlugin from "./plugins/jwt.js";
 import swaggerPlugin from "./plugins/swagger.js";
 import rateLimitPlugin from "./plugins/rateLimit.js";
 import { errorHandler } from "./plugins/errorHandler.js";
+import { pool } from "./config/database.js";
+import { recordRequestMetric, getObservabilityMetrics } from "./shared/utils/observability.js";
 
 // Domain Routes
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -27,6 +29,7 @@ import { billingRoutes } from "./modules/billing/billing.routes.js";
 import { iotRoutes } from "./modules/iot/iot.routes.js";
 import { masterRoutes } from "./modules/master/master.routes.js";
 import { documentsRoutes } from "./modules/documents/documents.routes.js";
+import { workforceRoutes } from "./modules/workforce/workforce.routes.js";
 import { authenticate } from "./middleware/authenticate.js";
 import { authController } from "./modules/auth/auth.controller.js";
 import { createDemoRequest } from "./modules/master/demoRequests.js";
@@ -61,25 +64,60 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(rateLimitPlugin);
   await app.register(swaggerPlugin);
 
-  // 2. Global Error Handler
+  // 2. Global Error Handler & Observability Hooks (R53)
   app.setErrorHandler(errorHandler);
 
-  // 3. Health Check
-  app.get("/health", async () => {
+  app.addHook("onRequest", async (request) => {
+    (request as any).__reqStartHr = process.hrtime.bigint();
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    const start = (request as any).__reqStartHr as bigint | undefined;
+    if (start) {
+      const durMs = Number(process.hrtime.bigint() - start) / 1e6;
+      recordRequestMetric(durMs, reply.statusCode);
+    }
+  });
+
+  // 3. Health Check with live DB connectivity & latency check (R53)
+  app.get("/health", async (_req, reply) => {
     const commit =
       process.env.BUILD_COMMIT ||
       process.env.RAILWAY_GIT_COMMIT_SHA ||
       process.env.GIT_COMMIT ||
       "unknown";
     const buildTime = process.env.BUILD_TIME || "unknown";
-    return {
-      status: "ok",
+    const t0 = Date.now();
+    let dbConnected = false;
+    let dbLatencyMs: number | null = null;
+    let dbError: string | null = null;
+    try {
+      await pool.query("SELECT 1");
+      dbConnected = true;
+      dbLatencyMs = Math.max(0, Date.now() - t0);
+    } catch (err: any) {
+      dbError = err?.message || "Database unreachable";
+    }
+    const metrics = getObservabilityMetrics();
+    const payload = {
+      status: dbConnected ? "ok" : "degraded",
       service: "PlanForge Backend",
       version: "1.0.0",
       commit,
       buildTime,
+      uptimeSeconds: metrics.uptimeSeconds,
+      database: {
+        connected: dbConnected,
+        latencyMs: dbLatencyMs,
+        ...(dbError ? { error: dbError } : {}),
+      },
+      observability: {
+        totalRequests: metrics.totalRequests,
+        serverErrorCount: metrics.serverErrorCount,
+        p95LatencyMs: metrics.latencyMs.p95,
+      },
       timestamp: new Date().toISOString(),
     };
+    return reply.status(dbConnected ? 200 : 503).send(payload);
   });
 
   // 4. API Domain Routes (Supporting both /api/v1 and /api prefixes)
@@ -109,6 +147,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(iotRoutes, { prefix: `${prefix}/iot` });
     await app.register(masterRoutes, { prefix: `${prefix}/master` });
     await app.register(documentsRoutes, { prefix: `${prefix}/documents` });
+    await app.register(workforceRoutes, { prefix: `${prefix}/workforce` });
     app.get(`${prefix}/me/entitlements`, { preHandler: [authenticate] }, authController.getEntitlements.bind(authController));
     app.put(`${prefix}/me/signature-pin`, { preHandler: [authenticate] }, authController.setSignaturePin.bind(authController));
     app.post(`${prefix}/public/demo-requests`, async (request, reply) => {

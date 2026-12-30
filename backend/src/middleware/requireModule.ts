@@ -20,9 +20,9 @@ export interface TenantEntitlements {
 }
 
 export function getModuleEnforcementMode(): "report" | "enforce" {
-  return String(process.env.MODULE_ENFORCEMENT || "report").toLowerCase() === "enforce"
-    ? "enforce"
-    : "report";
+  return String(process.env.MODULE_ENFORCEMENT || "enforce").toLowerCase() === "report"
+    ? "report"
+    : "enforce";
 }
 
 export async function getTenantEntitlements(tenantId: string): Promise<TenantEntitlements> {

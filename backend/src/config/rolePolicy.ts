@@ -24,7 +24,7 @@ export const ROLE_POLICY_MATRIX: Record<PolicyAction, readonly string[]> = {
   BATCH_QA_RELEASE: ["quality", "qa_manager", "qa_lead"],
   VOID_CCP_OR_HOLD: ["quality", "qa_manager", "qa_lead"],
   RECEIVING_INSPECT_ACCEPT: ["quality", "qa_manager", "qa_lead", "warehouse", "warehouse_lead"],
-  WO_SIGNOFF: ["maintenance", "maintenance_supervisor", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"],
+  WO_SIGNOFF: ["supervisor", "maintenance", "maintenance_supervisor", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"],
   SUSPEND_USERS: ["admin", "company_admin", "system_admin", "super_admin", "master_admin"],
 };
 

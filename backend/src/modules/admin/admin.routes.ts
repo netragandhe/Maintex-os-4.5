@@ -848,7 +848,38 @@ export async function adminRoutes(fastify: FastifyInstance) {
     adminController.deleteMigrationBatch.bind(adminController)
   );
 
-  // ── 12. SYSTEM REPORTS ────────────────────────────────────────────
+  // ── 12. SYSTEM REPORTS & OBSERVABILITY (R53) ──────────────────────
+  fastify.get(
+    "/observability/metrics",
+    {
+      schema: {
+        tags: ["System Administration"],
+        summary: "Get Live In-Process Latency, Error Count & DB Ping Metrics (R53)",
+      },
+    },
+    async (_req, reply) => {
+      const { getObservabilityMetrics } = await import("../../shared/utils/observability.js");
+      const { pool } = await import("../../config/database.js");
+      const t0 = Date.now();
+      let dbConnected = false;
+      let dbLatencyMs: number | null = null;
+      try {
+        await pool.query("SELECT 1");
+        dbConnected = true;
+        dbLatencyMs = Math.max(0, Date.now() - t0);
+      } catch {
+        dbConnected = false;
+      }
+      return reply.send({
+        success: true,
+        data: {
+          ...getObservabilityMetrics(),
+          database: { connected: dbConnected, latencyMs: dbLatencyMs },
+        },
+      });
+    }
+  );
+
   fastify.get(
     "/system-reports",
     {
