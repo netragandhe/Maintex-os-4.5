@@ -16,6 +16,7 @@ export function QuickActionDrawer() {
   const { assets: masterAssets, employees: masterEmployees } = useMasterData();
   const { currentRole, canAccessPath } = useRole();
   const canOpenTroubleshooting = canAccessPath("/maintenance/troubleshooting");
+  const canExecutePm = canAccessPath("/maintenance/pm-execute");
   const { addException } = useException();
   const navigate = useNavigate();
 
@@ -445,45 +446,47 @@ export function QuickActionDrawer() {
             </div>
           )}
 
-          {/* Action 5: Execute PM Checklist */}
-          <div
-            role="button"
-            tabIndex={0}
-            className="flow-card flow-card-interactive"
-            onClick={() => {
-              setIsQuickActionOpen(false);
-              navigate("/preventive-maintenance/execution");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
+          {/* Action 5: Execute PM Checklist (only for roles that can open the page) */}
+          {canExecutePm && (
+            <div
+              role="button"
+              tabIndex={0}
+              className="flow-card flow-card-interactive"
+              onClick={() => {
                 setIsQuickActionOpen(false);
-                navigate("/preventive-maintenance/execution");
-              }
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "16px",
-              padding: "16px",
-              cursor: "pointer",
-              borderRadius: "10px",
-              border: "1px solid var(--border-subtle)",
-              backgroundColor: "var(--bg-card-subtle)",
-            }}
-          >
-            <div style={{ padding: "12px", borderRadius: "10px", backgroundColor: "rgba(168, 85, 247, 0.15)", color: "#A855F7" }}>
-              <CheckCircle2 size={22} />
+                navigate("/maintenance/pm-execute");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setIsQuickActionOpen(false);
+                  navigate("/maintenance/pm-execute");
+                }
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "16px",
+                padding: "16px",
+                cursor: "pointer",
+                borderRadius: "10px",
+                border: "1px solid var(--border-subtle)",
+                backgroundColor: "var(--bg-card-subtle)",
+              }}
+            >
+              <div style={{ padding: "12px", borderRadius: "10px", backgroundColor: "rgba(168, 85, 247, 0.15)", color: "#A855F7" }}>
+                <CheckCircle2 size={22} />
+              </div>
+              <div>
+                <h4 style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
+                  Execute PM Inspection Checklist
+                </h4>
+                <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "3px", margin: 0 }}>
+                  Digital PM checklist, sensor calibration &amp; condition monitoring run
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 style={{ fontSize: "14px", fontWeight: 700, color: "var(--text-primary)", margin: 0 }}>
-                Execute PM Inspection Checklist
-              </h4>
-              <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "3px", margin: 0 }}>
-                Digital PM checklist, sensor calibration &amp; condition monitoring run
-              </p>
-            </div>
-          </div>
+          )}
         </div>
 
       ) : activeForm === "work_order" ? (

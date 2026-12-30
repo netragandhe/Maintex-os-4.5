@@ -177,7 +177,7 @@ describe("PlanForge Backend Engine & API Test Suite", () => {
       const input = tree.traceabilityGraph.backwardInputs.find((i: any) => i.lotNumber === rawLot);
       expect(input).toBeDefined();
       expect(input.supplier).toBe("Genealogy Farms Co");
-      expect(tree.traceabilityGraph.finishedGoodsLots).toContain(fgLot);
+      expect(tree.traceabilityGraph.finishedGoodsLots.map((l: any) => l.lotNumber)).toContain(fgLot);
       expect(tree.traceabilityGraph.forwardTree.map((s: any) => s.stage)).toEqual([1, 2, 3, 4]);
 
       // Another tenant must not see it.

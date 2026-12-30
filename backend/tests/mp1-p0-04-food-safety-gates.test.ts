@@ -22,6 +22,8 @@ import {
   qaReleases,
   qaReleaseApprovals,
   warehousePallets,
+  routings,
+  routingSteps,
 } from "../src/db/schema/index.js";
 import { eq, and } from "drizzle-orm";
 import { qualityService } from "../src/modules/quality/quality.service.js";
@@ -284,15 +286,28 @@ describe("MP-1 P0-04: Food-Safety and Production Gates (R21, R24, R25, R30, R31,
       })
       .returning();
 
+    // Every batch step must point to a real routing step (routing_step_id is NOT NULL)
+    const [routing] = await db
+      .insert(routings)
+      .values({ tenantId, plantId, skuId, lineId, routingCode: `RTG-R24-${suffix}` })
+      .returning();
+    const [routingStep1, routingStep2] = await db
+      .insert(routingSteps)
+      .values([
+        { routingId: routing.id, sequence: 1, operationCode: "OP-10", operationName: "Blending" },
+        { routingId: routing.id, sequence: 2, operationCode: "OP-20", operationName: "Thermal Kill" },
+      ])
+      .returning();
+
     const step1Id = crypto.randomUUID();
     const step2Id = crypto.randomUUID();
     await pool.query(
       `INSERT INTO public.processing_batch_steps
-         (id, tenant_id, plant_id, processing_batch_id, step_name, sequence, status)
+         (id, tenant_id, plant_id, processing_batch_id, routing_step_id, step_name, sequence, status)
        VALUES
-         ($1::uuid, $3::uuid, $4::uuid, $5::uuid, 'Blending', 1, 'PENDING'),
-         ($2::uuid, $3::uuid, $4::uuid, $5::uuid, 'Thermal Kill', 2, 'PENDING')`,
-      [step1Id, step2Id, tenantId, plantId, batch.id]
+         ($1::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, 'Blending', 1, 'PENDING'),
+         ($2::uuid, $3::uuid, $4::uuid, $5::uuid, $7::uuid, 'Thermal Kill', 2, 'PENDING')`,
+      [step1Id, step2Id, tenantId, plantId, batch.id, routingStep1.id, routingStep2.id]
     );
 
     // Attempting to start Step 2 before Step 1 is COMPLETED -> blocked!

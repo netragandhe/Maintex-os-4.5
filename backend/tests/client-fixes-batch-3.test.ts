@@ -459,7 +459,11 @@ describe("Client Fixes Batch 3 (F08, F09, F12, F14, F15, F17, F18, F21, F22, Aud
       ciService.advanceInvestigationPhase(rca.id, "Closed", { tenantId: TENANT_A, plantId: PLANT_A, userId: USER_CI_A })
     ).rejects.toThrow(/effectiveness check/i);
 
-    await ciService.verifyCapaEffectiveness(capa.id, "Effective", { tenantId: TENANT_A, plantId: PLANT_A, userId: USER_CI_A, userName: "Carl Engineer" }, "Verified 14 days zero jams");
+    // The CAPA owner cannot verify their own action; a different person can
+    await expect(
+      ciService.verifyCapaEffectiveness(capa.id, "Effective", { tenantId: TENANT_A, plantId: PLANT_A, userId: USER_CI_A, userName: "Carl Engineer" }, "Verified 14 days zero jams")
+    ).rejects.toThrow(/cannot self-verify/i);
+    await ciService.verifyCapaEffectiveness(capa.id, "Effective", { tenantId: TENANT_A, plantId: PLANT_A, userId: USER_QA_A, userName: "Quinn Analyst" }, "Verified 14 days zero jams");
 
     const closedRca = await ciService.advanceInvestigationPhase(rca.id, "Closed", { tenantId: TENANT_A, plantId: PLANT_A, userId: USER_CI_A });
     expect(closedRca.status).toBe("Closed");
