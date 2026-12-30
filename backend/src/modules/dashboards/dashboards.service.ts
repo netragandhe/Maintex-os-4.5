@@ -6060,7 +6060,7 @@ export class DashboardsService {
       const results: any[] = [];
       const linesCovered = new Set<string>();
 
-      const tenantShifts = await db.select().from(shifts).where(eq(shifts.tenantId, validTenant)).catch(() => []);
+      const tenantShifts = await db.select().from(shifts).where(eq(shifts.tenantId, requireTenantId(tenantId))).catch(() => []);
       const shiftMap = new Map<string, string>(tenantShifts.map((s: any) => [String(s.id), s.name || s.code]));
 
       // First add all real production orders stored in DB

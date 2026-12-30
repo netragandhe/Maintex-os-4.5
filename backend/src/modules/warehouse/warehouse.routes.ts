@@ -1,5 +1,7 @@
 import { FastifyInstance } from "fastify";
 import { warehouseController } from "./warehouse.controller.js";
+import { warehouseWorkflowsService } from "./warehouseWorkflows.service.js";
+import { formatSuccess } from "../../shared/utils/responseFormatter.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRoles } from "../../middleware/authorize.js";
 import { requirePolicyAction } from "../../config/rolePolicy.js";
@@ -223,6 +225,80 @@ export async function warehouseRoutes(fastify: FastifyInstance) {
   fastify.post("/notifications/:id/read", { schema: { tags: ["Warehouse & Notifications"], summary: "Mark Single Notification as Read" } }, warehouseController.markWarehouseNotificationRead.bind(warehouseController));
   fastify.delete("/notifications", { schema: { tags: ["Warehouse & Notifications"], summary: "Clear All Notifications" } }, warehouseController.clearAllWarehouseNotifications.bind(warehouseController));
   fastify.delete("/notifications/:id", { schema: { tags: ["Warehouse & Notifications"], summary: "Delete Single Notification" } }, warehouseController.deleteWarehouseNotification.bind(warehouseController));
+
+  // MP-2 WP-C & WP-D Warehouse Workflows (R12, R14, R15, R22, R26)
+  fastify.post<{ Params: { reqId: string } }>(
+    "/purchase-orders/from-requisition/:reqId",
+    { preHandler: [poApprovalGuard], schema: { tags: ["Warehouse & Purchasing"], summary: "Convert Approved Purchase Requisition to Purchase Order (R12)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.convertRequisitionToPurchaseOrder(req.user.tenantId, req.params.reqId, req.body || {}, {
+        userId: req.user.userId,
+        email: req.user.email,
+        role: req.user.role,
+      });
+      return reply.status(201).send(formatSuccess(data, `Purchase Order ${data.poNumber} created from requisition`));
+    }
+  );
+
+  fastify.post(
+    "/receiving/supplier-return",
+    { preHandler: [inspectionGuard], schema: { tags: ["Warehouse & Receiving"], summary: "QA-Authorized Supplier Return of Failed Incoming Lot (R14)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.supplierReturnLot(
+        req.user.tenantId,
+        req.user.plantId,
+        (req.body as any) || {},
+        req.user.userId,
+        req.user.role
+      );
+      return reply.send(formatSuccess(data, "Incoming lot returned to supplier"));
+    }
+  );
+
+  fastify.post(
+    "/barcode/transfer",
+    { schema: { tags: ["Warehouse & WMS"], summary: "Execute Atomic Barcode Bin-to-Bin Transfer with Capacity & Duplicate Guard (R15)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.executeBarcodeTransfer(req.user.tenantId, (req.body as any) || {}, req.user.userId);
+      return reply.send(formatSuccess(data, "Barcode transfer completed"));
+    }
+  );
+
+  fastify.post(
+    "/processing/return-raw-material",
+    { schema: { tags: ["Warehouse & Processing"], summary: "Return Unused Raw Material to Lot with Reconciliation (R22)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.returnUnusedRawMaterial(req.user.tenantId, req.user.plantId, req.user.userId, (req.body as any) || {});
+      return reply.send(formatSuccess(data, "Unused raw material returned"));
+    }
+  );
+
+  fastify.get<{ Params: { lotNumber: string } }>(
+    "/processing/reconcile/:lotNumber",
+    { schema: { tags: ["Warehouse & Processing"], summary: "Reconcile Issued-Minus-Returned Raw Material Consumption (R22)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.reconcileLotConsumption(req.user.tenantId, req.params.lotNumber);
+      return reply.send(formatSuccess(data));
+    }
+  );
+
+  fastify.post(
+    "/lots/split",
+    { schema: { tags: ["Warehouse & Traceability"], summary: "Split Lot into Traceable Child Lots (R26)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.splitLot(req.user.tenantId, (req.body as any) || {}, req.user.userId);
+      return reply.status(201).send(formatSuccess(data, "Lot split completed"));
+    }
+  );
+
+  fastify.post(
+    "/lots/combine",
+    { schema: { tags: ["Warehouse & Traceability"], summary: "Combine Multiple Parent Lots / Rework into Traceable Child Lot (R26)" } },
+    async (req, reply) => {
+      const data = await warehouseWorkflowsService.combineLots(req.user.tenantId, (req.body as any) || {}, req.user.userId);
+      return reply.status(201).send(formatSuccess(data, "Lots combined with genealogy"));
+    }
+  );
 
   // Warehouse Operator Profile
   fastify.get("/profile", { schema: { tags: ["Warehouse & Profile"], summary: "Get Warehouse Operator Profile & Performance Scorecard" } }, warehouseController.getWarehouseProfile.bind(warehouseController));

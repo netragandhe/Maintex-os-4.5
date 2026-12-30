@@ -368,7 +368,7 @@ export class WarehouseController {
   }
 
   async recordOpsCycleCount(request: FastifyRequest, reply: FastifyReply) {
-    const data = await warehouseService.recordOpsCycleCount(request.user.tenantId, request.body || {}, request.user.userId);
+    const data = await warehouseService.recordOpsCycleCount(request.user.tenantId, request.body || {}, request.user.userId, request.user.role);
     return reply.status(201).send(formatSuccess(data, data.message));
   }
 

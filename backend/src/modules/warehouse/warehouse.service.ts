@@ -176,11 +176,7 @@ export class WarehouseService {
       }
 
       if (!lot) {
-        const [recentLot] = await db.select().from(inventoryLots).where(eq(inventoryLots.tenantId, tenantId)).limit(1);
-        if (recentLot) {
-          lot = recentLot;
-          lotId = recentLot.id;
-        }
+        throw new NotFoundError("Inventory Lot", `Inventory lot '${input.lotId || ""}' was not found for this organization.`);
       }
     } catch (err) {
       // fallback
@@ -1638,13 +1634,23 @@ export class WarehouseService {
         });
       }
 
+      // R13: Lock & update Purchase Order atomically INSIDE the same transaction
+      await tx.execute(sql`
+        SELECT id FROM public.purchase_orders
+         WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
+         FOR UPDATE
+      `);
+      await tx.execute(sql`
+        UPDATE public.purchase_orders
+           SET lines = ${JSON.stringify(updatedPoLines)}::jsonb,
+               status = ${nextPoStatus},
+               receiving_status = ${nextReceivingStatus},
+               updated_at = NOW()
+         WHERE id = ${poRow.id} AND tenant_id = ${effectiveTenantId}::uuid
+      `);
+
       return { insertedLot, insertedGrn };
     });
-
-    await pool.query(
-      `UPDATE public.purchase_orders SET lines = $1::jsonb, status = $2, receiving_status = $3, updated_at = NOW() WHERE id = $4 AND tenant_id = $5::uuid`,
-      [JSON.stringify(updatedPoLines), nextPoStatus, nextReceivingStatus, poRow.id, tenantId]
-    );
 
     return {
       success: true,
@@ -4381,8 +4387,8 @@ export class WarehouseService {
     }
   }
 
-  async recordOpsCycleCount(tenantId: string, input: any, userId?: string) {
-    const validTenant = isValidUuid(tenantId);
+  async recordOpsCycleCount(tenantId: string, input: any, userId?: string, userRole?: string) {
+    const tId = requireTenantId(tenantId);
     const material = String(input.targetMaterial || input.lotNumber || input.part || "").trim();
     if (!material) {
       throw new BusinessRuleError("Target Item / Lot Number is required for cycle count.");
@@ -4393,13 +4399,18 @@ export class WarehouseService {
       throw new ValidationError("Physical quantity must be 0 or greater.");
     }
 
+    const applyAdjustment = Boolean(input.applyAdjustment);
+    const reason = String(input.reason || input.notes || "").trim();
+    const approvedBy = String(input.approvedBy || "").trim();
+    const normRole = String(userRole || "").toLowerCase();
+
     const matchedLot = await db
       .select({ lot: inventoryLots, sku: skus })
       .from(inventoryLots)
       .leftJoin(skus, eq(inventoryLots.skuId, skus.id))
       .where(
         and(
-          eq(inventoryLots.tenantId, requireTenantId(tenantId)),
+          eq(inventoryLots.tenantId, tId),
           or(
             eq(inventoryLots.lotNumber, material),
             eq(skus.skuCode, material),
@@ -4414,59 +4425,95 @@ export class WarehouseService {
       throw new NotFoundError("Inventory Lot", `No inventory lot found matching "${material}".`);
     }
 
-    const lot = matchedLot[0].lot;
-    // Always use authoritative system quantity from DB
-    const sysCount = Number(lot.currentQuantity) || 0;
-    const variance = Number((actCount - sysCount).toFixed(4));
-    const applyAdjustment = Boolean(input.applyAdjustment);
-    const approvedBy = String(input.approvedBy || "").trim();
-
-    if (applyAdjustment && variance !== 0 && !approvedBy && !(userId && isValidUuid(userId))) {
-      throw new BusinessRuleError("Authorized approval is required to adjust inventory from a cycle count variance.");
-    }
+    const lotId = matchedLot[0].lot.id;
+    let sysCount = 0;
+    let variance = 0;
+    let lotNumber = matchedLot[0].lot.lotNumber;
 
     await db.transaction(async (tx) => {
+      const [lockedLot] = await tx
+        .select()
+        .from(inventoryLots)
+        .where(and(eq(inventoryLots.id, lotId), eq(inventoryLots.tenantId, tId)))
+        .for("update");
+      if (!lockedLot) throw new NotFoundError("Inventory Lot", `Lot ${lotId} not found.`);
+
+      lotNumber = lockedLot.lotNumber;
+      sysCount = Number(lockedLot.currentQuantity) || 0;
+      variance = Number((actCount - sysCount).toFixed(4));
+
+      if (variance !== 0 && !reason) {
+        throw new ValidationError("A cycle count reason is required whenever physical count differs from system quantity (R16).");
+      }
+
+      if (applyAdjustment && variance !== 0) {
+        const approverAllowed = ["supervisor", "plant_manager", "admin", "company_admin", "system_admin", "super_admin", "master_admin"].includes(normRole);
+        if (userRole && !approverAllowed) {
+          throw new ForbiddenError(
+            `Segregation of duties (R16): role [${normRole}] cannot self-approve inventory cycle-count adjustments. Supervisor or Plant Manager approval is required.`
+          );
+        }
+        if (!approvedBy && !(userId && isValidUuid(userId))) {
+          throw new BusinessRuleError("Authorized approval is required to adjust inventory from a cycle count variance.");
+        }
+      }
+
+      const refCode = `CC-${Date.now().toString().slice(-6)}-${randomUUID().slice(0, 4).toUpperCase()}`;
       await tx.insert(inventoryTransactions).values({
-        tenantId: lot.tenantId,
-        plantId: lot.plantId,
-        lotId: lot.id,
-        skuId: lot.skuId,
+        tenantId: lockedLot.tenantId,
+        plantId: lockedLot.plantId,
+        lotId: lockedLot.id,
+        skuId: lockedLot.skuId,
         type: "CYCLE_COUNT",
         quantity: String(variance),
-        uom: lot.uom,
+        uom: lockedLot.uom,
         previousQuantity: String(sysCount),
         remainingQuantity: String(actCount),
         referenceType: "CYCLE_COUNT",
-        referenceId: `CC-${Date.now().toString().slice(-6)}`,
-        notes: `Cycle count on ${lot.lotNumber}: System ${sysCount}, Physical ${actCount}, Variance ${variance}${applyAdjustment ? ` (Approved by ${approvedBy || userId})` : " (Pending Approval)"}`,
+        referenceId: refCode,
+        notes: `Cycle count on ${lockedLot.lotNumber}: System ${sysCount}, Physical ${actCount}, Variance ${variance}, Reason: ${reason || "Routine verification"}${applyAdjustment ? ` (Approved by ${approvedBy || userId})` : " (Pending Approval)"}`,
         performedBy: userId && isValidUuid(userId) ? userId : null
       });
 
       if (applyAdjustment && variance !== 0) {
-        const reserved = Number(lot.reservedQuantity || 0);
+        const reserved = Number(lockedLot.reservedQuantity || 0);
         if (actCount < reserved) {
-          throw new BusinessRuleError(`Cannot adjust lot ${lot.lotNumber} below reserved quantity (${reserved}).`);
+          throw new BusinessRuleError(`Cannot adjust lot ${lockedLot.lotNumber} below reserved quantity (${reserved}).`);
         }
         await tx
           .update(inventoryLots)
           .set({
             currentQuantity: String(actCount),
-            status: actCount <= 0 ? "DEPLETED" : lot.status,
+            status: actCount <= 0 ? "DEPLETED" : lockedLot.status,
             updatedAt: new Date(),
           })
-          .where(and(eq(inventoryLots.tenantId, lot.tenantId), eq(inventoryLots.id, lot.id)));
+          .where(and(eq(inventoryLots.tenantId, tId), eq(inventoryLots.id, lockedLot.id)));
       }
+
+      await tx.insert(auditLogs).values({
+        tenantId: tId,
+        plantId: lockedLot.plantId || undefined,
+        userId: userId && isValidUuid(userId) ? userId : undefined,
+        action: applyAdjustment ? "CYCLE_COUNT_ADJUSTED" : "CYCLE_COUNT_LOGGED",
+        entityType: "InventoryLot",
+        entityId: lockedLot.lotNumber,
+        oldValues: { currentQuantity: sysCount, status: lockedLot.status },
+        newValues: { currentQuantity: applyAdjustment ? actCount : sysCount, physicalCount: actCount, variance, reason, approvedBy: approvedBy || userId || null, applied: applyAdjustment },
+      });
     });
 
     return {
       success: true,
-      lotNumber: lot.lotNumber,
+      lotNumber,
       material,
+      systemCount: sysCount,
+      actualCount: actCount,
       sysCount,
       actCount,
       variance,
+      reason,
       adjustmentApplied: applyAdjustment && variance !== 0,
-      message: `Cycle count for ${lot.lotNumber} recorded. System: ${sysCount}, Physical: ${actCount}, Variance: ${variance}.`
+      message: `Cycle count for ${lotNumber} recorded. System: ${sysCount}, Physical: ${actCount}, Variance: ${variance}.`
     };
   }
 
