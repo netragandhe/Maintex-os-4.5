@@ -267,8 +267,8 @@ export function DeptSchedule() {
                 onChange={(e) => setFormData({ ...formData, targetQuantity: e.target.value })}
                 className="input-field"
                 required
-                min="100"
-                step="500"
+                min="1"
+                step="1"
               />
             </div>
           </div>

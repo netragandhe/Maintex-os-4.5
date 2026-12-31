@@ -25,7 +25,7 @@
    - `npm --prefix frontend run build`
    - `cd backend && npm test` (100% pass against isolated `maintenx_os_45_test`)
 3. Take a verified database backup of the target environment using `backend/scripts/backup-db.sh` and confirm the `.sha256` checksum.
-4. Review all pending SQL migrations (`backend/drizzle/migrations/0005`–`0009`) to confirm they are additive and non-destructive.
+4. Review all pending SQL migrations (`backend/drizzle/migrations/0005`–`0011`) to confirm they are additive and non-destructive.
 
 ---
 
@@ -48,7 +48,7 @@
 ## 4. Rollback Procedure
 
 ### Application Rollback (Zero-Data-Loss)
-1. Because migrations `0005`–`0009` are strictly additive (new tables and nullable/defaulted columns), the previous application release artifact can be redeployed immediately without dropping tables or losing newly recorded transactions.
+1. Because migrations `0005`–`0011` are strictly additive (new tables and nullable/defaulted columns), the previous application release artifact can be redeployed immediately without dropping tables or losing newly recorded transactions.
 2. Redeploy the previous known-good Git tag/image for backend and frontend.
 3. Verify `GET /health` returns HTTP `200` (`database.connected: true`).
 

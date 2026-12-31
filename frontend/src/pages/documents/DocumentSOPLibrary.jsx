@@ -19,9 +19,15 @@ import { DataTable } from "../../components/tables/DataTable";
 import { useApp } from "../../context/AppContext";
 import { Modal } from "../../components/common/Modal";
 import documentsService from "../../services/documentsService";
+import { useRole } from "../../context/RoleContext";
+
+// Same roles the publish endpoint accepts
+const PUBLISH_ROLES = new Set(["quality", "plant_manager", "admin", "master_admin"]);
 
 export function DocumentSOPLibrary() {
   const { addToast } = useApp();
+  const { currentRole } = useRole();
+  const canPublish = PUBLISH_ROLES.has(currentRole?.id);
   const [documents, setDocuments] = useState([]);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [savingDoc, setSavingDoc] = useState(false);
@@ -137,6 +143,9 @@ export function DocumentSOPLibrary() {
     }
   };
 
+  const countByStatus = (status) =>
+    documents.filter((d) => String(d.status || "").toUpperCase() === status).length;
+
   const columns = [
     {
       header: "Document Title & ID",
@@ -147,7 +156,7 @@ export function DocumentSOPLibrary() {
             <FileText size={16} />
           </div>
           <div>
-            <div style={{ fontWeight: 700, color: "#FFFFFF" }}>{val}</div>
+            <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>{val}</div>
             <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>{row.id} • {row.version}</div>
           </div>
         </div>
@@ -205,7 +214,7 @@ export function DocumentSOPLibrary() {
                 Submit Review
               </Button>
             )}
-            {(st === "DRAFT" || st === "REVIEW") && (
+            {canPublish && (st === "DRAFT" || st === "REVIEW") && (
               <Button variant="primary" size="sm" onClick={() => handlePublish(row)}>
                 Publish
               </Button>
@@ -259,38 +268,10 @@ export function DocumentSOPLibrary() {
 
       {/* KPI Tickers */}
       <div className="grid-4">
-        <StatCard
-          title="Active SOPs & Manuals"
-          value={documents.length.toString()}
-          unit="files"
-          trend={{ value: "Version Controlled", isPositive: true, text: "master repository" }}
-          icon={BookOpen}
-          colorVariant="blue"
-        />
-        <StatCard
-          title="Asset Linked Drawings"
-          value="100%"
-          unit="covered"
-          trend={{ value: "All Machinery", isPositive: true, text: "schematics online" }}
-          icon={FileCode}
-          colorVariant="cyan"
-        />
-        <StatCard
-          title="Recent Revisions"
-          value="4"
-          unit="this quarter"
-          trend={{ value: "Audited", isPositive: true, text: "safety review" }}
-          icon={CheckCircle2}
-          colorVariant="emerald"
-        />
-        <StatCard
-          title="SOP Compliance Rate"
-          value="100%"
-          unit=""
-          trend={{ value: "Operator Trained", isPositive: true, text: "sign-offs current" }}
-          icon={CheckCircle2}
-          colorVariant="emerald"
-        />
+        <StatCard title="All Revisions" value={String(documents.length)} unit="revisions" icon={BookOpen} colorVariant="blue" />
+        <StatCard title="Published" value={String(countByStatus("PUBLISHED"))} unit="revisions" icon={CheckCircle2} colorVariant="emerald" />
+        <StatCard title="In Review" value={String(countByStatus("REVIEW"))} unit="revisions" icon={FileCode} colorVariant="cyan" />
+        <StatCard title="Drafts" value={String(countByStatus("DRAFT"))} unit="revisions" icon={FileText} colorVariant="amber" />
       </div>
 
       {/* Documents Table */}

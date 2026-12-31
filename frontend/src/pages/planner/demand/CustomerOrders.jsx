@@ -768,7 +768,7 @@ export function CustomerOrders() {
                   <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Ordered Quantity *</label>
                   <input
                     type="number"
-                    min="0.01"
+                    min={COUNT_UNITS.has(String(newOrder.uom || normalizeUom(resolvedNewSku?.uom, "Units")).trim().toLowerCase()) ? "1" : "0.01"}
                     step={COUNT_UNITS.has(String(newOrder.uom || normalizeUom(resolvedNewSku?.uom, "Units")).trim().toLowerCase()) ? "1" : "any"}
                     required
                     value={newOrder.quantity}
@@ -1018,7 +1018,7 @@ export function CustomerOrders() {
                   <label className="form-label" style={{ fontSize: "12px", fontWeight: 600, display: "block", marginBottom: "4px" }}>Ordered Quantity *</label>
                   <input
                     type="number"
-                    min="0.01"
+                    min={COUNT_UNITS.has(String(editingOrder.uom || normalizeUom(resolvedEditSku?.uom, "Units")).trim().toLowerCase()) ? "1" : "0.01"}
                     step={COUNT_UNITS.has(String(editingOrder.uom || normalizeUom(resolvedEditSku?.uom, "Units")).trim().toLowerCase()) ? "1" : "any"}
                     required
                     value={editingOrder.quantity}

@@ -82,7 +82,7 @@ export function LabourHoursPage() {
     : "—";
   const directRatio = liveKpi?.directAllocationPercent != null
     ? `${liveKpi.directAllocationPercent}%`
-    : (totalMonthlyHours > 0 ? "100%" : "—");
+    : "—";
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
@@ -120,7 +120,6 @@ export function LabourHoursPage() {
               Shift Labour Hours & Time Tracking
             </h1>
             <Badge variant="cyan">{(totalMonthlyHours || 0).toLocaleString()} Total Hours MTD</Badge>
-            <Badge variant="emerald">✓ TESTED MENU (LIVE DB CONNECTED)</Badge>
           </div>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
             Regular vs overtime work hours logging, direct production labor vs indirect staging allocation.

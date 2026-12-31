@@ -2,6 +2,7 @@ import { pool } from "../../config/database.js";
 import { PRODUCT_NAME } from "../../config/productConfig.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
 import { NotFoundError, ValidationError } from "../../shared/errors/AppError.js";
+import { convertQuantity } from "../../shared/utils/unitConverter.js";
 import {
   requireValidUserId,
   markNotificationReadForUser,
@@ -31,6 +32,11 @@ async function q(text: string, params: any[] = []): Promise<Row[]> {
 function num(v: any): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+function sameUnit(a?: string | null, b?: string | null): boolean {
+  const c = convertQuantity(1, a, b);
+  return c.compatible && c.conversionFactor === 1;
 }
 
 function money(n: number | null | undefined, dp = 0): string | null {
@@ -285,12 +291,35 @@ export class ExecutiveService {
 
     const missing: string[] = [];
     const skuId = batch?.sku_id || order?.sku_id;
-    const sku = skuId ? (await q(`SELECT id, sku_code, name, standard_cost FROM skus WHERE id = $1 AND tenant_id = $2`, [skuId, tId]))[0] : undefined;
+    const sku = skuId ? (await q(`SELECT id, sku_code, name, standard_cost, uom FROM skus WHERE id = $1 AND tenant_id = $2`, [skuId, tId]))[0] : undefined;
     const skuStdCost = num(sku?.standard_cost);
     if (!(skuStdCost > 0)) missing.push("product standard cost");
 
     const targetUnits = batch ? num(batch.target_volume) : num(order?.target_quantity);
-    const actualUnits = batch ? num(batch.actual_volume) : num(order?.produced_quantity);
+    let actualUnits = batch ? num(batch.actual_volume) : num(order?.produced_quantity);
+    // A batch can be recorded by weight (KG) while the product is costed per case. Costs are per product
+    // unit, so use the finished lots packed from the batch, or a direct unit conversion.
+    if (batch && actualUnits > 0 && sku?.uom && batch.uom && !sameUnit(batch.uom, sku.uom)) {
+      const direct = convertQuantity(actualUnits, batch.uom, sku.uom);
+      if (direct.compatible) {
+        actualUnits = direct.convertedQuantity;
+      } else {
+        const packed = await q(
+          `SELECT l.uom, SUM(l.initial_quantity) AS qty
+             FROM inventory_lots l
+            WHERE l.tenant_id = $1 AND l.sku_id = $2
+              AND l.id IN (SELECT g.child_lot_id FROM lot_genealogies g WHERE g.tenant_id = $1 AND g.batch_id = $3)
+            GROUP BY l.uom`,
+          [tId, skuId, batch.id]
+        );
+        const inProductUnit = packed.filter((p) => sameUnit(p.uom, sku.uom));
+        if (inProductUnit.length > 0 && inProductUnit.length === packed.length) {
+          actualUnits = inProductUnit.reduce((sum, p) => sum + num(p.qty), 0);
+        } else {
+          missing.push(`batch output in ${sku.uom} (recorded in ${batch.uom})`);
+        }
+      }
+    }
 
     // Share of order-level records that belongs to this batch (order with several batches).
     let share = 1;

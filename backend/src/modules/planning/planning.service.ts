@@ -5,7 +5,8 @@ import { skus, bomItems, boms, productionLines } from "../../db/schema/masterDat
 import { productionOrders } from "../../db/schema/production.js";
 import { plants } from "../../db/schema/tenants.js";
 import { inventoryLots, shipmentOrders, rawMaterialReservations } from "../../db/schema/warehouse.js";
-import { eq, and, or, sql, inArray, desc } from "drizzle-orm";
+import { eq, and, or, sql, inArray, desc, asc } from "drizzle-orm";
+import { addToLot, parseLotAllocations, type LotAllocation } from "../../shared/utils/reservationAllocations.js";
 import { BusinessRuleError, ConflictError, ValidationError, NotFoundError, ForbiddenError } from "../../shared/errors/AppError.js";
 import { validateWholeNumberForCountUnit } from "../../shared/utils/validationHelpers.js";
 import { workforceService } from "../workforce/workforce.service.js";
@@ -4259,6 +4260,7 @@ export class PlanningService {
       const allocatableTotal = Math.min(targetReserveQty, totalAvailable);
       let remainingToAllocate = allocatableTotal;
       let primaryLotId: string | null = requestedLotId;
+      let lotAllocations: LotAllocation[] = [];
 
       // Atomically reserve stock on locked lot row(s) in FEFO order
       for (const lot of lockedLots) {
@@ -4275,6 +4277,7 @@ export class PlanningService {
           [take.toFixed(4), lot.id, validTenant]
         );
         if (!primaryLotId) primaryLotId = lot.id;
+        lotAllocations = addToLot(lotAllocations, lot.id, take);
         remainingToAllocate = Math.max(0, remainingToAllocate - take);
       }
 
@@ -4285,9 +4288,9 @@ export class PlanningService {
         `INSERT INTO public.raw_material_reservations (
            tenant_id, plant_id, processing_order_id, sku_id, lot_id,
            material_name, sku_code, required_quantity, allocated_quantity,
-           reserved_quantity, remaining_reservation_quantity, uom, status, idempotency_key
+           reserved_quantity, remaining_reservation_quantity, uom, status, idempotency_key, lot_allocations
          )
-         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::numeric, $9::numeric, $9::numeric, $9::numeric, $10, $11, $12)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::numeric, $9::numeric, $9::numeric, $9::numeric, $10, $11, $12, $13::jsonb)
          RETURNING *`,
         [
           validTenant,
@@ -4302,6 +4305,7 @@ export class PlanningService {
           data.uom || sku.uom || "KG",
           status,
           idempotencyKey,
+          JSON.stringify(lotAllocations),
         ]
       );
 
@@ -4405,22 +4409,49 @@ export class PlanningService {
       throw new ConflictError(`Reservation ${reservationId} is already ${existing.status}.`);
     }
 
-    const releaseQty = Number(existing.remainingReservationQuantity || existing.reservedQuantity || 0);
     await db.transaction(async (tx) => {
-      if (existing.lotId && releaseQty > 0) {
+      // Lock lots first, then the reservation: the same order used when stock is consumed.
+      const lotIds = [
+        ...new Set([...(parseLotAllocations(existing.lotAllocations) || []).map((a) => a.lotId), existing.lotId].filter(Boolean)),
+      ] as string[];
+      if (lotIds.length > 0) {
+        await tx
+          .select({ id: inventoryLots.id })
+          .from(inventoryLots)
+          .where(and(inArray(inventoryLots.id, lotIds), eq(inventoryLots.tenantId, validTenant)))
+          .orderBy(asc(inventoryLots.id))
+          .for("update");
+      }
+      const [current] = await tx
+        .select()
+        .from(rawMaterialReservations)
+        .where(and(eq(rawMaterialReservations.id, reservationId), eq(rawMaterialReservations.tenantId, validTenant)))
+        .for("update");
+      const lockedStatus = String(current?.status || "").toUpperCase();
+      if (!current || lockedStatus === "CONSUMED" || lockedStatus === "RELEASED") {
+        throw new ConflictError(`Reservation ${reservationId} is already ${current?.status || "removed"}.`);
+      }
+
+      // Free every lot by its own share. Older rows only know their first lot.
+      const allocations = parseLotAllocations(current.lotAllocations);
+      const legacyQty = Number(current.remainingReservationQuantity || current.reservedQuantity || 0);
+      const toRelease: LotAllocation[] =
+        allocations ?? (current.lotId && legacyQty > 0 ? [{ lotId: current.lotId, quantity: legacyQty }] : []);
+      for (const { lotId, quantity } of toRelease) {
         await tx
           .update(inventoryLots)
           .set({
-            reservedQuantity: sql`GREATEST(0, COALESCE(${inventoryLots.reservedQuantity}, 0) - ${releaseQty})`,
+            reservedQuantity: sql`GREATEST(0, COALESCE(${inventoryLots.reservedQuantity}, 0) - ${quantity})`,
             updatedAt: new Date(),
           })
-          .where(and(eq(inventoryLots.id, existing.lotId), eq(inventoryLots.tenantId, validTenant)));
+          .where(and(eq(inventoryLots.id, lotId), eq(inventoryLots.tenantId, validTenant)));
       }
       await tx
         .update(rawMaterialReservations)
         .set({
           status: "RELEASED",
           remainingReservationQuantity: "0.0000",
+          ...(allocations ? { lotAllocations: [] } : {}),
           updatedAt: new Date(),
         })
         .where(and(eq(rawMaterialReservations.id, reservationId), eq(rawMaterialReservations.tenantId, validTenant)));

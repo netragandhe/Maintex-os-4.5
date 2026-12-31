@@ -250,6 +250,7 @@ export const rawMaterialReservations = pgTable("raw_material_reservations", {
   remainingReservationQuantity: numeric("remaining_reservation_quantity", { precision: 14, scale: 4 }).notNull(),
   uom: varchar("uom", { length: 50 }).default("KG").notNull(),
   status: varchar("status", { length: 50 }).notNull(), // RESERVED | PARTIALLY_RESERVED | NOT_RESERVED
+  lotAllocations: jsonb("lot_allocations").$type<{ lotId: string; quantity: number }[]>(), // still held per lot; null on older rows
   idempotencyKey: varchar("idempotency_key", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

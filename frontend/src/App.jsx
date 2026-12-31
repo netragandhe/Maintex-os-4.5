@@ -355,6 +355,7 @@ import { WorkOrdersOverviewPage } from "./pages/maintenance/WorkOrdersOverviewPa
 import { CreateWorkOrder } from "./pages/maintenance/CreateWorkOrder";
 import { BreakdownsOverviewPage } from "./pages/maintenance/BreakdownsOverviewPage";
 import { StaffingPage } from "./pages/labour/StaffingPage";
+import { DocumentSOPLibrary } from "./pages/documents/DocumentSOPLibrary";
 import { LabourPerformancePage } from "./pages/labour/LabourPerformancePage";
 import { LabourHoursPage } from "./pages/labour/LabourHoursPage";
 import { WarehouseInventoryPage } from "./pages/warehouse/WarehouseInventoryPage";
@@ -900,6 +901,7 @@ export function AppContent() {
           <Route path="/costing" element={<RoleProtectedRoute><ExecManufacturingCost /></RoleProtectedRoute>} />
           <Route path="/rca-capa" element={<RoleProtectedRoute><QualityRCACAPAPage /></RoleProtectedRoute>} />
           <Route path="/labour" element={<RoleProtectedRoute><StaffingPage /></RoleProtectedRoute>} />
+          <Route path="/documents/sop-library" element={<RoleProtectedRoute><DocumentSOPLibrary /></RoleProtectedRoute>} />
           <Route path="/documents" element={<RoleProtectedRoute><WorkInstructions /></RoleProtectedRoute>} />
           <Route path="/reports" element={<RoleProtectedRoute><ReportsPage /></RoleProtectedRoute>} />
           <Route path="/shopfloor" element={<RoleProtectedRoute><OperatorDashboard /></RoleProtectedRoute>} />

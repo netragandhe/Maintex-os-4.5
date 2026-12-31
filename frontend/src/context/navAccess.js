@@ -23,6 +23,8 @@ export const TAB_GROUPS = {
         { label: "Workforce", path: "/supervisor/labour/workforce" },
         { label: "Skills", path: "/supervisor/labour/skills" },
         { label: "Training", path: "/supervisor/labour/training" },
+        { label: "Attendance & Hours", path: "/labour/hours" },
+        { label: "Staffing Forecast", path: "/labour/staffing" },
       ],
     },
     {
@@ -278,6 +280,7 @@ export const TAB_GROUPS = {
       label: "SOPs & Solutions",
       tabs: [
         { label: "SOPs & Standards", path: "/ci/standards" },
+        { label: "SOP Library", path: "/documents/sop-library" },
         { label: "Verified Solutions", path: "/ci/verified-solutions" },
       ],
     },
@@ -297,7 +300,23 @@ export const TAB_GROUPS = {
       ],
     },
   ],
+  plant_manager: [
+    {
+      label: "Shift & Labour",
+      tabs: [
+        { label: "Staffing Forecast", path: "/labour/staffing" },
+        { label: "Attendance & Hours", path: "/labour/hours" },
+      ],
+    },
+  ],
   admin: [
+    {
+      label: "Shift & Labour",
+      tabs: [
+        { label: "Staffing Forecast", path: "/labour/staffing" },
+        { label: "Attendance & Hours", path: "/labour/hours" },
+      ],
+    },
     {
       label: "Users & Roles",
       tabs: [
@@ -469,6 +488,7 @@ export const NAVIGATION_CONFIG = {
     { label: "Batch History", path: "/quality/batch/history", icon: "Clock" },
     { label: "RCA / CAPA", path: "/quality/rca-capa", icon: "SearchCode" },
     { label: "Audit Trail", path: "/quality/audit-trail", icon: "FileText" },
+    { label: "SOP Library", path: "/documents/sop-library", icon: "FileText" },
     { label: "Notifications", path: "/quality/notifications", icon: "Bell" },
     { label: "Profile", path: "/quality/profile", icon: "User" },
   ],
@@ -502,6 +522,8 @@ export const NAVIGATION_CONFIG = {
     { label: "OEE", path: "/performance/oee", icon: "Gauge" },
     { label: "Quality & Holds", path: "/quality/events/holds", icon: "AlertOctagon" },
     { label: "Maintenance & Downtime", path: "/maintenance/breakdowns", icon: "Wrench" },
+    { label: "Shift & Labour", path: "/labour/staffing", icon: "CalendarRange" },
+    { label: "SOP Library", path: "/documents/sop-library", icon: "FileText" },
     { label: "Shift Handoffs", path: "/supervisor/shift-handoff", icon: "Users" },
     { label: "Notifications", path: "/notifications", icon: "Bell" },
     { label: "Profile", path: "/profile", icon: "User" },
@@ -531,6 +553,8 @@ export const NAVIGATION_CONFIG = {
     { label: "Audit Logs", path: "/audit-logs", icon: "FileText" },
     { label: "Organization", path: "/organization/plants", icon: "Factory" },
     { label: "Master Data", path: "/master-data/items", icon: "Package" },
+    { label: "Shift & Labour", path: "/labour/staffing", icon: "CalendarRange" },
+    { label: "SOP Library", path: "/documents/sop-library", icon: "FileText" },
   ],
 };
 

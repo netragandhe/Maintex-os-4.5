@@ -17,6 +17,7 @@ import { NotFoundError, BusinessRuleError, ConflictError, ValidationError, Forbi
 import { verifySignature } from "../../shared/services/signature.service.js";
 
 import { isValidUuid, requireTenantId, requirePlantRef, resolvePlantId } from "../../shared/utils/tenantContext.js";
+import { allocatedOnLot, parseLotAllocations, takeFromLot } from "../../shared/utils/reservationAllocations.js";
 import { assertLotNotHeldOrBlocked } from "../../shared/utils/foodSafetyGates.js";
 
 export class WarehouseService {
@@ -457,14 +458,17 @@ export class WarehouseService {
       const resvTable = await client.query(`SELECT to_regclass('public.raw_material_reservations') AS t`);
       if (orderId && resvTable.rows[0]?.t) {
         const resv = await client.query(
-          `SELECT id, GREATEST(0, reserved_quantity - COALESCE(issued_quantity, 0)) AS outstanding FROM public.raw_material_reservations
+          `SELECT id, lot_allocations, GREATEST(0, reserved_quantity - COALESCE(issued_quantity, 0)) AS outstanding FROM public.raw_material_reservations
             WHERE tenant_id = $1 AND processing_order_id = $2 AND sku_id = $3
-            ORDER BY created_at DESC LIMIT 1`,
+              AND UPPER(COALESCE(status, '')) NOT IN ('RELEASED', 'CONSUMED')
+            ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
           [tenantId, orderId, lot.sku_id]
         );
         ownReservation = resv.rows[0] || null;
       }
-      const ownReservedOnLot = ownReservation ? Math.min(lotReserved, Number(ownReservation.outstanding || 0)) : 0;
+      const ownAllocations = parseLotAllocations(ownReservation?.lot_allocations);
+      const ownOutstanding = ownAllocations ? allocatedOnLot(ownAllocations, lot.id) : Number(ownReservation?.outstanding || 0);
+      const ownReservedOnLot = ownReservation ? Math.min(lotReserved, ownOutstanding) : 0;
       const issuable = currentQty - lotReserved + ownReservedOnLot;
       if (qty > issuable) {
         throw new BusinessRuleError(
@@ -485,10 +489,14 @@ export class WarehouseService {
         await client.query(
           `UPDATE public.raw_material_reservations
               SET issued_quantity = COALESCE(issued_quantity, 0) + $1::numeric,
+                  lot_allocations = COALESCE($4::jsonb, lot_allocations),
                   status = CASE WHEN COALESCE(issued_quantity, 0) + $1::numeric >= reserved_quantity THEN 'ISSUED' ELSE 'PARTIALLY_ISSUED' END,
                   updated_at = NOW()
             WHERE id = $2 AND tenant_id = $3`,
-          [releaseReserved, ownReservation.id, tenantId]
+          [
+            releaseReserved, ownReservation.id, tenantId,
+            ownAllocations ? JSON.stringify(takeFromLot(ownAllocations, lot.id, releaseReserved).allocations) : null,
+          ]
         );
       }
 

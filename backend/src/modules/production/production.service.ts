@@ -1,4 +1,5 @@
 import { requireTenantId, isValidUuid } from "../../shared/utils/tenantContext.js";
+import { addToLot, parseLotAllocations, takeFromLot } from "../../shared/utils/reservationAllocations.js";
 import { randomUUID } from "node:crypto";
 import { computeOeeSince, startOfToday } from "../../shared/utils/oeeMetrics.js";
 import { db, pool } from "../../config/database.js";
@@ -3432,7 +3433,7 @@ export class ProductionService {
 
         // Check existing reservation record for this order and SKU
         const existRes = await client.query(
-          `SELECT id, reserved_quantity, remaining_reservation_quantity, status, lot_id
+          `SELECT id, reserved_quantity, remaining_reservation_quantity, status, lot_id, lot_allocations
            FROM public.raw_material_reservations
            WHERE processing_order_id = $1 AND sku_id = $2
            ORDER BY created_at DESC
@@ -3448,6 +3449,8 @@ export class ProductionService {
 
         let availableUnreservedStock = 0;
         let selectedLotId: string | null = existingRow?.lot_id || null;
+        // Per-lot amounts; stays null when topping up an older row whose split was never recorded
+        let lotAllocations = existingRow && alreadyReservedQuantity > 0 ? parseLotAllocations(existingRow.lot_allocations) : [];
 
         // Query available inventory lots with FOR UPDATE row locks to prevent race conditions / double reservation
         if (skuId && remainingReservable > 0) {
@@ -3491,6 +3494,8 @@ export class ProductionService {
                 selectedLotId = lot.id;
               }
 
+              if (lotAllocations) lotAllocations = addToLot(lotAllocations, lot.id, reserveFromLot);
+
               // Update inventory_lots.reserved_quantity logically to block from other orders
               await client.query(
                 `UPDATE public.inventory_lots
@@ -3528,6 +3533,7 @@ export class ProductionService {
                  remaining_reservation_quantity = $4,
                  status = $5,
                  lot_id = COALESCE($6, lot_id),
+                 lot_allocations = $9::jsonb,
                  updated_at = NOW()
              WHERE id = $7 AND tenant_id = $8;`,
             [
@@ -3538,7 +3544,8 @@ export class ProductionService {
               status,
               selectedLotId,
               existingRow.id,
-              tenantId
+              tenantId,
+              lotAllocations ? JSON.stringify(lotAllocations) : null
             ]
           );
         } else {
@@ -3546,8 +3553,8 @@ export class ProductionService {
             `INSERT INTO public.raw_material_reservations (
                tenant_id, company_id, plant_id, processing_order_id, sku_id, lot_id,
                material_name, sku_code, required_quantity, allocated_quantity, reserved_quantity,
-               remaining_reservation_quantity, uom, status
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);`,
+               remaining_reservation_quantity, uom, status, lot_allocations
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb);`,
             [
               orderTenantId,
               orderCompanyId,
@@ -3562,7 +3569,8 @@ export class ProductionService {
               totalReserved,
               finalRemainingReservation,
               uom,
-              status
+              status,
+              JSON.stringify(lotAllocations || [])
             ]
           );
         }
@@ -5232,6 +5240,25 @@ export class ProductionService {
          WHERE processing_order_id = $2 AND sku_id = $3 AND tenant_id = $4;`,
         [consumedQty, order.id, consumption.raw_material_id, tenantId]
       ).catch(() => {});
+
+      // Keep the per-lot reservation in step with the stock just consumed from this lot
+      const heldRes = await client.query(
+        `SELECT id, lot_allocations FROM public.raw_material_reservations
+          WHERE processing_order_id = $1 AND sku_id = $2 AND tenant_id = $3 AND lot_allocations IS NOT NULL
+          ORDER BY created_at ASC FOR UPDATE;`,
+        [order.id, consumption.raw_material_id, tenantId]
+      );
+      let stillConsumed = consumedQty;
+      for (const held of heldRes.rows) {
+        const { allocations, taken } = takeFromLot(parseLotAllocations(held.lot_allocations) || [], lot.id, stillConsumed);
+        if (taken <= 0) continue;
+        await client.query(
+          `UPDATE public.raw_material_reservations SET lot_allocations = $1::jsonb WHERE id = $2 AND tenant_id = $3;`,
+          [JSON.stringify(allocations), held.id, tenantId]
+        );
+        stillConsumed -= taken;
+        if (stillConsumed <= 0) break;
+      }
 
       const newInventoryQty = Number(updateRes.rows[0].remainingQuantity);
       if (newInventoryQty < 0) {

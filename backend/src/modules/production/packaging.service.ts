@@ -1,16 +1,79 @@
 import { randomUUID } from "node:crypto";
 import { db, pool } from "../../config/database.js";
-import { inventoryLots, inventoryTransactions } from "../../db/schema/warehouse.js";
+import { inventoryLots, inventoryTransactions, rawMaterialReservations } from "../../db/schema/warehouse.js";
 import { lotGenealogies } from "../../db/schema/traceability.js";
-import { eq, and, or, sql } from "drizzle-orm";
+import { eq, and, or, sql, asc, notInArray } from "drizzle-orm";
 import {
   BusinessRuleError,
   NotFoundError,
   ValidationError,
 } from "../../shared/errors/AppError.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
+import { allocatedOnLot, parseLotAllocations, takeFromLot, totalAllocated, type LotAllocation } from "../../shared/utils/reservationAllocations.js";
 import { assertLotNotHeldOrBlocked } from "../../shared/utils/foodSafetyGates.js";
 import { logAuditTrail } from "../../middleware/auditContext.js";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+interface OwnLotReservation {
+  held: number;
+  rows: { id: string; allocations: LotAllocation[] }[];
+}
+
+/** Finds (and locks) what this order itself has reserved on a lot. The lot must already be locked. */
+async function lockOwnReservationOnLot(
+  tx: Tx,
+  tenantId: string,
+  orderId: string,
+  lot: { id: string; skuId: string; reservedQuantity: string | null }
+): Promise<OwnLotReservation> {
+  const reservations = await tx
+    .select()
+    .from(rawMaterialReservations)
+    .where(
+      and(
+        eq(rawMaterialReservations.tenantId, tenantId),
+        eq(rawMaterialReservations.processingOrderId, orderId),
+        eq(rawMaterialReservations.skuId, lot.skuId),
+        notInArray(rawMaterialReservations.status, ["RELEASED", "CONSUMED"])
+      )
+    )
+    .orderBy(asc(rawMaterialReservations.createdAt), asc(rawMaterialReservations.id))
+    .for("update");
+  const rows = reservations
+    .map((r) => ({ id: r.id, allocations: parseLotAllocations(r.lotAllocations) || [] }))
+    .filter((r) => allocatedOnLot(r.allocations, lot.id) > 0);
+  const held = rows.reduce((sum, r) => sum + allocatedOnLot(r.allocations, lot.id), 0);
+  return { held: Math.min(held, Number(lot.reservedQuantity || 0)), rows };
+}
+
+/** Uses up the order's own reservation first. Returns how much of `quantity` came from it. */
+async function consumeOwnReservation(
+  tx: Tx,
+  tenantId: string,
+  lotId: string,
+  own: OwnLotReservation,
+  quantity: number
+): Promise<number> {
+  let left = Math.min(own.held, quantity);
+  let used = 0;
+  for (const row of own.rows) {
+    if (left <= 1e-9) break;
+    const { allocations, taken } = takeFromLot(row.allocations, lotId, left);
+    left -= taken;
+    used += taken;
+    await tx
+      .update(rawMaterialReservations)
+      .set({
+        lotAllocations: allocations,
+        remainingReservationQuantity: sql`GREATEST(0, ${rawMaterialReservations.remainingReservationQuantity} - ${taken}::numeric)`,
+        ...(totalAllocated(allocations) <= 0 ? { status: "CONSUMED" } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(rawMaterialReservations.id, row.id), eq(rawMaterialReservations.tenantId, tenantId)));
+  }
+  return used;
+}
 
 export interface VerifyPackagingSetupInput {
   productionOrderId: string;
@@ -235,7 +298,9 @@ export class PackagingService {
 
       await assertLotNotHeldOrBlocked(tId, { id: pkgLot.id, lotNumber: pkgLot.lotNumber, status: pkgLot.status }, "consume in packaging");
 
-      const pkgFree = Number(pkgLot.currentQuantity || 0) - Number(pkgLot.reservedQuantity || 0);
+      // Stock this order reserved on the lot is available to it; stock reserved by other orders is not.
+      const ownPkg = await lockOwnReservationOnLot(tx, tId, order.id, pkgLot);
+      const pkgFree = Number(pkgLot.currentQuantity || 0) - Number(pkgLot.reservedQuantity || 0) + ownPkg.held;
       if (pkgConsumed > pkgFree + 1e-6) {
         throw new BusinessRuleError(
           `Insufficient packaging material in lot '${pkgLot.lotNumber}': requested ${pkgConsumed}, available ${pkgFree}.`
@@ -245,6 +310,7 @@ export class PackagingService {
       // Optional source WIP lot lock & validation
       const wipRef = String(input.sourceWipLotId || input.sourceWipLotNumber || "").trim();
       let wipLot: any = null;
+      let ownWip: OwnLotReservation = { held: 0, rows: [] };
       const wipConsumed = Number(input.sourceWipConsumed ?? (outputCases + wasteCases));
       if (wipRef) {
         const [foundWip] = await tx
@@ -259,7 +325,8 @@ export class PackagingService {
           .for("update");
         if (!foundWip) throw new NotFoundError("Source WIP Lot", `Source WIP lot '${wipRef}' not found.`);
         await assertLotNotHeldOrBlocked(tId, { id: foundWip.id, lotNumber: foundWip.lotNumber, status: foundWip.status }, "package into finished goods");
-        const wipFree = Number(foundWip.currentQuantity || 0) - Number(foundWip.reservedQuantity || 0);
+        ownWip = await lockOwnReservationOnLot(tx, tId, order.id, foundWip);
+        const wipFree = Number(foundWip.currentQuantity || 0) - Number(foundWip.reservedQuantity || 0) + ownWip.held;
         if (wipConsumed > wipFree + 1e-6) {
           throw new BusinessRuleError(
             `Insufficient WIP quantity in lot '${foundWip.lotNumber}': requested ${wipConsumed}, available ${wipFree}.`
@@ -272,10 +339,12 @@ export class PackagingService {
 
       // 1. Deduct packaging material lot
       const nextPkgQty = Number((Number(pkgLot.currentQuantity) - pkgConsumed).toFixed(4));
+      const pkgFromReservation = await consumeOwnReservation(tx, tId, pkgLot.id, ownPkg, pkgConsumed);
       await tx
         .update(inventoryLots)
         .set({
           currentQuantity: nextPkgQty.toFixed(4),
+          reservedQuantity: Math.max(0, Number(pkgLot.reservedQuantity || 0) - pkgFromReservation).toFixed(4),
           status: nextPkgQty <= 0 ? "DEPLETED" : pkgLot.status,
           updatedAt: new Date(),
         })
@@ -300,10 +369,12 @@ export class PackagingService {
       // 2. Deduct source WIP lot if provided
       if (wipLot) {
         const nextWipQty = Number((Number(wipLot.currentQuantity) - wipConsumed).toFixed(4));
+        const wipFromReservation = await consumeOwnReservation(tx, tId, wipLot.id, ownWip, wipConsumed);
         await tx
           .update(inventoryLots)
           .set({
             currentQuantity: nextWipQty.toFixed(4),
+            reservedQuantity: Math.max(0, Number(wipLot.reservedQuantity || 0) - wipFromReservation).toFixed(4),
             status: nextWipQty <= 0 ? "DEPLETED" : wipLot.status,
             updatedAt: new Date(),
           })
