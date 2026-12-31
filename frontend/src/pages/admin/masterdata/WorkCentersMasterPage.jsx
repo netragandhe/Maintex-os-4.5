@@ -255,7 +255,7 @@ export function WorkCentersMasterPage() {
   }, [safeEmployees]);
 
   // Submit Handlers - Lines
-  const handleAddLineSubmit = (e) => {
+  const handleAddLineSubmit = async (e) => {
     e.preventDefault();
     if (!newLine.name?.trim()) {
       addToast("Please provide Line / Work Center name.", "warning");
@@ -267,20 +267,24 @@ export function WorkCentersMasterPage() {
       plantId: resolvedPlant ? (resolvedPlant.id || resolvedPlant.plantId || resolvedPlant.code) : newLine.plantId,
       plantName: resolvedPlant ? getPlantDisplayName(resolvedPlant) : (newLine.plantName || "")
     };
-    const created = addLine(payload);
-    const code = created?.lineCode || newLine.lineCode || "LINE";
-    addToast(`Production Line ${code} created successfully!`, "success");
-    setIsAddLineModalOpen(false);
-    setNewLine({
-      lineCode: "",
-      name: "",
-      plantId: "PLT-01",
-      departmentId: "",
-      capacity: "300 Units/min",
-      supervisorId: "",
-      supervisorName: "",
-      assignedAssetIds: []
-    });
+    try {
+      const created = await addLine(payload);
+      const code = created?.lineCode || newLine.lineCode || "LINE";
+      addToast(`Production Line ${code} created successfully!`, "success");
+      setIsAddLineModalOpen(false);
+      setNewLine({
+        lineCode: "",
+        name: "",
+        plantId: safePlants.length === 1 ? (safePlants[0].id || safePlants[0].plantId || safePlants[0].code || "") : "",
+        departmentId: "",
+        capacity: "",
+        supervisorId: "",
+        supervisorName: "",
+        assignedAssetIds: []
+      });
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || "Failed to create production line.", "error");
+    }
   };
 
   const handleEditLineSubmit = (e) => {
@@ -633,9 +637,13 @@ export function WorkCentersMasterPage() {
                               title="Edit Line"
                             />
                             <button
-                              onClick={() => {
-                                toggleLineStatus(lId);
-                                addToast(`Line ${lineCode} status toggled!`, "info");
+                              onClick={async () => {
+                                try {
+                                  await toggleLineStatus(lId);
+                                  addToast(`Line ${lineCode} status toggled!`, "info");
+                                } catch (err) {
+                                  addToast(err?.data?.error?.message || err?.message || `Failed to toggle status for ${lineCode}.`, "error");
+                                }
                               }}
                               style={{
                                 padding: "6px 8px",

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import qualityService from "../services/qualityService";
+import apiClient from "../services/apiClient";
 
 const QualityContext = createContext();
 
@@ -15,6 +16,7 @@ export function QualityProvider({ children }) {
   const [isLoading, setIsLoading] = useState(false);
 
   const syncWithBackend = useCallback(async () => {
+    if (!apiClient.getToken()) return;
     setIsLoading(true);
     try {
       const [remoteChecks, remoteQueue, remoteHolds] = await Promise.allSettled([

@@ -37,6 +37,7 @@ export function ProductionProvider({ children }) {
 
   // Sync state with backend on mount
   const syncWithBackend = useCallback(async () => {
+    if (!apiClient.getToken()) return;
     setIsLoading(true);
     try {
       const role = getCurrentUserRole();
@@ -102,85 +103,54 @@ export function ProductionProvider({ children }) {
   }, []);
 
   const updateOrderStatus = async (orderId, status) => {
-    // 1. Optimistic local update
+    const res = await productionService.updateOrderStatus(orderId, status);
+    const updated = res?.data || res;
     setProductionOrders((prev) =>
-      prev.map((o) => {
-        if (o.id === orderId || o.orderNumber === orderId) {
-          return { ...o, status };
-        }
-        return o;
-      })
+      prev.map((o) => (o.id === orderId || o.orderNumber === orderId ? { ...o, ...(updated && typeof updated === "object" ? updated : {}), status } : o))
     );
-
-    // 2. Persist to PostgreSQL backend
-    try {
-      await productionService.updateOrderStatus(orderId, status);
-    } catch (err) {
-      console.warn("Failed to persist order status to backend:", err.message);
-    }
+    return updated;
   };
 
   const deleteProductionOrder = async (orderId) => {
+    await productionService.deleteOrder(orderId);
     setProductionOrders((prev) =>
       prev.filter((o) => o.id !== orderId && o.orderNumber !== orderId)
     );
-    try {
-      await productionService.deleteOrder(orderId);
-    } catch (err) {
-      console.warn("Failed to delete order from backend:", err.message);
-    }
+    return true;
   };
 
   const updateOrderQuantity = async (orderId, producedQuantity, scrapQuantity = 0) => {
+    const res = await productionService.recordOperatorEntry({
+      orderId,
+      goodUnitsIncrement: Number(producedQuantity) || 0,
+      scrapUnitsIncrement: Number(scrapQuantity) || 0
+    });
     setProductionOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, producedQuantity: Number(producedQuantity) || 0, scrapQuantity: Number(scrapQuantity) || 0 } : o))
     );
-    try {
-      await productionService.recordOperatorEntry({
-        orderId,
-        goodUnitsIncrement: Number(producedQuantity) || 0,
-        scrapUnitsIncrement: Number(scrapQuantity) || 0
-      });
-    } catch (err) {
-      console.warn("Failed to persist order quantity to backend:", err.message);
-    }
+    return res?.data || res;
   };
 
   const createProductionOrder = async (orderData) => {
-    const tempId = `PO-${Date.now()}`;
-    const newOrder = { id: tempId, ...orderData, status: orderData.status || "PLANNED" };
-    setProductionOrders((prev) => [newOrder, ...prev]);
+    const created = await productionService.createOrder(orderData);
+    const actualOrder = created?.order || created?.data || created;
+    if (!actualOrder?.id) {
+      throw new Error("The server did not confirm the production order.");
+    }
 
     try {
-      const created = await productionService.createOrder(orderData);
-      const actualOrder = created?.order || created;
-      
-      // Pull fresh orders from backend so state is 100% in sync with database
-      try {
-        const remote = await productionService.getOrders();
-        const list = Array.isArray(remote) ? remote : (Array.isArray(remote?.data) ? remote.data : (Array.isArray(remote?.data?.data) ? remote.data.data : null));
-        if (Array.isArray(list) && list.length > 0) {
-          setProductionOrders(list);
-          return actualOrder || newOrder;
-        }
-      } catch (syncErr) {
-        console.warn("Backend orders resync failed:", syncErr.message);
+      const remote = await productionService.getOrders();
+      const list = Array.isArray(remote) ? remote : (Array.isArray(remote?.data) ? remote.data : (Array.isArray(remote?.data?.data) ? remote.data.data : null));
+      if (Array.isArray(list)) {
+        setProductionOrders(list);
+        return actualOrder;
       }
-
-      if (actualOrder?.id) {
-        setProductionOrders((prev) =>
-          prev.map((o) =>
-            o.id === tempId
-              ? { ...newOrder, ...actualOrder, id: actualOrder.id, orderNumber: actualOrder.orderNumber || newOrder.orderNumber }
-              : o
-          )
-        );
-      }
-      return actualOrder || newOrder;
-    } catch (err) {
-      console.warn("Created order offline/fallback:", err.message);
-      return newOrder;
+    } catch (syncErr) {
+      console.warn("Backend orders resync failed:", syncErr.message);
     }
+
+    setProductionOrders((prev) => [actualOrder, ...prev.filter((o) => o.id !== actualOrder.id)]);
+    return actualOrder;
   };
 
   const updateProductionOrder = async (orderId, orderData) => {
@@ -197,7 +167,13 @@ export function ProductionProvider({ children }) {
     }
   };
 
-  const advanceBatchStep = async (batchId, nextStepName, progress, stepNumber = 1) => {
+  const advanceBatchStep = async (batchId, nextStepName, progress, stepNumber = 1, stepPayload = {}) => {
+    const res = await productionService.advanceBatchStep(batchId, {
+      stepNumber: Number(stepNumber) || 1,
+      status: "COMPLETED",
+      operatorNotes: `Advanced to ${nextStepName}`,
+      ...stepPayload,
+    });
     setBatches((prev) =>
       prev.map((b) =>
         b.id === batchId
@@ -205,47 +181,23 @@ export function ProductionProvider({ children }) {
           : b
       )
     );
-
-    try {
-      await productionService.advanceBatchStep(batchId, {
-        stepNumber: Number(stepNumber) || 1,
-        status: "COMPLETED",
-        outputQty: 1000,
-        scrapQty: 5,
-        operatorNotes: `Advanced to ${nextStepName}`,
-      });
-    } catch (err) {
-      console.warn("Failed to persist batch step to backend:", err.message);
-    }
+    return res?.data || res;
   };
 
   const recordOperatorEntry = async (entryData) => {
-    try {
-      return await productionService.recordOperatorEntry(entryData);
-    } catch (err) {
-      console.warn("Operator entry fallback:", err.message);
-      return { success: true, simulated: true };
-    }
+    return await productionService.recordOperatorEntry(entryData);
   };
 
   const logDowntime = async (downtimeData) => {
-    try {
-      return await productionService.logDowntime(downtimeData);
-    } catch (err) {
-      console.warn("Downtime log fallback:", err.message);
-      return { success: true, simulated: true };
-    }
+    return await productionService.logDowntime(downtimeData);
   };
 
   const updateMachineStatus = async (machineId, newStatus) => {
+    const res = await productionService.updateMachineStatus(machineId, newStatus);
     setMachines((prev) =>
       prev.map((m) => (m.id === machineId || m.machineCode === machineId ? { ...m, status: newStatus } : m))
     );
-    try {
-      await productionService.updateMachineStatus(machineId, newStatus);
-    } catch (err) {
-      console.warn("Machine status update fallback:", err.message);
-    }
+    return res?.data || res;
   };
 
   // Saved first; the handoff is listed only after the server accepted it.

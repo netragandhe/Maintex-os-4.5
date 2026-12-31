@@ -76,7 +76,7 @@ export function AdminProvider({ children }) {
 
   // Load from Backend API
   const refreshAll = useCallback(async () => {
-    if (!apiClient.hasAdminRole()) {
+    if (!apiClient.getToken() || !apiClient.hasAdminRole()) {
       return;
     }
     try {
@@ -185,35 +185,19 @@ export function AdminProvider({ children }) {
   };
 
   const updateUserStatus = async (userId, status) => {
-    try {
-      await adminService.updateUserStatus(userId, status);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, status } : u))
-      );
-      // refresh activity
-      adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs));
-    } catch (err) {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, status } : u))
-      );
-    }
+    await adminService.updateUserStatus(userId, status);
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status } : u)));
+    adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
   };
 
   const bulkUpdateStatus = async (action) => {
     const isActivate = action.toUpperCase().includes("ACTIVATE");
     const targetStatus = isActivate ? "Active" : "Suspended";
-    try {
-      await adminService.bulkUpdateUserStatus(action);
-      setUsers((prev) =>
-        prev.map((u) => (u.role?.includes("Admin") ? u : { ...u, status: targetStatus }))
-      );
-      // refresh activity
-      adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs));
-    } catch (err) {
-      setUsers((prev) =>
-        prev.map((u) => (u.role?.includes("Admin") ? u : { ...u, status: targetStatus }))
-      );
-    }
+    await adminService.bulkUpdateUserStatus(action);
+    setUsers((prev) =>
+      prev.map((u) => (u.role?.includes("Admin") ? u : { ...u, status: targetStatus }))
+    );
+    adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
   };
 
   // Invitation Actions (Wired directly to backend)
@@ -247,55 +231,32 @@ export function AdminProvider({ children }) {
   };
 
   const resendInvitation = async (invitationId) => {
-    try {
-      await adminService.resendInvitation(invitationId);
-      // Resync from DB
-      const dbInvites = await adminService.getInvitations();
-      if (Array.isArray(dbInvites)) setInvitations(dbInvites);
-      adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
-    } catch (err) {
-      console.warn("resendInvitation error:", err);
-    }
+    await adminService.resendInvitation(invitationId);
+    const dbInvites = await adminService.getInvitations();
+    if (Array.isArray(dbInvites)) setInvitations(dbInvites);
+    adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
   };
 
   const deleteInvitation = async (invitationId) => {
     const cleanTargetId = String(invitationId || "").trim().toLowerCase();
     const cleanTargetIdNoSpace = cleanTargetId.replace(/\s+/g, "");
-    try {
-      await adminService.deleteInvitation(invitationId);
-      // Immediately remove from UI state
-      setInvitations((prev) =>
-        prev.filter((i) => {
-          const iId = String(i.id || "").trim().toLowerCase();
-          const iEmail = String(i.email || "").trim().toLowerCase();
-          return (
-            iId !== cleanTargetId &&
-            iId.replace(/\s+/g, "") !== cleanTargetIdNoSpace &&
-            iEmail !== cleanTargetId
-          );
-        })
-      );
-      // Resync from DB to confirm deletion
-      const dbInvites = await adminService.getInvitations();
-      if (Array.isArray(dbInvites)) {
-        setInvitations(dbInvites);
-      }
-      adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
-    } catch (err) {
-      console.warn("deleteInvitation error:", err);
-      setInvitations((prev) =>
-        prev.filter((i) => {
-          const iId = String(i.id || "").trim().toLowerCase();
-          const iEmail = String(i.email || "").trim().toLowerCase();
-          return (
-            iId !== cleanTargetId &&
-            iId.replace(/\s+/g, "") !== cleanTargetIdNoSpace &&
-            iEmail !== cleanTargetId
-          );
-        })
-      );
-      throw err;
+    await adminService.deleteInvitation(invitationId);
+    setInvitations((prev) =>
+      prev.filter((i) => {
+        const iId = String(i.id || "").trim().toLowerCase();
+        const iEmail = String(i.email || "").trim().toLowerCase();
+        return (
+          iId !== cleanTargetId &&
+          iId.replace(/\s+/g, "") !== cleanTargetIdNoSpace &&
+          iEmail !== cleanTargetId
+        );
+      })
+    );
+    const dbInvites = await adminService.getInvitations();
+    if (Array.isArray(dbInvites)) {
+      setInvitations(dbInvites);
     }
+    adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
   };
 
   const fetchActivityLogs = useCallback(async (query) => {
@@ -308,25 +269,15 @@ export function AdminProvider({ children }) {
   }, []);
 
   const deleteActivityLog = async (logId) => {
-    try {
-      await adminService.deleteActivityLog(logId);
-      setActivityLogs((prev) => prev.filter((l) => l.id !== logId && l.dbId !== logId));
-      const logs = await adminService.getActivityLogs();
-      if (Array.isArray(logs)) setActivityLogs(logs);
-    } catch (err) {
-      console.warn("deleteActivityLog error:", err);
-      setActivityLogs((prev) => prev.filter((l) => l.id !== logId && l.dbId !== logId));
-    }
+    await adminService.deleteActivityLog(logId);
+    setActivityLogs((prev) => prev.filter((l) => l.id !== logId && l.dbId !== logId));
+    const logs = await adminService.getActivityLogs();
+    if (Array.isArray(logs)) setActivityLogs(logs);
   };
 
   const clearAllActivityLogs = async () => {
-    try {
-      await adminService.clearAllActivityLogs();
-      setActivityLogs([]);
-    } catch (err) {
-      console.warn("clearAllActivityLogs error:", err);
-      setActivityLogs([]);
-    }
+    await adminService.clearAllActivityLogs();
+    setActivityLogs([]);
   };
 
   const createActivityLog = async (data) => {
@@ -408,18 +359,9 @@ export function AdminProvider({ children }) {
   };
 
   const updateUserRole = async (userId, newRole) => {
-    try {
-      await adminService.updateUserRoleMapping(userId, newRole);
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
-      );
-      // refresh activity
-      adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs));
-    } catch (err) {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
-      );
-    }
+    await adminService.updateUserRoleMapping(userId, newRole);
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u)));
+    adminService.getActivityLogs().then((logs) => Array.isArray(logs) && setActivityLogs(logs)).catch(() => {});
   };
 
   const addItem = (item) => {

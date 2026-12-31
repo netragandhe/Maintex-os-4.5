@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { INITIAL_INVENTORY_LOTS, WAREHOUSE_ZONES } from "../data/mockInventory";
 import warehouseService from "../services/warehouseService";
+import apiClient from "../services/apiClient";
 import { useRole } from "./RoleContext";
 
 const InventoryContext = createContext();
@@ -27,6 +28,7 @@ export function InventoryProvider({ children }) {
 
   // Sync state with Fastify warehouse backend on mount
   const syncWithBackend = useCallback(async () => {
+    if (!apiClient.getToken()) return;
     setIsLoading(true);
     try {
       const [remoteLots, remoteTx] = await Promise.allSettled([
@@ -99,58 +101,65 @@ export function InventoryProvider({ children }) {
   };
 
   const transferLotLocation = async (lotNumber, newLocation) => {
-    const targetLot = lots.find(l => l.lotNumber === lotNumber);
-    if (targetLot) {
-      setPutAwayHistory((prev) => [
-        {
-          lotNumber: targetLot.lotNumber,
-          materialName: targetLot.materialName,
-          quantity: targetLot.quantity,
-          unit: targetLot.unit,
-          fromLocation: targetLot.location,
-          toLocation: newLocation,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          operator: currentUserName
-        },
-        ...prev
-      ]);
-
-      // Update zone capacity dynamically
-      setZones((prev) =>
-        prev.map((z) => {
-          if (newLocation.toLowerCase().includes("cold") && z.id === "ZONE-COLD-A") {
-            return { ...z, occupied: Math.min(z.capacity, z.occupied + (targetLot.palletsCount || 1)) };
-          } else if (newLocation.toLowerCase().includes("ambient") && z.id === "ZONE-AMB-B") {
-            return { ...z, occupied: Math.min(z.capacity, z.occupied + (targetLot.palletsCount || 1)) };
-          } else if (newLocation.toLowerCase().includes("packaging") && z.id === "ZONE-PKG-C") {
-            return { ...z, occupied: Math.min(z.capacity, z.occupied + (targetLot.palletsCount || 1)) };
-          }
-          return z;
-        })
-      );
-
-      // Persist transfer to PostgreSQL backend
-      try {
-        await warehouseService.recordStockMovement({
-          lotId: targetLot.id || "00000000-0000-0000-0000-000000000001",
-          transactionType: "TRANSFER",
-          quantity: Number(targetLot.quantity) || 100,
-          uom: targetLot.unit || "kg",
-          fromLocation: targetLot.location || "STAGING",
-          toLocation: newLocation,
-          referenceNumber: `TRF-${Date.now()}`,
-          notes: "Putaway transfer execution",
-        });
-      } catch (err) {
-        console.warn("Transferred lot offline:", err.message);
-      }
+    const targetLot = lots.find((l) => l.lotNumber === lotNumber || l.lot_number === lotNumber || l.id === lotNumber);
+    const realLotId = targetLot?.id;
+    const qty = Number(targetLot?.quantity ?? targetLot?.currentQuantity ?? targetLot?.current_quantity);
+    if (!targetLot || !realLotId) {
+      throw new Error("A valid saved lot ID is required before transferring.");
     }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new Error("Transfer quantity must be greater than zero.");
+    }
+    const cleanTarget = String(newLocation || "").trim();
+    if (!cleanTarget) {
+      throw new Error("Destination location is required.");
+    }
+
+    // Save first; update local state only after the server confirms.
+    const res = await warehouseService.recordStockMovement({
+      lotId: realLotId,
+      transactionType: "TRANSFER",
+      quantity: qty,
+      uom: targetLot.unit || targetLot.uom || undefined,
+      fromLocation: targetLot.location || undefined,
+      toLocation: cleanTarget,
+      referenceNumber: `TRF-${Date.now()}`,
+      notes: "Putaway transfer execution",
+    });
+
+    setPutAwayHistory((prev) => [
+      {
+        lotNumber: targetLot.lotNumber,
+        materialName: targetLot.materialName,
+        quantity: qty,
+        unit: targetLot.unit || targetLot.uom,
+        fromLocation: targetLot.location,
+        toLocation: cleanTarget,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        operator: currentUserName,
+      },
+      ...prev,
+    ]);
+
+    setZones((prev) =>
+      prev.map((z) => {
+        if (cleanTarget.toLowerCase().includes("cold") && z.id === "ZONE-COLD-A") {
+          return { ...z, occupied: Math.min(z.capacity, z.occupied + (targetLot.palletsCount || 1)) };
+        } else if (cleanTarget.toLowerCase().includes("ambient") && z.id === "ZONE-AMB-B") {
+          return { ...z, occupied: Math.min(z.capacity, z.occupied + (targetLot.palletsCount || 1)) };
+        } else if (cleanTarget.toLowerCase().includes("packaging") && z.id === "ZONE-PKG-C") {
+          return { ...z, occupied: Math.min(z.capacity, z.occupied + (targetLot.palletsCount || 1)) };
+        }
+        return z;
+      })
+    );
 
     setLots((prev) =>
       prev.map((lot) =>
-        lot.lotNumber === lotNumber ? { ...lot, location: newLocation, status: "PUT-AWAY" } : lot
+        lot.id === realLotId || lot.lotNumber === lotNumber ? { ...lot, location: cleanTarget, status: "PUT-AWAY" } : lot
       )
     );
+    return res?.data || res;
   };
   
   const receiveShipment = (id) => {
@@ -166,11 +175,7 @@ export function InventoryProvider({ children }) {
   };
 
   const removeLot = async (lotIdOrNumber) => {
-    try {
-      await warehouseService.deleteLot(lotIdOrNumber);
-    } catch (err) {
-      console.warn("deleteLot backend error:", err);
-    }
+    await warehouseService.deleteLot(lotIdOrNumber);
     setLots((prev) => prev.filter((l) => (
       l.id !== lotIdOrNumber && 
       l.lotNumber !== lotIdOrNumber && 

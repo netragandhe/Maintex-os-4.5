@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest, FastifyInstance } from "fastify";
 import { db } from "../../config/database.js";
-import { notifications } from "../../db/schema/common.js";
+import { notifications, notificationReads } from "../../db/schema/common.js";
 import { workOrders, pmSchedules } from "../../db/schema/maintenance.js";
 import { productionOrders } from "../../db/schema/production.js";
 import { qualityHolds, deviations, ccpChecks } from "../../db/schema/quality.js";
@@ -9,6 +9,13 @@ import { eq, desc, and, inArray, gte, or, isNull, sql } from "drizzle-orm";
 import { formatSuccess } from "../../shared/utils/responseFormatter.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
+import {
+  requireValidUserId,
+  markNotificationReadForUser,
+  markNotificationsReadForUser,
+  dismissNotificationForUser,
+  dismissNotificationsForUser,
+} from "./notificationReads.js";
 
 /**
  * Department names used as targetRole that are not role codes themselves,
@@ -164,6 +171,7 @@ const NOTIFICATION_SYNC_COOLDOWN_MS = 30_000;
 export class NotificationsController {
   async list(request: FastifyRequest, reply: FastifyReply) {
     const tenantId = requireTenantId(request.user.tenantId);
+    const userId = requireValidUserId(request.user.userId);
     const now = Date.now();
     const lastSync = lastNotificationSyncByTenant.get(tenantId) || 0;
     if (now - lastSync >= NOTIFICATION_SYNC_COOLDOWN_MS) {
@@ -172,48 +180,116 @@ export class NotificationsController {
       await syncCrossModuleNotifications(tenantId).catch(() => {});
     }
     const scope = buildNotificationScope(request.user as any);
-    const data = await db.select().from(notifications).where(scope).orderBy(desc(notifications.createdAt)).limit(50);
+    const rows = await db
+      .select({
+        id: notifications.id,
+        tenantId: notifications.tenantId,
+        plantId: notifications.plantId,
+        userId: notifications.userId,
+        title: notifications.title,
+        message: notifications.message,
+        category: notifications.category,
+        severity: notifications.severity,
+        targetRole: notifications.targetRole,
+        linkUrl: notifications.linkUrl,
+        createdAt: notifications.createdAt,
+        readAt: notificationReads.readAt,
+      })
+      .from(notifications)
+      .leftJoin(
+        notificationReads,
+        and(
+          eq(notificationReads.notificationId, notifications.id),
+          eq(notificationReads.userId, userId)
+        )
+      )
+      .where(and(scope, isNull(notificationReads.dismissedAt)))
+      .orderBy(desc(notifications.createdAt))
+      .limit(50);
+
+    const data = rows.map((r) => ({
+      id: r.id,
+      tenantId: r.tenantId,
+      plantId: r.plantId,
+      userId: r.userId,
+      title: r.title,
+      message: r.message,
+      category: r.category,
+      severity: r.severity,
+      targetRole: r.targetRole,
+      isRead: Boolean(r.readAt),
+      linkUrl: r.linkUrl,
+      createdAt: r.createdAt,
+    }));
     return reply.send(formatSuccess(data));
   }
 
   async markAsRead(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const tenantId = requireTenantId(request.user.tenantId);
-    const scope = buildNotificationScope(request.user as any);
-    const updated = await db
-      .update(notifications)
-      .set({ isRead: true })
-      .where(and(eq(notifications.tenantId, tenantId), eq(notifications.id, request.params.id), scope))
-      .returning();
-    if (updated.length === 0) {
+    const userId = requireValidUserId(request.user.userId);
+    if (!isValidUuid(request.params.id)) {
       return reply.status(404).send({ success: false, message: "Notification not found" });
     }
+    const scope = buildNotificationScope(request.user as any);
+    const [target] = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.tenantId, tenantId), eq(notifications.id, request.params.id), scope))
+      .limit(1);
+    if (!target) {
+      return reply.status(404).send({ success: false, message: "Notification not found" });
+    }
+    await markNotificationReadForUser(tenantId, userId, target.id);
     return reply.send(formatSuccess({ markedRead: true, id: request.params.id }));
   }
 
   async markAllAsRead(request: FastifyRequest, reply: FastifyReply) {
     const tenantId = requireTenantId(request.user.tenantId);
+    const userId = requireValidUserId(request.user.userId);
     const scope = buildNotificationScope(request.user as any);
-    try { await db.update(notifications).set({ isRead: true }).where(and(eq(notifications.tenantId, tenantId), scope)); } catch { /* ignore */ }
+    const rows = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .leftJoin(
+        notificationReads,
+        and(
+          eq(notificationReads.notificationId, notifications.id),
+          eq(notificationReads.userId, userId)
+        )
+      )
+      .where(and(eq(notifications.tenantId, tenantId), scope, isNull(notificationReads.dismissedAt)));
+    await markNotificationsReadForUser(tenantId, userId, rows.map((r) => r.id));
     return reply.send(formatSuccess({ markedAllRead: true }));
   }
 
   async deleteNotification(request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const tenantId = requireTenantId(request.user.tenantId);
-    const scope = buildNotificationScope(request.user as any);
-    const deleted = await db
-      .delete(notifications)
-      .where(and(eq(notifications.tenantId, tenantId), eq(notifications.id, request.params.id), scope))
-      .returning();
-    if (deleted.length === 0) {
+    const userId = requireValidUserId(request.user.userId);
+    if (!isValidUuid(request.params.id)) {
       return reply.status(404).send({ success: false, message: "Notification not found" });
     }
+    const scope = buildNotificationScope(request.user as any);
+    const [target] = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.tenantId, tenantId), eq(notifications.id, request.params.id), scope))
+      .limit(1);
+    if (!target) {
+      return reply.status(404).send({ success: false, message: "Notification not found" });
+    }
+    await dismissNotificationForUser(tenantId, userId, target.id);
     return reply.send(formatSuccess({ deleted: true, id: request.params.id }));
   }
 
   async clearAll(request: FastifyRequest, reply: FastifyReply) {
     const tenantId = requireTenantId(request.user.tenantId);
+    const userId = requireValidUserId(request.user.userId);
     const scope = buildNotificationScope(request.user as any);
-    try { await db.delete(notifications).where(and(eq(notifications.tenantId, tenantId), scope)); } catch { /* ignore */ }
+    const rows = await db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(and(eq(notifications.tenantId, tenantId), scope));
+    await dismissNotificationsForUser(tenantId, userId, rows.map((r) => r.id));
     return reply.send(formatSuccess({ clearedAll: true }));
   }
 }

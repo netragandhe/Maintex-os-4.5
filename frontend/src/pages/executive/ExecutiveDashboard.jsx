@@ -135,8 +135,12 @@ export function ExecutiveDashboard() {
       ? dashboardData.risks.map((r) => `   - Strategic Risk: ${typeof r === "string" ? r : r.title || r.text || "—"}`).join("\n")
       : "   - Strategic Risks: None recorded";
 
+    const reportBrand = CLIENT_BRANDING.tagline
+      ? `${CLIENT_BRANDING.companyName} ${CLIENT_BRANDING.tagline}`.toUpperCase()
+      : CLIENT_BRANDING.companyName.toUpperCase();
+
     const reportContent = `=====================================================
-PLANFORGE MANUFACTURING CLOUD - EXECUTIVE BOARD REPORT
+${reportBrand} - EXECUTIVE BOARD REPORT
 Quarterly Enterprise Operations & Financial Intelligence
 =====================================================
 Report Scope: ${selectedPlantId === "ALL" ? "Enterprise (All Plants)" : "Plant ID: " + selectedPlantId}

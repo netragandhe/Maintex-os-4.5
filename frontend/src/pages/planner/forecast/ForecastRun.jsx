@@ -8,6 +8,7 @@ import { usePlanning } from "../../../context/PlanningContext";
 import { useMasterData } from "../../../context/MasterDataContext";
 import { useApp } from "../../../context/AppContext";
 import planningService from "../../../services/planningService";
+import { getSkuCategoryCode } from "../../../utils/skuCategory";
 
 export function ForecastRun() {
   const { forecasts = [], addForecast, demandOrders = [] } = usePlanning();
@@ -30,8 +31,8 @@ export function ForecastRun() {
     if (!Array.isArray(skus)) return [];
     return skus.filter((s) => {
       const active = s.isActive !== false && s.is_active !== false;
-      const cat = String(s.category || "").toUpperCase();
-      return active && (cat === "FINISHED_GOODS" || cat === "SEMI_FINISHED");
+      const code = getSkuCategoryCode(s);
+      return active && (code === "FINISHED_GOODS" || code === "SEMI_FINISHED");
     });
   }, [skus]);
 

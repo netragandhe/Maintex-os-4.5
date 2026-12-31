@@ -529,68 +529,29 @@ export function MasterAdminProvider({ children }) {
   };
 
   const addPlan = async (planDetails) => {
-    const newPlan = {
-      ...planDetails,
-      id: planDetails.id || `plan_${Date.now()}`,
-      status: planDetails.status || "Active",
-      currency: planDetails.currency || "CAD",
-      features: Array.isArray(planDetails.features) ? planDetails.features : []
-    };
-    setPlans((prev) => [...prev, newPlan]);
-
-    try {
-      await masterAdminService.createPlan(planDetails);
-      await fetchPlans();
-    } catch (err) {
-      console.warn("Backend plan create note (saved locally):", err.message);
-    }
+    const res = await masterAdminService.createPlan(planDetails);
+    await fetchPlans();
+    return res?.data || res;
   };
 
   const editPlan = async (planId, updatedData) => {
-    // 1. Immediately update local state
-    setPlans((prev) =>
-      prev.map((p) => {
-        if (p.id === planId || (updatedData.name && p.name?.toLowerCase() === updatedData.name?.toLowerCase())) {
-          return { ...p, ...updatedData, updatedAt: new Date().toISOString() };
-        }
-        return p;
-      })
-    );
-
-    // 2. Sync to Backend API
-    try {
-      await masterAdminService.updatePlan(planId, updatedData);
-      await fetchPlans();
-    } catch (err) {
-      console.warn("Backend plan edit note (saved locally):", err.message);
-    }
+    const res = await masterAdminService.updatePlan(planId, updatedData);
+    await fetchPlans();
+    return res?.data || res;
   };
 
   const updatePlanStatus = async (planId, newStatus) => {
+    const res = await masterAdminService.updatePlanStatus(planId, newStatus);
     setPlans((prev) =>
-      prev.map((p) => {
-        if (p.id === planId) {
-          return { ...p, status: newStatus, updatedAt: new Date().toISOString() };
-        }
-        return p;
-      })
+      prev.map((p) => (p.id === planId ? { ...p, status: newStatus, updatedAt: new Date().toISOString() } : p))
     );
-
-    try {
-      await masterAdminService.updatePlanStatus(planId, newStatus);
-    } catch (err) {
-      console.warn("Backend plan status note (saved locally):", err.message);
-    }
+    return res?.data || res;
   };
 
   const removePlan = async (planId) => {
+    await masterAdminService.deletePlan(planId);
     setPlans((prev) => prev.filter((p) => p.id !== planId));
-
-    try {
-      await masterAdminService.deletePlan(planId);
-    } catch (err) {
-      console.warn("Backend plan remove note (removed locally):", err.message);
-    }
+    return true;
   };
 
   const markPaymentPaid = async (paymentId) => {

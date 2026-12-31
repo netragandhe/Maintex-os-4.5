@@ -49,11 +49,15 @@ export function CompanyAdmins() {
     return matchesSearch && matchesCompany && matchesStatus;
   });
 
-  const handleToggleStatus = (admin) => {
+  const handleToggleStatus = async (admin) => {
     const isActive = admin.status?.toLowerCase() === "active";
     const nextStatus = isActive ? "Suspended" : "Active";
-    updateUserStatus(admin.id, nextStatus);
-    addToast(`${admin.name} ${isActive ? "suspended" : "activated"}`, isActive ? "warning" : "success");
+    try {
+      await updateUserStatus(admin.id, nextStatus);
+      addToast(`${admin.name} ${isActive ? "suspended" : "activated"}`, isActive ? "warning" : "success");
+    } catch (err) {
+      addToast(err?.data?.error?.message || err?.message || `Failed to update status for ${admin.name}.`, "error");
+    }
   };
 
   const handleResetPassword = async (admin) => {

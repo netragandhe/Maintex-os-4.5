@@ -2,6 +2,13 @@ import { pool } from "../../config/database.js";
 import { PRODUCT_NAME } from "../../config/productConfig.js";
 import { isValidUuid, requireTenantId } from "../../shared/utils/tenantContext.js";
 import { NotFoundError, ValidationError } from "../../shared/errors/AppError.js";
+import {
+  requireValidUserId,
+  markNotificationReadForUser,
+  markNotificationsReadForUser,
+  dismissNotificationForUser,
+  dismissNotificationsForUser,
+} from "../notifications/notificationReads.js";
 
 /**
  * Executive (enterprise) analytics.
@@ -1602,24 +1609,29 @@ export class ExecutiveService {
   }
 
   // ---------------------------------------------------------------------------
-  // Notifications (this company; the user's own and company-wide ones)
+  // Notifications (this company; the user's own and EXECUTIVE/ALL ones, per-user read/dismissed)
   // ---------------------------------------------------------------------------
   async getNotifications(tenantId: string, userId?: string) {
     const tId = requireTenantId(tenantId);
+    const uid = requireValidUserId(userId);
     const rows = await q(
-      `SELECT id, title, message, severity, is_read, link_url, created_at
-         FROM notifications
-        WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = $2::uuid)
-          AND (target_role IS NULL OR UPPER(target_role) IN ('EXECUTIVE', 'ALL'))
-        ORDER BY created_at DESC LIMIT 50`,
-      [tId, userId && isValidUuid(userId) ? userId : null]
+      `SELECT n.id, n.title, n.message, n.severity, (nr.read_at IS NOT NULL) AS is_read, n.link_url, n.created_at
+         FROM public.notifications n
+         LEFT JOIN public.notification_reads nr
+           ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+        WHERE n.tenant_id = $1
+          AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+          AND (n.target_role IS NULL OR UPPER(n.target_role) IN ('EXECUTIVE', 'ALL'))
+          AND nr.dismissed_at IS NULL
+        ORDER BY n.created_at DESC LIMIT 50`,
+      [tId, uid]
     );
     return {
       unreadCount: rows.filter((n) => !n.is_read).length,
       notifications: rows.map((n) => ({
         id: n.id,
         type: n.severity === "CRITICAL" ? "finance" : "system",
-        read: n.is_read,
+        read: Boolean(n.is_read),
         title: n.title,
         msg: n.message,
         time: relativeTime(n.created_at),
@@ -1630,9 +1642,13 @@ export class ExecutiveService {
 
   private async ownNotification(tenantId: string, id: any, userId?: string) {
     if (!id || !isValidUuid(id)) throw new ValidationError("Notification id is required.");
+    const uid = requireValidUserId(userId);
     const rows = await q(
-      `SELECT id FROM notifications WHERE id = $1 AND tenant_id = $2 AND (user_id IS NULL OR user_id = $3::uuid)`,
-      [id, tenantId, userId && isValidUuid(userId) ? userId : null]
+      `SELECT id FROM public.notifications
+        WHERE id = $1 AND tenant_id = $2
+          AND (user_id IS NULL OR user_id = $3::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) IN ('EXECUTIVE', 'ALL'))`,
+      [id, tenantId, uid]
     );
     if (!rows.length) throw new NotFoundError(`Notification '${id}' not found`);
     return rows[0].id;
@@ -1640,34 +1656,51 @@ export class ExecutiveService {
 
   async markNotificationRead(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
-    const id = await this.ownNotification(tId, input?.id, userId);
-    await pool.query(`UPDATE notifications SET is_read = TRUE WHERE id = $1 AND tenant_id = $2`, [id, tId]);
+    const uid = requireValidUserId(userId);
+    const id = await this.ownNotification(tId, input?.id, uid);
+    await markNotificationReadForUser(tId, uid, id);
     return { success: true, notificationId: id, message: "Notification marked as read." };
   }
 
   async markAllNotificationsRead(tenantId: string, _input: any, userId: string) {
     const tId = requireTenantId(tenantId);
-    const r = await pool.query(
-      `UPDATE notifications SET is_read = TRUE WHERE tenant_id = $1 AND (user_id IS NULL OR user_id = $2::uuid) AND is_read = FALSE`,
-      [tId, userId && isValidUuid(userId) ? userId : null]
+    const uid = requireValidUserId(userId);
+    const rows = await q(
+      `SELECT n.id
+         FROM public.notifications n
+         LEFT JOIN public.notification_reads nr
+           ON nr.notification_id = n.id AND nr.user_id = $2::uuid
+        WHERE n.tenant_id = $1
+          AND (n.user_id IS NULL OR n.user_id = $2::uuid)
+          AND (n.target_role IS NULL OR UPPER(n.target_role) IN ('EXECUTIVE', 'ALL'))
+          AND nr.dismissed_at IS NULL`,
+      [tId, uid]
     );
-    return { success: true, updated: r.rowCount, message: "All notifications marked as read." };
+    const updated = await markNotificationsReadForUser(tId, uid, rows.map((r) => String(r.id)));
+    return { success: true, updated, message: "All notifications marked as read." };
   }
 
   async deleteNotification(tenantId: string, input: any, userId: string) {
     const tId = requireTenantId(tenantId);
-    const id = await this.ownNotification(tId, input?.id, userId);
-    await pool.query(`DELETE FROM notifications WHERE id = $1 AND tenant_id = $2`, [id, tId]);
+    const uid = requireValidUserId(userId);
+    const id = await this.ownNotification(tId, input?.id, uid);
+    await dismissNotificationForUser(tId, uid, id);
     return { success: true, notificationId: id, message: "Notification deleted." };
   }
 
-  /** Deletes the user's own notifications; company-wide ones are only marked read (other users still need them). */
+  /** Dismisses all notifications visible to this executive user without deleting or mutating shared rows. */
   async clearAllNotifications(tenantId: string, _input: any, userId: string) {
     const tId = requireTenantId(tenantId);
-    const uid = userId && isValidUuid(userId) ? userId : null;
-    const deleted = uid ? (await pool.query(`DELETE FROM notifications WHERE tenant_id = $1 AND user_id = $2`, [tId, uid])).rowCount : 0;
-    const marked = (await pool.query(`UPDATE notifications SET is_read = TRUE WHERE tenant_id = $1 AND user_id IS NULL AND is_read = FALSE`, [tId])).rowCount;
-    return { success: true, deleted, markedRead: marked, message: "Your notifications were cleared." };
+    const uid = requireValidUserId(userId);
+    const rows = await q(
+      `SELECT id FROM public.notifications
+        WHERE tenant_id = $1
+          AND (user_id IS NULL OR user_id = $2::uuid)
+          AND (target_role IS NULL OR UPPER(target_role) IN ('EXECUTIVE', 'ALL'))`,
+      [tId, uid]
+    );
+    const dismissed = await dismissNotificationsForUser(tId, uid, rows.map((r) => String(r.id)));
+    return { success: true, deleted: dismissed, markedRead: dismissed, message: "Your notifications were cleared." };
   }
 
   // ---------------------------------------------------------------------------

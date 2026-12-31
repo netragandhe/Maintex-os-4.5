@@ -479,6 +479,14 @@ export const qaNotifications = pgTable("qa_notifications", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const qaNotificationReads = pgTable("qa_notification_reads", {
+  qaNotificationId: integer("qa_notification_id").references(() => qaNotifications.id, { onDelete: "cascade" }).notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }).notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+});
+
 export const qaProfiles = pgTable("qa_profiles", {
   id: serial("id").primaryKey(),
   tenantId: uuid("tenant_id").references(() => tenants.id, { onDelete: "cascade" }),

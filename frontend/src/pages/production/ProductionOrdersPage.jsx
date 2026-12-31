@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { Card } from "../../components/common/Card";
 import { Badge } from "../../components/common/Badge";
+import { getSkuCategoryCode } from "../../utils/skuCategory";
 import { Button } from "../../components/common/Button";
 import { StatCard } from "../../components/common/StatCard";
 import { useProduction } from "../../context/ProductionContext";
@@ -585,8 +586,8 @@ export function ProductionOrdersPage() {
     if (!Array.isArray(skus)) return [];
     return skus.filter((s) => {
       const active = s.isActive !== false && s.is_active !== false;
-      const cat = String(s.category || "").toUpperCase();
-      return active && (cat === "FINISHED_GOODS" || cat === "SEMI_FINISHED" || cat === "FINISHED GOOD" || cat === "FINISHED GOODS");
+      const code = getSkuCategoryCode(s);
+      return active && (code === "FINISHED_GOODS" || code === "SEMI_FINISHED");
     });
   }, [skus]);
 

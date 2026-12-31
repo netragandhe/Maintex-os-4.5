@@ -4,7 +4,7 @@ export const CLIENT_BRANDING = {
   companyName: import.meta.env.VITE_CLIENT_NAME || "PlanForge",
   primaryName: import.meta.env.VITE_CLIENT_PRIMARY_NAME || "Plan",
   accentName: import.meta.env.VITE_CLIENT_ACCENT_NAME || "Forge",
-  tagline: import.meta.env.VITE_CLIENT_TAGLINE || "Manufacturing Cloud",
+  tagline: import.meta.env.VITE_CLIENT_TAGLINE || "Manufacturing Operations",
   logoUrl: import.meta.env.VITE_CLIENT_LOGO_URL || "",
   supportEmail: import.meta.env.VITE_SUPPORT_EMAIL || "",
   supportPhone: import.meta.env.VITE_SUPPORT_PHONE || "",

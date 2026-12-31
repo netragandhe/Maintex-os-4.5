@@ -94,9 +94,11 @@ export function Staffing() {
   const [closeShiftModal, setCloseShiftModal] = useState(null);
   const [deleteShiftModal, setDeleteShiftModal] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Forms
   const [newShift, setNewShift] = useState({
+    shiftId: "",
     shiftName: "",
     shiftTiming: "",
     date: new Date().toISOString().substring(0, 10),
@@ -160,28 +162,50 @@ export function Staffing() {
   // Handlers
   const handleCreateShift = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (isSaving) return;
+    setIsSaving(true);
     try {
-      const res = await dashboardService.addSupervisorStaffing(newShift);
+      const matched = plantShifts.find((ps) => {
+        const timing = ps.startTime && ps.endTime ? `${ps.startTime} - ${ps.endTime}` : ps.label;
+        return (newShift.shiftId && ps.id === newShift.shiftId) || (newShift.shiftTiming && timing === newShift.shiftTiming);
+      });
+      const payload = {
+        ...newShift,
+        shiftId: matched?.id || newShift.shiftId || undefined,
+        shiftCode: matched?.code || undefined,
+      };
+      const res = await dashboardService.addSupervisorStaffing(payload);
       addToast(res?.message || `Shift "${newShift.shiftName}" saved successfully.`, "success");
       await fetchStaffingShifts();
       setIsCreateShiftModalOpen(false);
     } catch (err) {
       console.error("Failed to create shift:", err);
-      addToast(err?.response?.data?.message || err?.message || `Failed to create shift "${newShift.shiftName}".`, "error");
+      addToast(err?.data?.error?.message || err?.response?.data?.message || err?.message || `Failed to create shift "${newShift.shiftName}".`, "error");
+    } finally {
+      setIsSaving(false);
     }
   };
 
   const handleSaveEditShift = async (e) => {
     e.preventDefault();
-    if (!editShiftModal) return;
-
+    if (!editShiftModal || isSaving) return;
+    setIsSaving(true);
     try {
-      const res = await dashboardService.updateSupervisorStaffing(editShiftModal.id, editShiftModal);
+      const matched = plantShifts.find((ps) => {
+        const timing = ps.startTime && ps.endTime ? `${ps.startTime} - ${ps.endTime}` : ps.label;
+        return editShiftModal.shiftTiming && timing === editShiftModal.shiftTiming;
+      });
+      const res = await dashboardService.updateSupervisorStaffing(editShiftModal.id, {
+        ...editShiftModal,
+        shiftId: matched?.id || editShiftModal.shiftId || undefined,
+      });
       addToast(res.message || `Shift details for ${editShiftModal.shiftName} updated successfully.`, "success");
       await fetchStaffingShifts();
       setEditShiftModal(null);
     } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || "Failed to update shift details.", "error");
+      addToast(err?.data?.error?.message || err?.response?.data?.message || err?.message || "Failed to update shift details.", "error");
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -717,8 +741,8 @@ export function Staffing() {
             <Button variant="secondary" onClick={() => setIsCreateShiftModalOpen(false)}>
               Cancel
             </Button>
-            <Button variant="primary" icon={Plus} onClick={handleCreateShift}>
-              Create Shift
+            <Button variant="primary" icon={Plus} onClick={handleCreateShift} disabled={isSaving}>
+              {isSaving ? "Saving..." : "Create Shift"}
             </Button>
           </>
         }
@@ -745,7 +769,11 @@ export function Staffing() {
               </label>
               <select
                 value={newShift.shiftTiming}
-                onChange={(e) => setNewShift({ ...newShift, shiftTiming: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const matched = plantShifts.find((ps) => (ps.startTime && ps.endTime ? `${ps.startTime} - ${ps.endTime}` : ps.label) === val);
+                  setNewShift({ ...newShift, shiftTiming: val, shiftId: matched?.id || "" });
+                }}
                 className="input-field"
                 disabled={shiftsLoaded && plantShifts.length === 0}
               >
@@ -917,8 +945,8 @@ export function Staffing() {
             <Button variant="secondary" onClick={() => setEditShiftModal(null)}>
               Cancel
             </Button>
-            <Button variant="primary" icon={Send} onClick={handleSaveEditShift}>
-              Save Shift
+            <Button variant="primary" icon={Send} onClick={handleSaveEditShift} disabled={isSaving}>
+              {isSaving ? "Saving..." : "Save Shift"}
             </Button>
           </>
         }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db, pool } from "../../config/database.js";
 import { notifyHandoff } from "../../shared/utils/notifyHandoff.js";
-import { ccpChecks, qaReleases, qualityHolds, deviations, capaRecords, productChecks, preopChecks, sanitationCipSteps, sanitationCipConfig, allergenAudits, lineReadiness, cleaningVerifications, processChecks, ncrs, qualityInvestigations, batchQualityReviews, batchHistory, batchQualityRecords, qaReleaseQueue, qaApprovedReleases, qaDispositionRecords, qaAuditTrail, qaReports, qaNotifications, qaProfiles, qaCertifications } from "../../db/schema/quality.js";
+import { ccpChecks, qaReleases, qualityHolds, deviations, capaRecords, productChecks, preopChecks, sanitationCipSteps, sanitationCipConfig, allergenAudits, lineReadiness, cleaningVerifications, processChecks, ncrs, qualityInvestigations, batchQualityReviews, batchHistory, batchQualityRecords, qaReleaseQueue, qaApprovedReleases, qaDispositionRecords, qaAuditTrail, qaReports, qaNotifications, qaNotificationReads, qaProfiles, qaCertifications } from "../../db/schema/quality.js";
 import { batches, productionOrders } from "../../db/schema/production.js";
 import { users } from "../../db/schema/users.js";
 import { eq, and, or, desc, asc, isNull, sql } from "drizzle-orm";
@@ -18,6 +18,13 @@ import { ciCapaActions, ciLosses } from "../../db/schema/ci.js";
 import { workOrders } from "../../db/schema/maintenance.js";
 import { isValidUuid } from "../../shared/utils/tenantContext.js";
 import { sealQaAudit } from "../../shared/utils/auditHash.js";
+import {
+  requireValidUserId,
+  markQaNotificationReadForUser,
+  markQaNotificationsReadForUser,
+  dismissQaNotificationForUser,
+  dismissQaNotificationsForUser,
+} from "../notifications/notificationReads.js";
 
 let inMemoryAllergenAudits: any[] = [];
 let inMemoryLineReadiness: any[] = [];
@@ -4722,12 +4729,30 @@ export class QualityService {
   // QA NOTIFICATIONS METHODS
   // ==========================================
 
-  async listNotifications(tenantId: string) {
+  async listNotifications(tenantId: string, userId?: string) {
     if (!isValidUuid(tenantId)) throw new ValidationError("Organization context is required.");
+    const validUser = requireValidUserId(userId);
     const rows = await db
-      .select()
+      .select({
+        id: qaNotifications.id,
+        notifCode: qaNotifications.notifCode,
+        title: qaNotifications.title,
+        msg: qaNotifications.msg,
+        timeStr: qaNotifications.timeStr,
+        path: qaNotifications.path,
+        type: qaNotifications.type,
+        badge: qaNotifications.badge,
+        readAt: qaNotificationReads.readAt,
+      })
       .from(qaNotifications)
-      .where(eq(qaNotifications.tenantId, tenantId))
+      .leftJoin(
+        qaNotificationReads,
+        and(
+          eq(qaNotificationReads.qaNotificationId, qaNotifications.id),
+          eq(qaNotificationReads.userId, validUser)
+        )
+      )
+      .where(and(eq(qaNotifications.tenantId, tenantId), isNull(qaNotificationReads.dismissedAt)))
       .orderBy(desc(qaNotifications.id));
 
     return rows.map(n => ({
@@ -4739,7 +4764,7 @@ export class QualityService {
       path: n.path,
       type: n.type || "primary",
       badge: n.badge || "INFO",
-      read: n.isRead === true
+      read: Boolean(n.readAt)
     }));
   }
 
@@ -4754,15 +4779,27 @@ export class QualityService {
     return and(own, byRef);
   }
 
-  async markNotificationRead(tenantId: string, input: any) {
+  async markNotificationRead(tenantId: string, input: any, userId?: string) {
+    const validUser = requireValidUserId(userId);
     const notifId = input?.id;
     const all = !notifId || notifId === "ALL";
     const rows = await db
-      .update(qaNotifications)
-      .set({ isRead: true, updatedAt: new Date() })
-      .where(this.qaNotificationScope(tenantId, notifId))
-      .returning({ id: qaNotifications.id });
+      .select({ id: qaNotifications.id })
+      .from(qaNotifications)
+      .leftJoin(
+        qaNotificationReads,
+        and(
+          eq(qaNotificationReads.qaNotificationId, qaNotifications.id),
+          eq(qaNotificationReads.userId, validUser)
+        )
+      )
+      .where(and(this.qaNotificationScope(tenantId, notifId), isNull(qaNotificationReads.dismissedAt)));
     if (!all && rows.length === 0) throw new NotFoundError("Notification", `Notification ${notifId} was not found.`);
+    if (all) {
+      await markQaNotificationsReadForUser(tenantId, validUser, rows.map((r) => r.id));
+    } else {
+      await markQaNotificationReadForUser(tenantId, validUser, rows[0].id);
+    }
     return {
       success: true,
       id: all ? "ALL" : notifId,
@@ -4771,14 +4808,20 @@ export class QualityService {
     };
   }
 
-  async clearNotifications(tenantId: string, input: any) {
+  async clearNotifications(tenantId: string, input: any, userId?: string) {
+    const validUser = requireValidUserId(userId);
     const notifId = input?.id;
     const all = !notifId || notifId === "ALL";
     const rows = await db
-      .delete(qaNotifications)
-      .where(this.qaNotificationScope(tenantId, notifId))
-      .returning({ id: qaNotifications.id });
+      .select({ id: qaNotifications.id })
+      .from(qaNotifications)
+      .where(this.qaNotificationScope(tenantId, notifId));
     if (!all && rows.length === 0) throw new NotFoundError("Notification", `Notification ${notifId} was not found.`);
+    if (all) {
+      await dismissQaNotificationsForUser(tenantId, validUser, rows.map((r) => r.id));
+    } else {
+      await dismissQaNotificationForUser(tenantId, validUser, rows[0].id);
+    }
     return {
       success: true,
       id: all ? "ALL" : notifId,

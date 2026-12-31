@@ -4,6 +4,7 @@ import { useCMMS } from "./CMMSContext";
 import { useRole } from "./RoleContext";
 import { useApp } from "./AppContext";
 import { ciService } from "../services/ciService";
+import apiClient from "../services/apiClient";
 
 const CIContext = createContext();
 
@@ -188,6 +189,7 @@ export function CIProvider({ children }) {
   ]);
 
   useEffect(() => {
+    if (!apiClient.getToken()) return;
     refreshAll();
   }, [refreshAll]);
 

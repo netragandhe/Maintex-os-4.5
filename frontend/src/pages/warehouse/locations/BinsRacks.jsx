@@ -28,7 +28,7 @@ export function BinsRacks() {
   const { currentRole } = useRole() || {};
   const { addToast } = useApp();
   const navigate = useNavigate();
-  const { lots, setLots, zones, transferLotLocation, putAwayHistory } = useInventory();
+  const { lots, setLots, zones, syncWithBackend, putAwayHistory } = useInventory();
   const currentUserName = currentRole?.user?.name || "—";
 
   // Active view: QUEUE or HISTORY
@@ -82,7 +82,7 @@ export function BinsRacks() {
         destinationBin: bin,
         operator: "Warehouse Operator"
       });
-      transferLotLocation(lotNum, bin);
+      await syncWithBackend?.();
       fetchBinsData();
       addToast(res?.message || `Put-Away Confirmed! Lot ${lotNum} stored in ${bin}. Inventory ledger updated.`, "success");
     } catch (e) {
@@ -102,7 +102,7 @@ export function BinsRacks() {
           destinationBin: bin,
           operator: "Warehouse Operator"
         });
-        transferLotLocation(lot.lotNumber, bin);
+        await syncWithBackend?.();
       } catch (e) {
         console.warn("Putaway API err:", e);
         failed++;

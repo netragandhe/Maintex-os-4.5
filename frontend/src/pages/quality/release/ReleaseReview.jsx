@@ -25,6 +25,8 @@ export function ReleaseReview() {
   const itemData = location.state?.item || {};
 
   const [status, setStatus] = useState("PENDING");
+  const [approvals, setApprovals] = useState([]);
+  const [approvalsError, setApprovalsError] = useState("");
   const [showSignModal, setShowSignModal] = useState(false);
   const [signaturePin, setSignaturePin] = useState("");
   const [comments, setComments] = useState("");
@@ -41,6 +43,26 @@ export function ReleaseReview() {
     preOp: "—",
     deviations: "—"
   });
+
+  const loadApprovals = async (batchRef) => {
+    if (!batchRef || batchRef === "None Selected") return;
+    try {
+      setApprovalsError("");
+      const res = await qualityService.getReleaseApprovals(batchRef);
+      const data = res?.data !== undefined ? res.data : res;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.approvals) ? data.approvals : []);
+      setApprovals(list);
+      const batchStatus = String(data?.batchStatus || data?.status || "").toUpperCase();
+      if (batchStatus === "RELEASED" || batchStatus === "APPROVED" || Number(data?.approvalCount) >= 2 || list.length >= 2) {
+        setStatus("APPROVED");
+      } else if (batchStatus === "PENDING_SECOND_APPROVAL" || Number(data?.approvalCount) === 1 || list.length === 1) {
+        setStatus("PENDING_SECOND_APPROVAL");
+      }
+    } catch (err) {
+      console.warn("Release approvals load failed:", err);
+      setApprovalsError(err?.data?.error?.message || err?.message || "Could not load signature history.");
+    }
+  };
 
   useEffect(() => {
     const loadBatchReview = async () => {
@@ -60,6 +82,12 @@ export function ReleaseReview() {
             preOp: res.data.preOp || prev.preOp,
             deviations: res.data.deviations || prev.deviations
           }));
+          const dossierStatus = String(res.data.status || "").toUpperCase();
+          if (dossierStatus === "RELEASED" || dossierStatus === "APPROVED") {
+            setStatus("APPROVED");
+          } else if (dossierStatus === "PENDING_SECOND_APPROVAL") {
+            setStatus("PENDING_SECOND_APPROVAL");
+          }
         }
       } catch (err) {
         console.warn("Release review load fallback:", err);
@@ -68,22 +96,36 @@ export function ReleaseReview() {
       }
     };
     loadBatchReview();
+    loadApprovals(releaseBatch);
   }, [releaseBatch]);
 
   const handleApprove = async (e) => {
     if (e) e.preventDefault();
     setSubmitting(true);
     try {
-      await qualityService.authorizeRelease({
+      const res = await qualityService.authorizeRelease({
         batchId: releaseBatch,
         disposition: "RELEASED",
         signaturePin: signaturePin,
         comments: comments
       });
+      const payload = res?.data !== undefined ? res.data : res;
+      const resultStatus = String(payload?.status || payload?.disposition || "").toUpperCase();
 
-      setStatus("APPROVED");
       setShowSignModal(false);
-      addToast(`Batch ${batchInfo.id} digitally signed & APPROVED for release (21 CFR Part 11).`, "success");
+      setSignaturePin("");
+      setComments("");
+      await loadApprovals(releaseBatch || batchInfo.id);
+
+      if (resultStatus === "PENDING_SECOND_APPROVAL" || Number(payload?.approvalsCount) === 1) {
+        setStatus("PENDING_SECOND_APPROVAL");
+        addToast(`First signature recorded, second approver required for batch ${batchInfo.id}.`, "warning");
+      } else if (resultStatus === "RELEASED" || resultStatus === "APPROVED" || Number(payload?.approvalsCount) >= 2) {
+        setStatus("APPROVED");
+        addToast(`Batch ${batchInfo.id} digitally signed & RELEASED (21 CFR Part 11).`, "success");
+      } else {
+        addToast(payload?.message || `Signature response received for batch ${batchInfo.id}.`, "info");
+      }
     } catch (err) {
       console.error(err);
       addToast(err?.data?.error?.message || err?.message || `Failed to approve batch ${batchInfo.id} for release.`, "error");
@@ -493,25 +535,58 @@ export function ReleaseReview() {
           </div>
         </div>
 
+        {/* Signature History (R31 Dual-Signature Audit) */}
+        <div style={{ padding: "16px", borderRadius: "12px", backgroundColor: "#FAF8F5", border: "1px solid #E8DDCF" }}>
+          <div style={{ fontSize: "12px", fontWeight: 800, color: "#2B1D11", textTransform: "uppercase", marginBottom: "10px" }}>
+            Signature History ({approvals.length}/2 Required)
+          </div>
+          {approvalsError ? (
+            <div role="alert" style={{ fontSize: "12px", color: "#B91C1C" }}>{approvalsError}</div>
+          ) : approvals.length === 0 ? (
+            <div style={{ fontSize: "12px", color: "#6B5B4E" }}>No release signatures recorded yet. Two distinct authorized QA signers are required.</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+              {approvals.map((sig, idx) => (
+                <div key={sig.id || idx} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", padding: "10px 12px", borderRadius: "8px", backgroundColor: "#FFFFFF", border: "1px solid #E8DDCF", fontSize: "12px" }}>
+                  <div>
+                    <strong style={{ color: "#2B1D11" }}>Signature #{sig.approval_order || idx + 1}: {sig.approver_name || "Authorized Signer"}</strong>
+                    <span style={{ color: "#6B5B4E", marginLeft: "8px" }}>({sig.approver_role || "QA"})</span>
+                  </div>
+                  <div style={{ color: "#6B5B4E", fontFamily: "var(--font-mono)" }}>
+                    {sig.approved_at ? new Date(sig.approved_at).toLocaleString() : "—"}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Action State */}
-        {status === "PENDING" && (
-          <div style={{ display: "flex", gap: "14px", marginTop: "12px", flexWrap: "wrap" }}>
-            <Button 
-              variant="primary" 
-              icon={ShieldCheck} 
-              onClick={() => setShowSignModal(true)} 
-              style={{ flex: 1, minWidth: "200px", padding: "14px 20px", fontSize: "14px", justifyContent: "center" }}
-            >
-              Approve & Release (21 CFR Part 11)
-            </Button>
-            <Button 
-              variant="outline" 
-              icon={AlertOctagon} 
-              onClick={handleBlock} 
-              style={{ flex: 1, minWidth: "200px", padding: "14px 20px", fontSize: "14px", justifyContent: "center", color: "#B91C1C", borderColor: "#E8DDCF" }}
-            >
-              Block & HOLD
-            </Button>
+        {(status === "PENDING" || status === "PENDING_SECOND_APPROVAL") && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginTop: "12px" }}>
+            {status === "PENDING_SECOND_APPROVAL" && (
+              <div role="status" style={{ padding: "14px 16px", borderRadius: "10px", backgroundColor: "rgba(217, 119, 6, 0.1)", border: "1px solid #D97706", color: "#92400E", fontSize: "13px", fontWeight: 700 }}>
+                First signature recorded, second approver required. The same user cannot sign twice; a second distinct authorized QA signer must complete release before the batch is RELEASED or a CoA can be downloaded.
+              </div>
+            )}
+            <div style={{ display: "flex", gap: "14px", flexWrap: "wrap" }}>
+              <Button 
+                variant="primary" 
+                icon={ShieldCheck} 
+                onClick={() => setShowSignModal(true)} 
+                style={{ flex: 1, minWidth: "200px", padding: "14px 20px", fontSize: "14px", justifyContent: "center" }}
+              >
+                {status === "PENDING_SECOND_APPROVAL" ? "Record Second Signature (21 CFR Part 11)" : "Approve & Release (21 CFR Part 11)"}
+              </Button>
+              <Button 
+                variant="outline" 
+                icon={AlertOctagon} 
+                onClick={handleBlock} 
+                style={{ flex: 1, minWidth: "200px", padding: "14px 20px", fontSize: "14px", justifyContent: "center", color: "#B91C1C", borderColor: "#E8DDCF" }}
+              >
+                Block & HOLD
+              </Button>
+            </div>
           </div>
         )}
 
@@ -598,7 +673,9 @@ export function ReleaseReview() {
                 </h3>
               </div>
               <button 
-                onClick={() => setShowSignModal(false)}
+                type="button"
+                aria-label="Close signature dialog"
+                onClick={() => { setShowSignModal(false); setSignaturePin(""); setComments(""); }}
                 style={{ background: "none", border: "none", cursor: "pointer", color: "#6B5B4E", padding: "4px" }}
               >
                 <X size={20} />
@@ -645,7 +722,7 @@ export function ReleaseReview() {
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
-                <Button type="button" variant="outline" onClick={() => setShowSignModal(false)}>
+                <Button type="button" variant="outline" onClick={() => { setShowSignModal(false); setSignaturePin(""); setComments(""); }}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={submitting}>

@@ -124,14 +124,27 @@ describe("Notification target roles", () => {
     }
   });
 
-  it("read-all and clear-all only touch notifications the role can see", async () => {
+  it("read-all and clear-all only affect the calling user and never mutate or delete shared rows", async () => {
+    const ciUser = users.find((u) => u.role === "ci_engineer")!;
     await app.inject({ method: "PATCH", url: "/api/v1/notifications/read-all", headers: headers("ci_engineer") });
-    const read = await pool.query(`SELECT target_role FROM public.notifications WHERE tenant_id = $1 AND is_read ORDER BY 1`, [tenantId]);
+    const read = await pool.query(
+      `SELECT n.target_role
+         FROM public.notification_reads nr
+         JOIN public.notifications n ON n.id = nr.notification_id
+        WHERE nr.tenant_id = $1 AND nr.user_id = $2 AND nr.read_at IS NOT NULL
+        ORDER BY 1`,
+      [tenantId, ciUser.userId]
+    );
     expect(read.rows.map((r: any) => r.target_role)).toEqual(["ALL", "CI"]);
 
+    // Shared is_read flag remains untouched for other users
+    const sharedRead = await pool.query(`SELECT count(*)::int AS n FROM public.notifications WHERE tenant_id = $1 AND is_read = true`, [tenantId]);
+    expect(sharedRead.rows[0].n).toBe(0);
+
     await app.inject({ method: "DELETE", url: "/api/v1/notifications/all", headers: headers("ci_engineer") });
-    expect(await titlesFor("supervisor")).toEqual(expect.arrayContaining(["To PRODUCTION", "To SUPERVISOR"]));
+    expect(await titlesFor("ci_engineer")).toEqual([]);
+    expect(await titlesFor("supervisor")).toEqual(expect.arrayContaining(["To ALL", "To PRODUCTION", "To SUPERVISOR"]));
     const left = await pool.query(`SELECT count(*)::int AS n FROM public.notifications WHERE tenant_id = $1`, [tenantId]);
-    expect(left.rows[0].n).toBe(Object.keys(EXPECTED).length - 2);
+    expect(left.rows[0].n).toBe(Object.keys(EXPECTED).length);
   });
 });

@@ -341,29 +341,29 @@ export class DashboardsController {
 
   // ─── Notifications ─────────────────────────────────────────────────────────
   async getNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.getNotifications(request.user.tenantId);
+    const data = await dashboardsService.getNotifications(request.user.tenantId, request.user.role, request.user.userId);
     return reply.send(formatSuccess(data));
   }
 
   async markNotificationRead(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const data = await dashboardsService.markNotificationRead(request.user.tenantId, id);
+    const data = await dashboardsService.markNotificationRead(request.user.tenantId, id, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async deleteNotification(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const data = await dashboardsService.deleteNotification(request.user.tenantId, id);
+    const data = await dashboardsService.deleteNotification(request.user.tenantId, id, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async markAllNotificationsRead(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.markAllNotificationsRead(request.user.tenantId);
+    const data = await dashboardsService.markAllNotificationsRead(request.user.tenantId, request.user.role, request.user.userId);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async clearAllNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.clearAllNotifications(request.user.tenantId);
+    const data = await dashboardsService.clearAllNotifications(request.user.tenantId, request.user.role, request.user.userId);
     return reply.send(formatSuccess(data, data.message));
   }
 
@@ -589,27 +589,31 @@ export class DashboardsController {
 
   async markOperatorNotificationRead(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.markOperatorNotificationRead(tenantId, id);
+    const user = (request as any).user || {};
+    const tenantId = user.tenantId || user.tenant_id || "";
+    const data = await dashboardsService.markOperatorNotificationRead(tenantId, id, user.userId || user.id, user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async markAllOperatorNotificationsRead(request: FastifyRequest, reply: FastifyReply) {
-    const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.markAllOperatorNotificationsRead(tenantId);
+    const user = (request as any).user || {};
+    const tenantId = user.tenantId || user.tenant_id || "";
+    const data = await dashboardsService.markAllOperatorNotificationsRead(tenantId, user.userId || user.id, user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async deleteOperatorNotification(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.deleteOperatorNotification(tenantId, id);
+    const user = (request as any).user || {};
+    const tenantId = user.tenantId || user.tenant_id || "";
+    const data = await dashboardsService.deleteOperatorNotification(tenantId, id, user.userId || user.id, user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async clearAllOperatorNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const tenantId = (request as any).user?.tenantId || (request as any).user?.tenant_id || "";
-    const data = await dashboardsService.clearAllOperatorNotifications(tenantId);
+    const user = (request as any).user || {};
+    const tenantId = user.tenantId || user.tenant_id || "";
+    const data = await dashboardsService.clearAllOperatorNotifications(tenantId, user.userId || user.id, user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
@@ -798,7 +802,7 @@ export class DashboardsController {
 
   async addSupervisorStaffing(request: FastifyRequest, reply: FastifyReply) {
     const body = (request.body as any) || {};
-    const data = await dashboardsService.addSupervisorStaffing(request.user.tenantId, body);
+    const data = await dashboardsService.addSupervisorStaffing(request.user.tenantId, body, request.user.userId);
     return reply.code(201).send(formatSuccess(data, data.message));
   }
 
@@ -988,29 +992,29 @@ export class DashboardsController {
 
   // ─── Operations Supervisor Notifications ───────────────────────────────────
   async getSupervisorNotificationsList(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.getSupervisorNotificationsList(request.user.tenantId);
+    const data = await dashboardsService.getSupervisorNotificationsList(request.user.tenantId, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data));
   }
 
   async markSupervisorNotificationRead(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const data = await dashboardsService.markSupervisorNotificationRead(request.user.tenantId, id);
+    const data = await dashboardsService.markSupervisorNotificationRead(request.user.tenantId, id, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async deleteSupervisorNotification(request: FastifyRequest, reply: FastifyReply) {
     const { id } = request.params as { id: string };
-    const data = await dashboardsService.deleteSupervisorNotification(request.user.tenantId, id);
+    const data = await dashboardsService.deleteSupervisorNotification(request.user.tenantId, id, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async markAllSupervisorNotificationsRead(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.markAllSupervisorNotificationsRead(request.user.tenantId);
+    const data = await dashboardsService.markAllSupervisorNotificationsRead(request.user.tenantId, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 
   async clearAllSupervisorNotifications(request: FastifyRequest, reply: FastifyReply) {
-    const data = await dashboardsService.clearAllSupervisorNotifications(request.user.tenantId);
+    const data = await dashboardsService.clearAllSupervisorNotifications(request.user.tenantId, request.user.userId, request.user.role);
     return reply.send(formatSuccess(data, data.message));
   }
 

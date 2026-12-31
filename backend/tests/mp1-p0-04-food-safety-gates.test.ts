@@ -491,6 +491,22 @@ describe("MP-1 P0-04: Food-Safety and Production Gates (R21, R24, R25, R30, R31,
     const [afterFirst] = await db.select().from(batches).where(eq(batches.id, batch.id));
     expect(afterFirst.status).toBe("PENDING_SECOND_APPROVAL");
 
+    // Task 4 (R31): Approval history reflects 1st signature & pending 2nd signer
+    const historyAfterFirst: any = await qualityService.getBatchReleaseApprovals(tenantId, batch.id);
+    expect(historyAfterFirst.batchStatus).toBe("PENDING_SECOND_APPROVAL");
+    expect(historyAfterFirst.approvalCount).toBe(1);
+    expect(historyAfterFirst.dualSignatureComplete).toBe(false);
+    expect(historyAfterFirst.requiresSecondSigner).toBe(true);
+    expect(historyAfterFirst.approvals).toHaveLength(1);
+    expect(historyAfterFirst.approvals[0]).toMatchObject({
+      approver_id: qa1Id,
+      approver_name: "QA One",
+      approver_role: "quality",
+      approval_order: 1,
+      disposition: "RELEASED",
+    });
+    expect(historyAfterFirst.approvals[0].approved_at).toBeTruthy();
+
     // 2. Same QA signer cannot sign second approval -> 409 ConflictError
     await expect(
       qualityService.authorizeBatchRelease(
@@ -529,6 +545,18 @@ describe("MP-1 P0-04: Food-Safety and Production Gates (R21, R24, R25, R30, R31,
 
     const [afterSecond] = await db.select().from(batches).where(eq(batches.id, batch.id));
     expect(afterSecond.status).toBe("RELEASED");
+
+    const historyAfterSecond: any = await qualityService.getBatchReleaseApprovals(tenantId, batch.id);
+    expect(historyAfterSecond.batchStatus).toBe("RELEASED");
+    expect(historyAfterSecond.approvalCount).toBe(2);
+    expect(historyAfterSecond.dualSignatureComplete).toBe(true);
+    expect(historyAfterSecond.requiresSecondSigner).toBe(false);
+    expect(historyAfterSecond.approvals).toHaveLength(2);
+    expect(historyAfterSecond.approvals[0].approver_id).toBe(qa1Id);
+    expect(historyAfterSecond.approvals[1].approver_id).toBe(qa2Id);
+    expect(historyAfterSecond.approvals[1].approver_name).toBe("QA Two");
+    expect(historyAfterSecond.approvals[1].approver_role).toBe("quality");
+    expect(historyAfterSecond.approvals[1].approved_at).toBeTruthy();
 
     const approvals = await db
       .select()
