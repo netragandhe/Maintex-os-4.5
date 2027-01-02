@@ -45,7 +45,7 @@ export function AIPlanningAssistant() {
 
   const [quickPrompts, setQuickPrompts] = useState([
     "How can we eliminate Line 1 changeover losses?",
-    "What is the fastest way to resolve the 28mm HDPE cap shortage?",
+    "What is the fastest way to resolve the raw material shortage?",
     "Simulate shifting Crestview order PO-CR-99321 to next Tuesday."
   ]);
 

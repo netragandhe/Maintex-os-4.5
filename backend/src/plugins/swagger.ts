@@ -12,10 +12,10 @@ export default fp(async (fastify) => {
         version: "1.0.0",
       },
       servers: [
-        // {
-        //   url: "https://maintenex-ox-backend-production.up.railway.app",
-        //   description: "Live Production Server (Railway)",
-        // },
+        {
+          url: "https://maintenex-ox-backend-production.up.railway.app",
+          description: "Live Production Server (Railway)",
+        },
         {
           url: "http://localhost:4000",
           description: "Local Development Server",

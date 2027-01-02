@@ -269,8 +269,8 @@ export function LineLeadDashboard() {
         <div onClick={() => navigate("/linelead/production-performance")} style={{ cursor: "pointer" }}>
           <StatCard
             title="Current Line Speed"
-            value={`${pace} BPM`}
-            description={`Target: ${targetPace} BPM`}
+            value={`${pace} UPM`}
+            description={`Target: ${targetPace} UPM`}
             icon={Gauge}
             color={pace < targetPace ? "#F59E0B" : "#10B981"}
           />
@@ -754,7 +754,7 @@ export function LineLeadDashboard() {
         <Modal title="Propose Line Speed-Up" isOpen={isSpeedModalOpen} onClose={() => setIsSpeedModalOpen(false)}>
           <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
             <div>
-              <label style={{ fontSize: "12px", fontWeight: 700, display: "block", marginBottom: "4px" }}>Target Line Speed (BPM)</label>
+              <label style={{ fontSize: "12px", fontWeight: 700, display: "block", marginBottom: "4px" }}>Target Line Speed (UPM)</label>
               <input
                 type="number"
                 value={proposedBPM}

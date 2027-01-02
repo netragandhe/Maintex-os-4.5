@@ -341,7 +341,7 @@ export function BOMRecipesPage() {
         >
           <StatCard
             title="Draft / In Review"
-            value={boms.filter((b) => b.status !== "Active").length.toString()}
+            value={boms.filter((b) => b.status !== "Active" || ["DRAFT", "IN REVIEW", "PENDING"].includes(String(b.approvalStatus || "").toUpperCase())).length.toString()}
             unit=""
             icon={FileText}
             colorVariant="amber"

@@ -125,8 +125,16 @@ export function PlannerDashboard() {
   const validationStatus = apiData?.metrics?.validationGateStatus ?? (validateActiveSchedule?.isPublishable ? "VALIDATED" : "CHECK REQUIRED");
   const validationScore = apiData?.metrics?.validationScore ?? `${validateActiveSchedule?.passCount ?? 0}/${validateActiveSchedule?.checks?.length ?? 0} Passed`;
 
-  const mrpAllocations = Array.isArray(apiData?.mrpAllocations) ? apiData.mrpAllocations : [];
-  const capacityLines = Array.isArray(apiData?.capacityOverview?.lines) ? apiData.capacityOverview.lines : [];
+  const mrpAllocations = Array.isArray(apiData?.mrpAllocations) && apiData.mrpAllocations.length > 0
+    ? apiData.mrpAllocations
+    : materialShortageAlerts.map((m) => ({
+        item: m.skuName || m.itemName || m.skuCode || m.material || "Material",
+        status: m.shortageQty || m.shortage ? `Short ${m.shortageQty || m.shortage}` : (m.status || "Low Stock"),
+        hasShortage: true,
+      }));
+  const capacityLines = Array.isArray(apiData?.capacityOverview?.lines) && apiData.capacityOverview.lines.length > 0
+    ? apiData.capacityOverview.lines
+    : scheduleLines;
   const publishedVersionLabel = apiData?.capacityOverview?.publishedVersion ?? (activePublishedVer ? `Version ${activePublishedVer} Published` : "No Published Version");
   return (
     <div className="planner-dashboard-page" style={{ display: "flex", flexDirection: "column", gap: "20px", width: "100%", maxWidth: "1600px", margin: "0 auto", minWidth: 0, paddingBottom: "40px" }}>

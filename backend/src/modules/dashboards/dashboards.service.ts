@@ -5872,9 +5872,11 @@ export class DashboardsService {
           sql`${pmExceptions.status} NOT IN ('Resolved', 'RESOLVED')`
         ));
 
+      // Match Maintenance Dashboard P1 alarm definition (P1 WOs + open P1 exceptions).
+      // Track open breakdowns separately so Supervisor and Maintenance agree.
+      const openBreakdownsCount = Number(openBreakdowns?.count || 0);
       const criticalAlarmsP1 =
         Number(p1Wos?.count || 0) +
-        Number(openBreakdowns?.count || 0) +
         Number(activePmP1Exceptions?.count || 0);
 
       // Active holds from quality_holds
@@ -6104,6 +6106,7 @@ export class DashboardsService {
         activeLines,
         totalLines,
         criticalAlarmsP1,
+        openBreakdowns: openBreakdownsCount,
         activeHolds,
         pendingApprovals,
         shiftLead,
@@ -6121,6 +6124,7 @@ export class DashboardsService {
         activeLines: 0,
         totalLines: 0,
         criticalAlarmsP1: 0,
+        openBreakdowns: 0,
         activeHolds: 0,
         pendingApprovals: 0,
         shiftLead: "Supervisor On Duty",

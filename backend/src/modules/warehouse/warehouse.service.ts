@@ -2009,30 +2009,83 @@ export class WarehouseService {
       console.warn("Could not query shipment orders for dispatch:", e);
     }
 
-    const dispatches = rows.map(r => ({
-      id: r.shipmentNumber || r.id,
-      realId: r.id,
-      shipmentNumber: r.shipmentNumber,
-      orderNumber: r.orderNumber,
-      customer: r.customerName || "Commercial Distribution Hub",
-      customerName: r.customerName,
-      dest: r.destination || "Regional distribution hub",
-      destination: r.destination,
-      cargo: r.quantity || "",
-      quantity: r.quantity,
-      unit: r.uom || "Cases",
-      palletCount: Number(r.palletCount || 1),
-      finishedProduct: r.finishedGoods,
-      batchLot: r.batchLot || "",
-      shippedLots: r.shippedLots,
-      status: r.status || "Staged",
-      carrier: r.carrier || "DHL Supply Chain",
-      trailerNo: r.trailerNo || "TR-5510",
-      sealNo: r.sealNo,
-      bolNumber: r.bolNumber || `BOL-${r.shipmentNumber || r.id}`,
-      dispatchDate: r.dispatchDate,
-      createdAt: r.createdAt
-    }));
+    // Check linked lots against inventory_lots to surface expired or held/quarantined blocks in Dispatch UI
+    const lotStatusMap = new Map<string, { status: string; expiryDate: string | null; lotNumber: string }>();
+    if (validTenant && rows.length > 0) {
+      try {
+        const lotRes = await pool.query(
+          `SELECT id::text AS id, lot_number, status, expiry_date FROM public.inventory_lots WHERE tenant_id = $1::uuid`,
+          [tenantId]
+        );
+        for (const l of lotRes.rows || []) {
+          const info = {
+            status: String(l.status || "").toUpperCase(),
+            expiryDate: l.expiry_date ? new Date(l.expiry_date).toISOString().slice(0, 10) : null,
+            lotNumber: String(l.lot_number || ""),
+          };
+          if (l.id) lotStatusMap.set(String(l.id).toLowerCase(), info);
+          if (l.lot_number) lotStatusMap.set(String(l.lot_number).toLowerCase(), info);
+        }
+      } catch {}
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    const dispatches = rows.map(r => {
+      const lotsArr: any[] = Array.isArray(r.shippedLots) ? r.shippedLots : [];
+      let blockedReason: string | null = null;
+      const blockedLots: string[] = [];
+      for (const entry of lotsArr) {
+        const ref = String(entry?.lotId || entry?.lotNumber || "").toLowerCase();
+        const found = ref ? lotStatusMap.get(ref) : undefined;
+        if (!found) continue;
+        if (["QUARANTINED", "HOLD", "ACTIVE_HOLD", "ON_HOLD", "REJECTED"].includes(found.status)) {
+          blockedLots.push(found.lotNumber);
+          blockedReason = blockedReason || `Lot ${found.lotNumber} is ${found.status}`;
+        } else if (found.expiryDate && found.expiryDate < todayIso) {
+          blockedLots.push(found.lotNumber);
+          blockedReason = blockedReason || `Lot ${found.lotNumber} expired on ${found.expiryDate}`;
+        }
+      }
+      if (!blockedReason && r.batchLot) {
+        const found = lotStatusMap.get(String(r.batchLot).toLowerCase());
+        if (found) {
+          if (["QUARANTINED", "HOLD", "ACTIVE_HOLD", "ON_HOLD", "REJECTED"].includes(found.status)) {
+            blockedLots.push(found.lotNumber);
+            blockedReason = `Lot ${found.lotNumber} is ${found.status}`;
+          } else if (found.expiryDate && found.expiryDate < todayIso) {
+            blockedLots.push(found.lotNumber);
+            blockedReason = `Lot ${found.lotNumber} expired on ${found.expiryDate}`;
+          }
+        }
+      }
+      return {
+        id: r.shipmentNumber || r.id,
+        realId: r.id,
+        shipmentNumber: r.shipmentNumber,
+        orderNumber: r.orderNumber,
+        customer: r.customerName || "Commercial Distribution Hub",
+        customerName: r.customerName,
+        dest: r.destination || "Regional distribution hub",
+        destination: r.destination,
+        cargo: r.quantity || "",
+        quantity: r.quantity,
+        unit: r.uom || "Cases",
+        palletCount: Number(r.palletCount || 1),
+        finishedProduct: r.finishedGoods,
+        batchLot: r.batchLot || "",
+        shippedLots: r.shippedLots,
+        isLotBlocked: Boolean(blockedReason),
+        lotBlockedReason: blockedReason,
+        blockedLots,
+        status: r.status || "Staged",
+        carrier: r.carrier || "DHL Supply Chain",
+        trailerNo: r.trailerNo || "TR-5510",
+        sealNo: r.sealNo,
+        bolNumber: r.bolNumber || `BOL-${r.shipmentNumber || r.id}`,
+        dispatchDate: r.dispatchDate,
+        createdAt: r.createdAt
+      };
+    });
 
     return {
       dispatches,

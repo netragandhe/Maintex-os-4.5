@@ -189,10 +189,10 @@ export function ShiftsPage() {
 
       {/* KPI Cards */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "16px" }}>
-        <StatCard label="Total Shifts" value={shifts.length} icon={Clock} color="#C89547" />
-        <StatCard label="Active Shifts" value={activeCount} icon={CheckCircle2} color="#10B981" />
-        <StatCard label="Planned Headcount" value={totalHeadcount} icon={Users} color="#3B82F6" />
-        <StatCard label="Facilities Covered" value={plants.length} icon={Building2} color="#8B5CF6" />
+        <StatCard title="Total Shifts" value={shifts.length} icon={Clock} color="#C89547" />
+        <StatCard title="Active Shifts" value={activeCount} icon={CheckCircle2} color="#10B981" />
+        <StatCard title="Planned Headcount" value={totalHeadcount} icon={Users} color="#3B82F6" />
+        <StatCard title="Facilities Covered" value={plants.length} icon={Building2} color="#8B5CF6" />
       </div>
 
       {/* Filters & Table */}

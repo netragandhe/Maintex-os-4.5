@@ -632,7 +632,7 @@ export function CommandCenter() {
                   </div>
                   <div style={{ fontSize: "11px", color: "var(--text-secondary)", marginTop: "6px", display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                     <span>Order: <strong>{ln.activeOrder || "Idle"}</strong></span>
-                    <span>{ln.activeOrder ? `${ln.progressPct}%` : `${ln.targetSpeed} BPM`}</span>
+                    <span>{ln.activeOrder ? `${ln.progressPct}%` : `${ln.targetSpeed} UPM`}</span>
                   </div>
                 </div>
               );
@@ -822,7 +822,7 @@ export function CommandCenter() {
                       <div style={{ display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                         <span style={{ color: "var(--text-secondary)" }}>Speed / Throughput:</span>
                         <span style={{ fontWeight: 700, color: "#059669", fontFamily: "var(--font-mono)" }}>
-                          {params.speedBpm ? `${params.speedBpm} BPM (${Number(m.speedBph).toLocaleString()} BPH)` : `${Number(m.speedBph).toLocaleString()} Units/hr`}
+                          {params.speedBpm ? `${params.speedBpm} UPM (${Number(m.speedBph).toLocaleString()} UPH)` : `${Number(m.speedBph).toLocaleString()} Units/hr`}
                         </span>
                       </div>
                     </div>

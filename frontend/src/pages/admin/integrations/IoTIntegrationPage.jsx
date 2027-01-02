@@ -196,7 +196,7 @@ export function IoTIntegrationPage() {
               : "0 Hz"
           }
           unit="OPC-UA"
-          trend={{ value: "Line 1 Filler telemetry", isPositive: true, text: "" }}
+          trend={{ value: "Line 1 Processing telemetry", isPositive: true, text: "" }}
           icon={Zap}
           colorVariant="amber"
         />

@@ -65,6 +65,10 @@ export function ReleaseReview() {
   };
 
   useEffect(() => {
+    if (!releaseBatch || releaseBatch === "None Selected") {
+      setLoading(false);
+      return;
+    }
     const loadBatchReview = async () => {
       setLoading(true);
       try {
@@ -573,6 +577,7 @@ export function ReleaseReview() {
               <Button 
                 variant="primary" 
                 icon={ShieldCheck} 
+                disabled={!releaseBatch || releaseBatch === "None Selected" || loading}
                 onClick={() => setShowSignModal(true)} 
                 style={{ flex: 1, minWidth: "200px", padding: "14px 20px", fontSize: "14px", justifyContent: "center" }}
               >
@@ -581,6 +586,7 @@ export function ReleaseReview() {
               <Button 
                 variant="outline" 
                 icon={AlertOctagon} 
+                disabled={!releaseBatch || releaseBatch === "None Selected" || loading}
                 onClick={handleBlock} 
                 style={{ flex: 1, minWidth: "200px", padding: "14px 20px", fontSize: "14px", justifyContent: "center", color: "#B91C1C", borderColor: "#E8DDCF" }}
               >

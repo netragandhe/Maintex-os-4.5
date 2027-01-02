@@ -150,7 +150,7 @@ export function CalibrationCenter() {
           title="Due Soon (< 30 Days)"
           value={dueSoonCount.toString()}
           unit="sensors"
-          trend={{ value: "MX-003 Pressure", isPositive: false, text: "schedule window" }}
+          trend={{ value: dueSoonCount > 0 ? `${dueSoonCount} upcoming` : "None due", isPositive: dueSoonCount === 0, text: "schedule window" }}
           icon={Clock}
           colorVariant="amber"
         />
@@ -158,15 +158,15 @@ export function CalibrationCenter() {
           title="Overdue Calibration"
           value={overdueCount.toString()}
           unit="critical"
-          trend={{ value: "INS-FM-012 Flow", isPositive: false, text: "QA flagged" }}
+          trend={{ value: overdueCount > 0 ? `${overdueCount} overdue` : "None overdue", isPositive: overdueCount === 0, text: "QA flagged" }}
           icon={AlertTriangle}
           colorVariant="rose"
         />
         <StatCard
           title="Audit Readiness"
-          value="95.0%"
+          value={calibrations.length > 0 ? `${((validCount / calibrations.length) * 100).toFixed(1)}%` : "No data"}
           unit=""
-          trend={{ value: "Traceable", isPositive: true, text: "NIST certificates" }}
+          trend={{ value: calibrations.length > 0 ? `${validCount}/${calibrations.length} valid` : "No records", isPositive: calibrations.length > 0 && validCount === calibrations.length, text: "NIST certificates" }}
           icon={CheckCircle2}
           colorVariant="cyan"
         />

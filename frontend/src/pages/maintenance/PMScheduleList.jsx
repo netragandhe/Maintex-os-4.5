@@ -368,6 +368,10 @@ export function PMScheduleList({ initialViewMode }) {
   const getPmStage = (pm) => {
     const str = `${pm.assetName || ""} ${pm.title || ""} ${pm.assetId || ""}`.toLowerCase();
     if (
+      str.includes("smokehouse") ||
+      str.includes("oven") ||
+      str.includes("grinder") ||
+      str.includes("tumbler") ||
       str.includes("vessel") ||
       str.includes("mixer") ||
       str.includes("cooker") ||

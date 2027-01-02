@@ -69,7 +69,7 @@ export function WorkCenterCapacity() {
       lineCode: l.code || l.lineCode || l.id,
       name: l.name || "Production Line",
       plantFacility: l.plantName || l.plant || "Plant Facility",
-      ratedCapacity: l.ratedSpeedBPH || l.nominalSpeedBpm ? `${Number(l.ratedSpeedBPH || l.nominalSpeedBpm * 60).toLocaleString()} BPH` : (l.ratedSpeed || "Standard"),
+      ratedCapacity: l.ratedSpeedBPH || l.nominalSpeedBpm ? `${Number(l.ratedSpeedBPH || l.nominalSpeedBpm * 60).toLocaleString()} UPH` : (l.ratedSpeed || "Standard"),
       assignedAssetsCount: (assets || []).filter((a) => a.lineId && String(a.lineId) === String(l.id || l.lineId)).length,
       assetDescription: "Configured Line Assets",
       scheduledLoadHours: 0,

@@ -117,7 +117,7 @@ export function normalizeRoleDescription(codeOrName, description) {
     }
     return raw.replace(/System\s+Administrator/gi, "Company Admin");
   }
-  return raw;
+  return raw.replace(/Packaging\s*&\s*Bottling/gi, "Packaging & Processing").replace(/\bBottling\b/gi, "Processing");
 }
 
 export function isAdminRole(roleInput) {

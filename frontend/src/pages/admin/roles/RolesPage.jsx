@@ -153,7 +153,7 @@ export function RolesPage() {
 
 
   const displayRoles = React.useMemo(() => {
-    return (roles || [])
+    const normalized = (roles || [])
       .filter(
         (r) => r.code !== "master_admin" && normalizeRoleDisplayName(r.code, r.name) !== "Master Admin"
       )
@@ -162,6 +162,20 @@ export function RolesPage() {
         name: normalizeRoleDisplayName(r.code, r.name),
         description: normalizeRoleDescription(r.code, r.description),
       }));
+    // Deduplicate system role aliases that normalize to the same display name,
+    // preferring the record with assigned users.
+    const byName = new Map();
+    for (const r of normalized) {
+      const key = String(r.name || "").trim().toLowerCase();
+      const prev = byName.get(key);
+      if (!prev || (Number(r.userCount) || 0) > (Number(prev.userCount) || 0)) {
+        const mergedUsers = prev ? (Number(prev.userCount) || 0) + (Number(r.userCount) || 0) : (Number(r.userCount) || 0);
+        byName.set(key, { ...r, userCount: mergedUsers });
+      } else if (prev) {
+        byName.set(key, { ...prev, userCount: (Number(prev.userCount) || 0) + (Number(r.userCount) || 0) });
+      }
+    }
+    return Array.from(byName.values());
   }, [roles]);
 
   const totalUsers = displayRoles.reduce((sum, r) => sum + (r.userCount || 0), 0);

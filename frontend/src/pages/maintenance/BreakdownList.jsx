@@ -242,7 +242,25 @@ export function BreakdownList() {
   const avgMttrMin = resolvedBreakdowns.length > 0
     ? Math.round(resolvedBreakdowns.reduce((sum, b) => sum + (Number(b.durationMinutes) || 0), 0) / resolvedBreakdowns.length)
     : 0;
-  const totalDowntimeMin = breakdowns.reduce((sum, b) => sum + (b.durationMinutes || 0), 0);
+  const getEffectiveDurationMin = (b) => {
+    const stored = Number(b?.durationMinutes) || 0;
+    const isClosed = b?.status === "Resolved" || b?.status === "Closed";
+    if (!isClosed && b?.startTime) {
+      let start;
+      if (typeof b.startTime === "string") {
+        start = !b.startTime.endsWith("Z") && !b.startTime.includes("+") && !b.startTime.slice(10).includes("-")
+          ? new Date(b.startTime.replace(" ", "T") + "Z")
+          : new Date(b.startTime);
+      } else {
+        start = new Date(b.startTime);
+      }
+      if (!isNaN(start.getTime())) {
+        return Math.max(stored, Math.floor((Date.now() - start.getTime()) / 60000));
+      }
+    }
+    return stored;
+  };
+  const totalDowntimeMin = breakdowns.reduce((sum, b) => sum + getEffectiveDurationMin(b), 0);
   const totalCostUSD = breakdowns.reduce((sum, b) => sum + (b.impact?.downtimeCostUSD || 0), 0);
   const processingBdCount = breakdowns.filter((b) => getBreakdownStage(b) === "PROCESSING").length;
   const packagingBdCount = breakdowns.filter((b) => getBreakdownStage(b) === "PACKAGING").length;

@@ -694,9 +694,20 @@ export function Traceability() {
             </div>
           </div>
           <div style={{ fontSize: "24px", fontWeight: 900, color: "#2B1D11" }}>{metrics.traceIntegrityScore || (batchesList.length > 0 ? "100%" : "0%")}</div>
-          <div style={{ fontSize: "11px", color: batchesList.length > 0 ? "#059669" : "#8C7B6E", fontWeight: 700, marginTop: "4px" }}>
-            {batchesList.length > 0 ? "100% Chain-of-Custody Verified" : "No batches in database"}
-          </div>
+          {(() => {
+            const scoreStr = String(metrics.traceIntegrityScore || (batchesList.length > 0 ? "100%" : "0%"));
+            const scoreNum = Number(scoreStr.replace(/[^\d.]/g, ""));
+            const verified = batchesList.length > 0 && scoreNum >= 100;
+            return (
+              <div style={{ fontSize: "11px", color: verified ? "#059669" : (batchesList.length > 0 ? "#DC2626" : "#8C7B6E"), fontWeight: 700, marginTop: "4px" }}>
+                {batchesList.length === 0
+                  ? "No batches in database"
+                  : verified
+                    ? `${scoreStr} Chain-of-Custody Verified`
+                    : `${scoreStr} — No matching batch lineage found`}
+              </div>
+            );
+          })()}
         </div>
 
         <div style={{ backgroundColor: "#FFFFFF", padding: "18px 20px", borderRadius: "14px", border: "1px solid var(--border-subtle, #E8DDCF)", boxShadow: "0 2px 8px rgba(40, 25, 10, 0.03)" }}>

@@ -4618,18 +4618,36 @@ export class QualityService {
   // ==========================================
 
   async listAuditTrail(tenantId: string) {
+    const validTenant = isValidUuid(tenantId);
     const rows = await db
       .select()
       .from(qaAuditTrail)
-      .where(
-        isValidUuid(tenantId) ? eq(qaAuditTrail.tenantId, tenantId) : sql`false`
-      )
+      .where(validTenant ? eq(qaAuditTrail.tenantId, tenantId) : sql`false`)
       .orderBy(desc(qaAuditTrail.id));
+
+    const userMap = new Map<string, string>();
+    if (validTenant) {
+      try {
+        const uRes = await pool.query(
+          `SELECT id::text AS id, NULLIF(TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), '') AS full_name, email FROM public.users WHERE tenant_id = $1::uuid`,
+          [tenantId]
+        );
+        for (const u of uRes.rows || []) {
+          userMap.set(String(u.id).toLowerCase(), u.full_name || u.email || String(u.id));
+        }
+      } catch {}
+    }
+
+    const resolveActor = (val: string | null | undefined) => {
+      const s = String(val || "").trim();
+      if (!s) return "Unknown";
+      return userMap.get(s.toLowerCase()) || s;
+    };
 
     return rows.map(a => ({
       id: a.eventCode,
       dbId: a.id,
-      user: a.userName,
+      user: resolveActor(a.userName),
       action: a.actionText,
       entityType: a.entityType,
       entityId: a.entityId,

@@ -39,6 +39,18 @@ export async function buildApp(): Promise<FastifyInstance> {
     trustProxy: true,
     logger: {
       level: process.env.LOG_LEVEL || "info",
+      serializers: {
+        req(request) {
+          const rawUrl = String(request.url || "");
+          const safeUrl = rawUrl.replace(/([?&](?:token|access_token|apiKey|api_key|key)=)[^&]*/gi, "$1[REDACTED]");
+          return {
+            method: request.method,
+            url: safeUrl,
+            host: request.hostname,
+            remoteAddress: request.ip,
+          };
+        },
+      },
     },
   });
 

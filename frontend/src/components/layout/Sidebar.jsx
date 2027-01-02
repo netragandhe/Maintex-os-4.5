@@ -1064,7 +1064,7 @@ export function Sidebar() {
                 </div>
                 <div style={{ overflow: "hidden" }}>
                   <div style={{ fontSize: "12px", fontWeight: 800, color: "#2B1D11", whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
-                    {currentRole?.user?.name || "Authorized User"}
+                    {currentRole?.user?.name || [currentRole?.user?.firstName, currentRole?.user?.lastName].filter(Boolean).join(" ") || currentRole?.user?.email || currentRole?.label || "User"}
                   </div>
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", fontWeight: 600, whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" }}>
                     {normalizeRoleDisplayName(currentRole?.user?.roleCode || currentRole?.id, currentRole?.label)}

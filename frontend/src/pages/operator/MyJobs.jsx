@@ -10,7 +10,11 @@ import { useApp } from "../../context/AppContext";
 
 // ─── Status helpers ──────────────────────────────────────────────────────────
 const isRunning   = (s) => typeof s === "string" && s.toLowerCase() === "running";
-const isCompleted = (s) => typeof s === "string" && s.toLowerCase() === "completed";
+const isCompleted = (s) =>
+  typeof s === "string" &&
+  ["completed", "released_to_warehouse", "released", "shipped", "dispatched", "closed", "done"].includes(
+    s.trim().toLowerCase()
+  );
 const isPaused    = (s) => typeof s === "string" && s.toLowerCase().startsWith("pause");
 
 const statusBadgeVariant = (s) => {
@@ -348,7 +352,7 @@ const getSafeStr = (val, fallback = "") => {
                   <div>
                     <span style={{ color: "var(--text-muted)", display: "block", fontSize: "11px" }}>Line speed targets:</span>
                     <span style={{ fontWeight: 800, color: "#D97706", fontFamily: "var(--font-mono)", wordBreak: "break-word" }}>
-                      {job.currentSpeedBPM ?? 0} / {job.targetSpeedBPM ?? 0} BPM
+                      {job.targetSpeedBPM ? `${job.currentSpeedBPM ?? 0} / ${job.targetSpeedBPM} UPM` : "Not configured"}
                     </span>
                   </div>
                 </div>

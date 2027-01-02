@@ -310,10 +310,10 @@ export function Trends() {
             </label>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "8px" }}>
               {[
-                { key: "batchCost", label: "Standard Batch Cost (-1.2% Target)" },
-                { key: "fpy", label: "First Pass Yield (FPY +0.3%)" },
-                { key: "utility", label: "Utility Cost / Batch (+3.5%)" },
-                { key: "oee", label: "Plant-Wide OEE (+1.8% 30D)" }
+                { key: "batchCost", label: "Standard Batch Cost" },
+                { key: "fpy", label: "First Pass Yield (FPY)" },
+                { key: "utility", label: "Utility Cost / Batch" },
+                { key: "oee", label: "Plant-Wide OEE" }
               ].map((m) => (
                 <label
                   key={m.key}

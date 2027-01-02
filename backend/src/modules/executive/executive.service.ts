@@ -697,6 +697,16 @@ export class ExecutiveService {
     });
 
     const strategicRisks = (await this.derivedRisks(tId, scope)).map((r) => ({ id: r.id, title: r.title, desc: r.desc, severity: r.severity }));
+    const holdRows = await q(
+      `SELECT COUNT(*)::int AS c FROM public.quality_holds WHERE tenant_id = $1 AND status IN ('ACTIVE_HOLD', 'OPEN', 'ACTIVE', 'QUARANTINE', 'QUARANTINED')`,
+      [tId]
+    );
+    const woRows = await q(
+      `SELECT COUNT(*)::int AS c FROM public.work_orders WHERE tenant_id = $1 AND UPPER(COALESCE(status, '')) NOT IN ('CLOSED', 'COMPLETED', 'VERIFIED', 'CANCELLED')`,
+      [tId]
+    );
+    const activeQualityHolds = num(holdRows[0]?.c);
+    const activeMaintenanceIssues = num(woRows[0]?.c);
 
     return {
       productionAttainment: pct(overallAttainment),
@@ -710,6 +720,8 @@ export class ExecutiveService {
       standardCostTarget: hasStandard ? money(mtd.standard) : null,
       costVariance: hasStandard ? signedMoney(netVariance) : null,
       costVarianceStatus: !hasStandard ? "NO_STANDARD_COST" : netVariance > 0 ? "OVER_BUDGET" : "OPTIMAL",
+      activeQualityHolds,
+      activeMaintenanceIssues,
       reportingWindowDays: WINDOW_DAYS,
 
       operationsSummary: {

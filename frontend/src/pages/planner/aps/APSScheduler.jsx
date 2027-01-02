@@ -369,11 +369,21 @@ export function APSScheduler() {
 
             {/* Line Tracks */}
             {availableLines.map((line) => {
-              const lineSchedules = schedules.filter((s) => s.lineId === line.lineId);
+              const lineSchedules = schedules.filter((s) =>
+                s.lineId === line.lineId ||
+                s.lineId === line.id ||
+                (line.code && s.lineId === line.code) ||
+                (line.name && s.lineName === line.name)
+              );
+              const lineCodeLabel = line.code || (line.lineId && !/^[0-9a-f-]{36}$/i.test(String(line.lineId)) ? line.lineId : "LINE");
+              const rawSpeed = line.capacity || line.ratedSpeed;
+              const lineCapLabel = rawSpeed
+                ? (Number.isFinite(Number(rawSpeed)) ? `${Number(rawSpeed).toLocaleString()} UPH` : String(rawSpeed))
+                : "Not configured";
 
               return (
                 <div
-                  key={line.lineId}
+                  key={line.lineId || line.id}
                   style={{
                     display: "grid",
                     gridTemplateColumns: "220px 1fr",
@@ -385,7 +395,7 @@ export function APSScheduler() {
                   {/* Line Label */}
                   <div style={{ padding: "14px", borderRight: "1px solid var(--border-subtle)", backgroundColor: "rgba(200, 149, 71, 0.02)", display: "flex", flexDirection: "column", justifyContent: "center" }}>
                     <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--text-primary)" }}>{line.name}</div>
-                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>{line.lineId} • Capacity: {line.capacity || "42,000 BPH"}</div>
+                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "2px" }}>{lineCodeLabel} • Capacity: {lineCapLabel}</div>
                     <div style={{ marginTop: "6px" }}>
                       <Badge variant={lineSchedules.length > 0 ? "emerald" : "slate"}>
                         {lineSchedules.length} Run{lineSchedules.length !== 1 ? "s" : ""} Assigned
@@ -426,7 +436,7 @@ export function APSScheduler() {
 
                           <div style={{ fontSize: "11px", color: "var(--text-muted)", display: "flex", justifyContent: "space-between" , flexWrap: "wrap", gap: "10px" }}>
                             <span>Qty: {Number(s.targetQuantity).toLocaleString()} units</span>
-                            <span>Duration: {s.productionDurationHrs} hrs</span>
+                            <span>Duration: {s.productionDurationHrs !== undefined && s.productionDurationHrs !== null && s.productionDurationHrs !== "" ? `${s.productionDurationHrs} hrs` : "—"}</span>
                           </div>
 
                           {s.changeoverDurationHrs > 0 && (

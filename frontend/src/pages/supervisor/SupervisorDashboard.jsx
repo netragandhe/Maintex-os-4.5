@@ -59,6 +59,7 @@ export function SupervisorDashboard() {
     activeLines: 0,
     totalLines: 0,
     criticalAlarmsP1: 0,
+    openBreakdowns: 0,
     activeHolds: 0,
     pendingApprovals: 0,
     shiftLead: "Supervisor On Duty",
@@ -81,6 +82,7 @@ export function SupervisorDashboard() {
           activeLines: data.activeLines ?? 0,
           totalLines: data.totalLines ?? 0,
           criticalAlarmsP1: data.criticalAlarmsP1 ?? 0,
+          openBreakdowns: data.openBreakdowns ?? 0,
           activeHolds: data.activeHolds ?? 0,
           pendingApprovals: data.pendingApprovals ?? 0,
           shiftLead: data.shiftLead || "Supervisor On Duty",
@@ -180,9 +182,9 @@ export function SupervisorDashboard() {
           onClick={() => navigate("/supervisor/exceptions")}
           title="Downtime & alerts"
           value={`${telemetry.criticalAlarmsP1} Active P1s`}
-          description={telemetry.criticalAlarmsP1 > 0 ? "Requires supervisor sign-off" : "All lines cleared"}
+          description={telemetry.openBreakdowns > 0 ? `${telemetry.openBreakdowns} open breakdown(s)` : (telemetry.criticalAlarmsP1 > 0 ? "Requires supervisor sign-off" : "All lines cleared")}
           icon={AlertTriangle}
-          color={telemetry.criticalAlarmsP1 > 0 ? "#EF4444" : "#10B981"}
+          color={telemetry.criticalAlarmsP1 > 0 || telemetry.openBreakdowns > 0 ? "#EF4444" : "#10B981"}
         />
         <StatCard
           onClick={() => navigate("/supervisor/quality/holds")}
@@ -363,7 +365,7 @@ export function SupervisorDashboard() {
                     </div>
 
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "var(--text-secondary)" , flexWrap: "wrap", gap: "10px" }}>
-                      <span>Speed: <strong>{p.speedBpm} BPM</strong></span>
+                      <span>Speed: <strong>{p.speedBpm} UPM</strong></span>
                       <span>Produced: <strong>{p.producedQuantity} / {p.targetQuantity} Units</strong></span>
                     </div>
 

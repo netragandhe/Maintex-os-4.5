@@ -237,6 +237,30 @@ export function AssetList() {
   const [stageTab, setStageTab] = useState("ALL"); // ALL | PROCESSING | PACKAGING
 
   const detectStage = (asset) => {
+    const nameStr = `${asset.name || ""}`.toLowerCase();
+    if (
+      nameStr.includes("sealer") ||
+      nameStr.includes("pack") ||
+      nameStr.includes("wrapper") ||
+      nameStr.includes("label") ||
+      nameStr.includes("pallet") ||
+      nameStr.includes("carton") ||
+      nameStr.includes("metal detector") ||
+      nameStr.includes("checkweigh")
+    ) {
+      return "PACKAGING";
+    }
+    if (
+      nameStr.includes("smokehouse") ||
+      nameStr.includes("oven") ||
+      nameStr.includes("cooker") ||
+      nameStr.includes("mixer") ||
+      nameStr.includes("grinder") ||
+      nameStr.includes("blend") ||
+      nameStr.includes("tumbler")
+    ) {
+      return "PROCESSING";
+    }
     const str = `${asset.name || ""} ${asset.type || ""} ${asset.line || ""}`.toLowerCase();
     if (
       str.includes("vessel") ||
@@ -320,9 +344,10 @@ export function AssetList() {
     {
       header: "Health Index",
       accessor: "health",
-      render: (val) => {
-        if (val === null || val === undefined || val === "") {
-          return <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>N/A</span>;
+      render: (val, row) => {
+        const st = String(row?.status || "").toLowerCase();
+        if (val === null || val === undefined || val === "" || (row.vibration == null && row.temperature == null && (st === "down" || st === "breakdown" || st === "out of service"))) {
+          return <span style={{ fontSize: "11px", color: "#B91C1C", fontWeight: 700 }}>{st === "down" || st === "breakdown" ? "Down (No live telemetry)" : "N/A"}</span>;
         }
         const healthNum = Number(val) || 0;
         return (

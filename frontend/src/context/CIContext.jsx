@@ -10,11 +10,20 @@ const CIContext = createContext();
 
 export function CIProvider({ children }) {
   const { currentPlant, logAuditEvent, masterAssets = [], assets = [], lines = [] } = useMasterData();
-  const { currentRole } = useRole();
+  const { currentRole, isModuleEnabled } = useRole();
   const { addToast } = useApp();
 
+  const roleId = String(currentRole?.id || currentRole?.user?.role || "").toLowerCase();
+  const hasCiModule = typeof isModuleEnabled === "function" ? isModuleEnabled("improve") !== false : true;
+  const canReadFullCi = hasCiModule && [
+    "ci_engineer", "quality", "qa_manager", "qa_lead", "maintenance", "maintenance_supervisor",
+    "supervisor", "line_lead", "plant_manager", "executive", "planner",
+    "admin", "company_admin", "system_admin", "super_admin", "master_admin",
+  ].includes(roleId);
+  const canReadStandards = hasCiModule && (canReadFullCi || roleId === "operator" || roleId === "warehouse");
+
   const currentUser = currentRole?.user?.name || currentRole?.name || "Lead CI Engineer";
-  const activePlantId = currentPlant?.id || currentPlant || "PLT-01";
+  const activePlantId = currentPlant?.id || (typeof currentPlant === "string" ? currentPlant : "");
   const availableAssets = (assets && assets.length > 0) ? assets : masterAssets;
   const availableLines = lines || [];
 
@@ -157,23 +166,28 @@ export function CIProvider({ children }) {
   }, []);
 
   const refreshAll = useCallback(async () => {
+    if (!canReadStandards) return;
     setIsLoading(true);
-    await Promise.allSettled([
-      refreshReliability(),
-      refreshInvestigations(),
-      refreshEvidence(),
-      refreshHypotheses(),
-      refreshCapa(),
-      refreshProjects(),
-      refreshLosses(),
-      refreshStandards(),
-      refreshSolutions(),
-      refreshCapex(),
-      refreshDashboard(),
-      refreshResponsibleUsers(),
-    ]);
+    const tasks = [refreshStandards(), refreshSolutions()];
+    if (canReadFullCi) {
+      tasks.push(
+        refreshReliability(),
+        refreshInvestigations(),
+        refreshEvidence(),
+        refreshHypotheses(),
+        refreshCapa(),
+        refreshProjects(),
+        refreshLosses(),
+        refreshCapex(),
+        refreshDashboard(),
+        refreshResponsibleUsers(),
+      );
+    }
+    await Promise.allSettled(tasks);
     setIsLoading(false);
   }, [
+    canReadStandards,
+    canReadFullCi,
     refreshReliability,
     refreshInvestigations,
     refreshEvidence,
@@ -189,9 +203,9 @@ export function CIProvider({ children }) {
   ]);
 
   useEffect(() => {
-    if (!apiClient.getToken()) return;
+    if (!apiClient.getToken() || !roleId) return;
     refreshAll();
-  }, [refreshAll]);
+  }, [refreshAll, roleId]);
 
   // Helper to match plant ID flexibly (supports default PLT-01, ALL, and DB UUIDs)
   const isPlantMatch = (recPlantId) => {

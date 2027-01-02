@@ -694,9 +694,10 @@ export class CIService {
     await assertCiOwned("rca", id, userContext?.tenantId);
     const tenantId = userContext?.tenantId ? requireTenantId(userContext.tenantId) : null;
     let newStatus: string | undefined;
+    const normalizedPhase = String(nextPhase || "").trim().toUpperCase();
     if (nextPhase === "Occurrence Cause" || nextPhase === "Escape Cause") {
       newStatus = "Root Cause Validated";
-    } else if (nextPhase === "Closed") {
+    } else if (normalizedPhase === "CLOSED") {
       const evRes = await pool.query(
         `SELECT 1 FROM ci_rca_evidence WHERE rca_id = $1 LIMIT 1`,
         [id]
@@ -708,7 +709,7 @@ export class CIService {
         `SELECT status, effectiveness_result FROM ci_capa_actions WHERE rca_id = $1`,
         [id]
       );
-      if (capaRes.rows.length === 0 || !capaRes.rows.some((c: any) => c.effectiveness_result === "Effective")) {
+      if (capaRes.rows.length === 0 || !capaRes.rows.some((c: any) => String(c.effectiveness_result || "").toUpperCase() === "EFFECTIVE")) {
         throw new ValidationError("Cannot close RCA investigation without an effectiveness check (Effective CAPA).");
       }
       newStatus = "Closed";

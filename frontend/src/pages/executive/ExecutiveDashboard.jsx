@@ -249,8 +249,11 @@ ${riskRows}
       });
     }
 
-    // Check Quality Holds
-    const activeHolds = holds ? holds.filter(h => h.status === "Open" || h.status === "Active") : [];
+    // Check Quality Holds (DB stores ACTIVE_HOLD)
+    const activeHolds = holds ? holds.filter((h) => {
+      const s = String(h.status || "").toUpperCase();
+      return s === "OPEN" || s === "ACTIVE" || s === "ACTIVE_HOLD" || s === "QUARANTINE" || s === "QUARANTINED";
+    }) : [];
     if (activeHolds.length > 0) {
       alerts.push({
         type: "Warning",
@@ -280,7 +283,10 @@ ${riskRows}
   }, [lossRecords, selectedPlantId]);
 
   const activeQualityHolds = useMemo(() => (
-    holds?.filter((hold) => hold.status === "Open" || hold.status === "Active").length || 0
+    holds?.filter((hold) => {
+      const s = String(hold.status || "").toUpperCase();
+      return s === "OPEN" || s === "ACTIVE" || s === "ACTIVE_HOLD" || s === "QUARANTINE" || s === "QUARANTINED";
+    }).length || 0
   ), [holds]);
 
   const activeMaintenanceIssues = useMemo(() => (
@@ -363,7 +369,11 @@ ${riskRows}
         <StatCard
           onClick={() => navigate("/executive/finance/machine")}
           title="Machine health (MTBF)"
-          value={formatHours(!isMissingMetric(dashboardData?.fleetMTBF) ? dashboardData.fleetMTBF : fleetMTBF)}
+          value={(() => {
+            const raw = !isMissingMetric(dashboardData?.fleetMTBF) ? dashboardData.fleetMTBF : fleetMTBF;
+            const numVal = Number(String(raw ?? "").replace(/[^\d.-]/g, ""));
+            return !raw || (Number.isFinite(numVal) && numVal === 0) ? NO_DATA_LABEL : formatHours(raw);
+          })()}
           icon={Zap}
           color="#D97706"
         />
@@ -390,14 +400,14 @@ ${riskRows}
         <StatCard
           onClick={() => navigate("/quality/events/holds")}
           title="Quality holds"
-          value={activeQualityHolds}
+          value={dashboardData?.activeQualityHolds ?? activeQualityHolds}
           icon={AlertTriangle}
-          color={activeQualityHolds > 0 ? "#DC2626" : "#059669"}
+          color={(dashboardData?.activeQualityHolds ?? activeQualityHolds) > 0 ? "#DC2626" : "#059669"}
         />
         <StatCard
           onClick={() => navigate("/executive/finance/machine")}
           title="Active maintenance issues"
-          value={activeMaintenanceIssues}
+          value={dashboardData?.activeMaintenanceIssues ?? activeMaintenanceIssues}
           icon={Wrench}
           color={activeMaintenanceIssues > 0 ? "#D97706" : "#059669"}
         />

@@ -141,7 +141,7 @@ export async function assertLotNotHeldOrBlocked(
   options?: { checkExpiry?: boolean }
 ): Promise<void> {
   const statusUpper = String(lot.status || "").trim().toUpperCase().replace(/\s+/g, "_");
-  if (["QUARANTINED", "ON_HOLD", "HOLD", "ACTIVE_HOLD", "BLOCKED", "REJECTED", "SCRAPPED"].includes(statusUpper)) {
+  if (["QUARANTINE", "QUARANTINED", "ON_HOLD", "HOLD", "ACTIVE_HOLD", "BLOCKED", "REJECTED", "SCRAPPED", "DESTROYED", "RETURNED_TO_SUPPLIER"].includes(statusUpper)) {
     throw new ConflictError(
       `Cannot ${operation} lot '${lot.lotNumber}': lot status is '${lot.status}' (held/quarantined stock cannot move or be consumed).`
     );

@@ -115,7 +115,7 @@ export function CapacityPlanning() {
       })
       .map((l) => {
         const isVessel = l.name?.toLowerCase().includes("vessel") || l.name?.toLowerCase().includes("tank") || l.code?.includes("VES");
-        const speed = l.ratedSpeedBPH || l.nominalSpeedBpm ? `${Number(l.ratedSpeedBPH || l.nominalSpeedBpm * 60).toLocaleString()} BPH` : (l.ratedSpeed || "Standard");
+        const speed = l.ratedSpeedBPH || l.nominalSpeedBpm ? `${Number(l.ratedSpeedBPH || l.nominalSpeedBpm * 60).toLocaleString()} UPH` : (l.ratedSpeed || "Standard");
         return {
           lineId: l.id || l.lineId || l.code,
           lineCode: l.code || l.lineCode || l.id,

@@ -7652,17 +7652,21 @@ export class ProductionService {
         // Min value
         const rawMin = item.minimumValue !== undefined && item.minimumValue !== null
           ? item.minimumValue
-          : (item.min !== undefined && item.min !== null ? item.min : (matchedSpec?.min !== null && matchedSpec?.min !== undefined ? matchedSpec.min : matchedSpec?.min_tolerance));
+          : (item.minValue !== undefined && item.minValue !== null
+            ? item.minValue
+            : (item.min !== undefined && item.min !== null ? item.min : (matchedSpec?.min !== null && matchedSpec?.min !== undefined ? matchedSpec.min : matchedSpec?.min_tolerance)));
         const minNum = rawMin !== null && rawMin !== undefined && !isNaN(Number(rawMin)) ? Number(rawMin) : null;
 
         // Max value
         const rawMax = item.maximumValue !== undefined && item.maximumValue !== null
           ? item.maximumValue
-          : (item.max !== undefined && item.max !== null ? item.max : (matchedSpec?.max !== null && matchedSpec?.max !== undefined ? matchedSpec.max : matchedSpec?.max_tolerance));
+          : (item.maxValue !== undefined && item.maxValue !== null
+            ? item.maxValue
+            : (item.max !== undefined && item.max !== null ? item.max : (matchedSpec?.max !== null && matchedSpec?.max !== undefined ? matchedSpec.max : matchedSpec?.max_tolerance)));
         const maxNum = rawMax !== null && rawMax !== undefined && !isNaN(Number(rawMax)) ? Number(rawMax) : null;
 
         // UOM
-        const uomToUse = String(item.uom || matchedSpec?.uom || "units").trim();
+        const uomToUse = String(item.uom || item.unit || matchedSpec?.uom || "units").trim();
         if (!uomToUse) {
           throw new ValidationError(`Valid UOM is required for parameter '${paramName}'`);
         }

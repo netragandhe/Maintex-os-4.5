@@ -402,8 +402,8 @@ export function LandingPage() {
                 <div className="saas-stat-icon-wrap">
                   <Activity size={15} />
                 </div>
-                <div className="saas-stat-value">{liveBpm} <span style={{ fontSize: "11px", color: "#6B5B4E" }}>BPM</span></div>
-                <div className="saas-stat-label">Rotary Speed</div>
+                <div className="saas-stat-value">{liveBpm} <span style={{ fontSize: "11px", color: "#6B5B4E" }}>UPM</span></div>
+                <div className="saas-stat-label">Line Output</div>
               </div>
 
               <div className="saas-stat-item">

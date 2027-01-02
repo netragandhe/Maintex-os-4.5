@@ -155,7 +155,8 @@ export class PlanningService {
     if (opts?.activeOnly && exact.isActive === false) {
       throw new ValidationError(`${exact.skuCode || "Selected product"} is inactive. Please select an active product.`);
     }
-    if (opts?.sellableOnly && !["FINISHED_GOODS", "SEMI_FINISHED"].includes(String(exact.category || "").toUpperCase())) {
+    const normalizedCategory = String(exact.category || "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+    if (opts?.sellableOnly && !["FINISHED_GOODS", "FINISHED_GOOD", "SEMI_FINISHED", "SEMI_FINISHED_GOODS"].includes(normalizedCategory)) {
       throw new ValidationError(`${exact.skuCode || "Selected product"} is not a finished or semi-finished product. Select a sellable product.`);
     }
     return {

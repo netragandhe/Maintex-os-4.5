@@ -126,7 +126,7 @@ export function AuditTrail() {
           <div>
             <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>21 CFR Digital Sign-Offs</div>
             <div style={{ fontSize: "22px", fontWeight: 800, color: "#8B6914" }}>
-              {auditEvents.filter(e => e.action.includes("Approved") || e.action.includes("Signed") || e.action.includes("Authorized")).length}
+              {auditEvents.filter((e) => /approved|signed|e-signed|authorized/i.test(String(e.action || ""))).length}
             </div>
           </div>
         </Card>

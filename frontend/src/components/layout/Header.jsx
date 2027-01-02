@@ -635,7 +635,7 @@ export function Header() {
                 </div>
                 <div style={{ overflow: "hidden" }}>
                   <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--text-primary, #261603)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {currentRole?.user?.name || "Authorized User"}
+                    {currentRole?.user?.name || [currentRole?.user?.firstName, currentRole?.user?.lastName].filter(Boolean).join(" ") || currentRole?.user?.email || currentRole?.label || "User"}
                   </div>
                   <div style={{ fontSize: "11px", color: "#B27E33", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {roleDisplayLabel}{currentRole?.user?.companyName && currentRole?.user?.companyName !== "PlanForge" ? ` · ${currentRole.user.companyName}` : ""}

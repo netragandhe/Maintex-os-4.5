@@ -277,6 +277,19 @@ export function Dispatch() {
                     }}>
                       {d.status.toUpperCase()}
                     </span>
+                    {d.isLotBlocked && !isDispatched && (
+                      <span style={{
+                        padding: "4px 10px",
+                        backgroundColor: "#FEE2E2",
+                        color: "#991B1B",
+                        border: "1px solid #FCA5A5",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        fontWeight: 700,
+                      }}>
+                        BLOCKED: {d.lotBlockedReason || "Lot ineligible for dispatch"}
+                      </span>
+                    )}
                     {d.customer && (
                       <span style={{ fontSize: "12px", color: "#71717a", fontWeight: 500 }}>
                         • {d.customer}
@@ -303,26 +316,26 @@ export function Dispatch() {
 
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
                   <button 
-                    onClick={() => isDispatchable && handleDispatch(d)}
-                    disabled={!isDispatchable || submitting}
+                    onClick={() => isDispatchable && !d.isLotBlocked && handleDispatch(d)}
+                    disabled={!isDispatchable || d.isLotBlocked || submitting}
                     style={{
                       display: "flex",
                       alignItems: "center",
                       gap: "6px",
                       padding: "8px 16px",
-                      backgroundColor: isDispatchable ? "#059669" : "#f1f5f9",
-                      color: isDispatchable ? "#ffffff" : "#94a3b8",
-                      border: "none",
+                      backgroundColor: isDispatchable && !d.isLotBlocked ? "#059669" : "#f1f5f9",
+                      color: isDispatchable && !d.isLotBlocked ? "#ffffff" : (d.isLotBlocked ? "#991B1B" : "#94a3b8"),
+                      border: d.isLotBlocked && isDispatchable ? "1px solid #FCA5A5" : "none",
                       borderRadius: "8px",
                       fontSize: "13px",
                       fontWeight: 600,
-                      cursor: isDispatchable ? "pointer" : "default",
+                      cursor: isDispatchable && !d.isLotBlocked ? "pointer" : "not-allowed",
                       transition: "all 0.2s"
                     }}
-                    title={isDispatchable ? "Dispatch Cargo & Deduct Inventory" : "Already Dispatched"}
+                    title={d.isLotBlocked ? (d.lotBlockedReason || "Blocked lot cannot ship") : (isDispatchable ? "Dispatch Cargo & Deduct Inventory" : "Already Dispatched")}
                   >
                     <Send size={15} />
-                    {isDispatchable ? "Dispatch Cargo" : "Dispatched"}
+                    {!isDispatchable ? "Dispatched" : (d.isLotBlocked ? "Blocked (Lot)" : "Dispatch Cargo")}
                   </button>
 
                   <button
